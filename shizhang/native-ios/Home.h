@@ -74,7 +74,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 @interface LedgerHome:LedgerScreen<RZReelInput,UIGestureRecognizerDelegate>{
  @public
     BOOL month;
-    NSMutableArray *rowIcons;
+    NSMutableArray *rowIcons,*rowRules;
     NSMutableDictionary *cells,*dayNumbers;
     NSArray *records,*displayed;
     RZReelView *wheel;
@@ -82,7 +82,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     UIView *currentMark;
     UILabel *remaining;
     double step,drumHeight;
-    long selected,filter;
+    long selected,filter,markedRow;
     NSString *savedDay,*savedID;
     BOOL building;
     RZPaper *papers[RZReelCapacity];
@@ -203,9 +203,11 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  }
  UIButton *eye=tap(scroll,box(width-58,y-2,44,44),@"金额显隐",self,@selector(privacy),0);
  glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",16,MUTED);y+=46;
- double available=height-y-hi(bottom,80);
- list=[[RZButtonScroll alloc]initWithFrame:box(0,y+1,width,hi(110,available))];
+ RZHomeList area=homeListLayout(height,y,bottom);
+ list=[[RZButtonScroll alloc]initWithFrame:box(0,area.y,width,area.height)];
  boundScroll(list);list.backgroundColor=plain();roundView(list,RZSectionRadius);list.layer.maskedCorners=3;
+ // A one-point overlap keeps fractional layout coordinates from exposing a hairline.
+ block(scroll,box(0,area.underlayY,width,height-area.underlayY),list.backgroundColor,0).userInteractionEnabled=NO;
  [scroll addSubview:list];
  if(month)[self calendar];else [self timeline];
  scroll.contentSize=(CGSize){width,height};building=NO;
@@ -371,20 +373,24 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     double v=reelReleaseVelocity(drag,now,(count-1)*step);
     [self coastTo:reelDestination(reelOffset,v,step,count) speed:v];
 }
+- (void)hideRulesAround:(long)row hidden:(BOOL)hidden{
+ if(row<0)return;
+ for(long i=row-1;i<=row;i++)if(i>=0&&i<rowRules.count)
+    ((UIView *)rowRules[i]).hidden=hidden;
+}
 - (void)highlight{
  if(!currentMark)return;
- BOOL shown=selected<80;currentMark.hidden=!shown;
- if(shown){
-   currentMark.frame=box(17,54+selected*70,width-34,68);
-
- }
+ // Update at most four dividers per selection change, including fast flings.
+ [self hideRulesAround:markedRow hidden:NO];
+ BOOL shown=timelineHasMark(selected,displayed.count);
+ markedRow=shown?selected:-1;currentMark.hidden=!shown;
+ if(!shown)return;
+ currentMark.center=(CGPoint){width*.5,timelineRowY(selected)+RZLineHeight*.5};
+ [self hideRulesAround:markedRow hidden:YES];
 }
 - (void)revealSelection{
  if(!currentMark||currentMark.hidden)return;
- double y=currentMark.frame.origin.y,target=list.contentOffset.y;
- if(y+73>target+H(list))target=y+73-H(list);
- else if(y<target)target=y-51;
- target=lo(scrollLimit(list),hi(0,target));
+ double target=timelineOffset(markedRow,list.contentOffset.y,H(list),scrollLimit(list));
  if(fabs(target-list.contentOffset.y)>1)[list setContentOffset:(CGPoint){0,target} animated:easeOn()&&!building];
 }
 - (void)line:(RowButton *)b{
@@ -405,33 +411,38 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  }
 }
 - (void)timeline{
- rowIcons=[NSMutableArray new];
- double y=RZSectionHeight,x=pageActionsX(width);
+ rowIcons=[NSMutableArray new];rowRules=[NSMutableArray new];markedRow=-1;
+ double x=pageActionsX(width);
  sectionTitle(list,RZPageInset,4,48,@"明细");
  NSString *count=F(@"%lu 笔",displayed.count);
  label(list,box(69,4,x-75,44),filter<0?count:F(@"%@ · %@",ledgerFilters()[filter+1],count),14,.08,filter<0?MUTED:ORANGE,0);
  sectionIcon(list,x,4,@"list.bullet.rectangle",@"全部账单",self,@selector(all),0);
  UIButton *filters=sectionIcon(list,x+RZActionStep,4,@"line.3.horizontal.decrease.circle",@"筛选明细",self,@selector(filterList),0);
  if(filter>=0){filters.backgroundColor=ORANGE;filters.tintColor=plain();}
- currentMark=block(list,box(17,y,width-34,68),selectionTint(),16);
- block(currentMark,box(0,25,3,17),ORANGE,2);
- for(long i=0;i<displayed.count&&i<80;i++){
+ currentMark=block(list,box(RZMarkInset,0,width-2*RZMarkInset,RZMarkHeight),alpha(ORANGE,dark?.15:.075),15);
+ currentMark.userInteractionEnabled=NO;
+ block(currentMark,box(RZAccentX,(RZMarkHeight-16)*.5,RZAccentWidth,16),ORANGE,1.5);
+ long visible=(long)lo(displayed.count,RZLineLimit);
+ for(long i=0;i<visible;i++){
    NSDictionary *r=displayed[i];
-   RowButton *b=[[RowButton alloc]initWithFrame:box(0,y,width,70)];b.record=r;b.tag=i;
+   RowButton *b=[[RowButton alloc]initWithFrame:box(0,timelineRowY(i),width,RZLineHeight)];b.record=r;b.tag=i;
    [b addTarget:self action:@selector(line:) forControlEvents:tapEvent];[list addSubview:b];
-   label(b,box(23,21,42,28),piece(r[@"date"],11,5),13,.12,MUTED,0);
+   label(b,box(RZLineTextInset,21,42,28),piece(r[@"date"],11,5),13,.12,MUTED,0);
    b.mark=tile(b,76,15,39,categoryOf(r));[rowIcons addObject:b.mark];
    b.nameLabel=label(b,box(128,10,width-255,26),displayRowLabel(r),16,.38,INK,0);
    NSString *meta=rowAccounts(r);
    label(b,box(128,36,width-260,23),meta,13,.03,MUTED,0);
-   b.priceLabel=label(b,box(width-142,17,119,36),F(@"%@%@",moveRow(r)||Hidden?@"":plusRow(r)?@"+":@"−",Hidden?@"••••":decimal(CENTS(r))),17,.47,rowColor(r),2);
+   b.priceLabel=label(b,box(width-RZLineTextInset-119,17,119,36),F(@"%@%@",moveRow(r)||Hidden?@"":plusRow(r)?@"+":@"−",Hidden?@"••••":decimal(CENTS(r))),17,.47,rowColor(r),2);
    b.accessibilityLabel=F(@"%@ %@ %@",b.nameLabel.text,b.priceLabel.text,meta);
-   if(i+1<displayed.count){separator(b,128,69);block(b,box(95,58,1,23),alpha(MUTED,.18),0);}
-   y+=70;
+   if(i+1<visible){
+      UIView *rule=block(b,box(128,RZLineHeight-.5,width-128-RZLineTextInset,.5),alpha([UIColor separatorColor],.54),0);
+      rule.userInteractionEnabled=NO;[rowRules addObject:rule];
+      block(b,box(95,58,1,23),alpha(MUTED,.18),0).userInteractionEnabled=NO;
+   }
  }
- if(!displayed.count)currentMark.hidden=YES;
- else [self highlight];
- if(displayed.count>80){button(list,box(25,y+7,width-50,46),@"查看当日全部明细",ORANGE,14,self,@selector(allHere),0);y+=54;}
+ [self highlight];
+ double y=timelineRowY(visible);
+ if(displayed.count>visible){button(list,box(25,y+7,width-50,46),@"查看当日全部明细",ORANGE,14,self,@selector(allHere),0);y+=54;}
  list.contentSize=(CGSize){width,y+12};[self revealSelection];
 }
 - (void)calendar{

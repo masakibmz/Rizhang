@@ -8,9 +8,29 @@ static RZViewport rzViewport(double height,double top,int belowStatusBar){
     return (RZViewport){y,hi(0,height-y),top-y};
 }
 
+// The tab bar floats over the same surface as the day and calendar lists.
+// Preserve the existing viewport for scrolling, hit testing and DayFlight.
+typedef struct {double y,height,underlayY;} RZHomeList;
+static RZHomeList homeListLayout(double height,double y,double bottom){
+    double underlayY=hi(0,height-hi(bottom,80));
+    return (RZHomeList){y+1,hi(110,underlayY-y),underlayY};
+}
+
 // Header coordinates live in the controller, independent of contentOffset.
 enum { RZPageTop=66, RZTopCenter=33, RZPageInset=20, RZAction=44, RZActionStep=54,
        RZReportHeading=RZPageTop, RZReportTools=50, RZSectionHeight=52, RZSectionRadius=22 };
+// The selection and its contents use the same row origin. Keep a clear
+// gutter on both sides of the time and amount, even on the smallest phone.
+enum { RZLineHeight=70, RZLineLimit=80, RZLineTextInset=23, RZMarkInset=10,
+       RZMarkGap=4, RZMarkHeight=RZLineHeight-2*RZMarkGap, RZAccentX=3, RZAccentWidth=3 };
+static double timelineRowY(long row){return RZSectionHeight+row*RZLineHeight;}
+static int timelineHasMark(long row,long count){return row>=0&&row<count&&row<RZLineLimit;}
+static double timelineOffset(long row,double offset,double height,double limit){
+    double y=timelineRowY(row),end=y+RZLineHeight+4;
+    if(end>offset+height)offset=end-height;
+    else if(y<offset)offset=y-lo(RZSectionHeight,height-RZLineHeight-4);
+    return hi(0,lo(limit,offset));
+}
 static double pageActionsX(double width){return width-RZActionStep-RZAction-RZPageInset;}
 typedef struct {double y,title,week,today,actions;} RZHeaderLayout;
 static RZHeaderLayout pageHeaderLayout(double width,double scrollY,double top,int day,int away){

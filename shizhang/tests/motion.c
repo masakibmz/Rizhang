@@ -385,6 +385,48 @@ static void checkSheetMotion(void){
     }
     puts("PASS: header alignment, continuous sheet dimming and reverse travel, both horizontal directions, down drag and reduced motion.");
 }
+static void checkHomeUnderlay(void){
+    const double phones[][3]={{320,568,20},{375,667,20},{375,812,44},{390,844,47},
+                              {402,874,62},{430,932,59},{440,956,62}};
+    for(int i=0;i<7;i++){
+        double width=phones[i][0],height=phones[i][1],top=phones[i][2];
+        double reel=lo(256,hi(184,lo(width*.61,height*.295)));
+        double y=top+RZPageTop+reel+47;
+        for(double bottom=0;bottom<=110;bottom+=.5){
+            RZHomeList area=homeListLayout(height,y,bottom);
+            VERIFY_MOTION(area.y==y+1&&fabs(area.height-hi(110,height-y-hi(bottom,80)))<1e-6);
+            VERIFY_MOTION(area.underlayY>=area.y&&area.underlayY<height);
+            VERIFY_MOTION(area.y+area.height>=area.underlayY+.999);
+            VERIFY_MOTION(height-area.underlayY>=bottom);
+        }
+    }
+    // A 440 pt screen with an 83 pt bottom inset exposed 82 pt of page tint.
+    RZHomeList large=homeListLayout(956,62+RZPageTop+256+47,83);
+    VERIFY_MOTION(large.y+large.height==956-82&&large.underlayY==956-83);
+    puts("PASS: continuous list background under floating tabs, unchanged day/calendar frames, 7 sizes and 221 bottom insets.");
+}
+static void checkTimelineSelection(void){
+    VERIFY_MOTION(RZLineTextInset-RZMarkInset>=12);
+    VERIFY_MOTION(RZLineTextInset-RZMarkInset-RZAccentX-RZAccentWidth>=7);
+    VERIFY_MOTION(!timelineHasMark(-1,1)&&!timelineHasMark(0,0));
+    VERIFY_MOTION(timelineHasMark(0,1)&&!timelineHasMark(1,1));
+    VERIFY_MOTION(timelineHasMark(79,90)&&!timelineHasMark(80,90));
+    for(long n=1;n<=RZLineLimit;n++)for(long row=0;row<n;row++){
+        double y=timelineRowY(row),mid=y+RZLineHeight*.5;
+        VERIFY_MOTION(y==52+row*70);
+        VERIFY_MOTION(mid-RZMarkHeight*.5-y==RZMarkGap);
+        VERIFY_MOTION(timelineRowY(row+1)-mid-RZMarkHeight*.5==RZMarkGap);
+        for(double height=110;height<=530;height+=21){
+            double limit=hi(0,timelineRowY(n)+12-height);
+            for(int i=0;i<=6;i++){
+                double offset=timelineOffset(row,limit*i/6,height,limit);
+                VERIFY_MOTION(offset>=0&&offset<=limit);
+                VERIFY_MOTION(y>=offset&&y+RZLineHeight<=offset+height);
+            }
+        }
+    }
+    puts("PASS: day selection centered with symmetric margins, unclipped at either scroll edge, empty/filter/80-row limits.");
+}
 static void checkReportScrolling(void){
     const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},
                                 {393,852,59,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
@@ -498,6 +540,8 @@ int main(void){
     checkCelebration();
     checkSheetMotion();
     checkFoldedWallet();
+    checkHomeUnderlay();
+    checkTimelineSelection();
     checkReportScrolling();checkChartTiming();
     checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
     VERIFY_MOTION(recordDuration(0,1)==.500&&recordDuration(1,0)==.420);
