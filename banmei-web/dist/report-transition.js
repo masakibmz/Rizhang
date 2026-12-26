@@ -1,9 +1,10 @@
 // Unbend the ring at its twelve o'clock seam. Path length, curvature and the
 // center of the ribbon change together until it fits the active month's bar.
 function arcProjection(shape,t){
+ if(t>=1-1e-6)t=1
  const bend=2*Math.PI*(1-t)
  const mid=Math.PI*(1+.5*(1-(1-t)**2))
- const length=mix(204*Math.PI,shape.height,t)
+ const length=mix(204*Math.PI,shape.height,t+.46*t*(1-t))
  const radius=bend>1e-5?length/bend:0
  const edge=mix(22,shape.width/2,t)
  const point=(u,off)=>{
@@ -13,32 +14,36 @@ function arcProjection(shape,t){
             radius*(Math.cos(mid)-Math.cos(a))-off*Math.cos(a)]
  }
  let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity
- for(const off of [-edge,edge]){
-   for(let i=0;i<=32;i++){
-     const [x,y]=point(i/32,off)
-     xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y)
-   }
+ // Exact extrema of the two arcs and their end caps.
+ for(let i=-1;i<=5;i++){
+    const u=i<0?0:i===5?1:bend ? .5+(i*Math.PI/2-mid)/bend : -1
+    if(u<0||u>1)continue
+    for(const off of [-edge,edge]){
+      const [x,y]=point(u,off)
+      xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y)
+    }
  }
  const fit=Math.min(1,(shape.W-20)/(xmax-xmin),260/(ymax-ymin))
  const w=(xmax-xmin)*fit/2,h=(ymax-ymin)*fit/2
- const slide=smoothPhase(t,.14,1)
- const cx=Math.min(shape.W-w-5,Math.max(w+5,mix(shape.W/2,shape.x,slide)))
- const cy=Math.min(275-h,Math.max(h+5,mix(140,shape.y,slide)))
- const at=(u,v)=>{
+ const pad=4+6*(1-t)
+ const room=shape.W/2-w-pad
+ const cx=Math.min(140+room,Math.max(140-room,mix(140,shape.x,t)))
+ const cy=Math.min(280-h-pad,Math.max(h+pad,mix(140,shape.y,t)))
+ function at(u,v){
     const [x,y]=point(u,v)
-    return `${cx+fit*(x-(xmin+xmax)/2)} ${cy+fit*(y-(ymin+ymax)/2)}`
+    return [cx+fit*(x-(xmin+xmax)/2),cy+fit*(y-(ymin+ymax)/2)]
  }
- return piece=>{
-    const focus=piece.lift*(1-t)
+ function outline(u,v,lift){
+    const focus=lift*(1-t)
     const outer=edge+focus,inner=-edge-.18*focus
-    let u=mix(piece.from,piece.lo,t),v=mix(piece.to,piece.hi,t)
+    const first=u<.000001,last=v>.999999
     if(v-u<.000001)return ''
     const gap=Math.min(.016/(2*Math.PI)*(1-t),.15*(v-u))
     u+=gap;v-=gap
     const outRate=length+outer*bend,inRate=length+inner*bend
     const limit=Math.min((v-u)*inRate/2.5,edge)
-    const bottom=Math.min(limit,mix(6,piece.lo<.001?4:0,t))
-    const top=Math.min(limit,mix(6,piece.hi>.999?9:0,t))
+    const bottom=Math.min(limit,mix(6,first?4:0,t))
+    const top=Math.min(limit,mix(6,last?9:0,t))
     const curve=(a,b,r,side)=>{
        if(!radius)return 'L'+at(b,r)
        const rad=(radius+r)*fit
@@ -51,6 +56,7 @@ function arcProjection(shape,t){
       ${curve(v-top/inRate,u+bottom/inRate,inner,0)}
       Q${at(u,inner)} ${at(u,inner+bottom)}Z`
  }
+ return {outline,at,left:cx-w,right:cx+w,t}
 }
 function smoothPhase(t,begin,end){
  const k=clamp((t-begin)/(end-begin))
@@ -62,90 +68,95 @@ function placeScenes(s){
  s.q('.chartModes').style.setProperty('--mode',s.mode)
  s.host.querySelectorAll('.chartModes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===s.mode)))
 }
+// Same bounded acceleration as the native RZChartMotion. The visible path
+// and the velocity survive a reversal, even between two animation frames.
+function advanceChart(m,target,dt){
+ if(m.position===target){m.velocity=0;return}
+ if(dt<=0)return
+ const speed=target?1.9:-1.9
+ const ramp=Math.min(dt,Math.abs(speed-m.velocity)/76)
+ const v=m.velocity+Math.max(-76*dt,Math.min(76*dt,speed-m.velocity))
+ m.position=clamp(m.position+(m.velocity+v)*.5*ramp+v*(dt-ramp))
+ m.velocity=m.position===0||m.position===1?0:v
+}
 function makeSwitch(s){
  const graph=s.q('.reportGraph'),ring=s.q('.ringScene'),trendEl=s.q('.trendScene')
- const prior=1-s.mode
- // Set the correct start pose before exposing the hidden scene for measurement.
- // The ring's content fades as one layer; individual button transitions must not run.
- function setRingVisibility(t){
-   const visible=1-smoothPhase(t,.015,.255)
-   ring.style.setProperty('--ring-visible',visible)
-   ring.style.setProperty('--read-scale',.90+.10*visible)
-   ring.style.setProperty('--icons-visible',1-smoothPhase(t,.012,.145))
- }
- setRingVisibility(prior)
- trendEl.style.setProperty('--appear',prior)
+ const columns=Array.from(trendEl.querySelectorAll('.trendRows button'))
+ const motion={position:1-s.mode,velocity:0}
+ let shape,token=0,last=0,active
+ // The live dial paths stay mounted. Target measurements are only needed
+ // when data or the viewport changes, never inside the animation loop.
  graph.classList.add('unfold')
  ring.hidden=trendEl.hidden=false
- const columns=Array.from(trendEl.querySelectorAll('.trendRows button'))
- const active=trendEl.querySelector('.trendRows button.active')
- const stage=graph.getBoundingClientRect(),unit=280/stage.height
- const rect=active.querySelector('.pillar').getBoundingClientRect()
- const W=stage.width*unit
- const shape={W,x:(rect.x+rect.width/2-stage.x)*unit,y:(rect.y+rect.height/2-stage.y)*unit,width:rect.width*unit,height:rect.height*unit}
- const siblings=columns.filter(b=>b!==active).map(b=>{
-   const q=b.querySelector('.pillar').getBoundingClientRect()
-   return {b,dx:(rect.x-q.x)/scale,order:Math.abs(columns.indexOf(b)-columns.indexOf(active))}
- })
- const ns='http://www.w3.org/2000/svg'
- const svg=document.createElementNS(ns,'svg')
- svg.classList.add('graphFlight');svg.setAttribute('viewBox',`0 0 ${W} 280`);svg.setAttribute('aria-hidden','true')
- const parts=[]
- let offset=0
- const pieces=reportSlices(s.data,s.focus).slice().sort((a,b)=>a.id-b.id)
- for(const g of pieces){
-    const p=s.parts.get(g.id),weight=g.value/s.data.total
-    const path=document.createElementNS(ns,'path')
-    path.setAttribute('fill',g.color)
-    path.setAttribute('stroke','#ffffff63')
-    svg.append(path)
-    const picked=s.focus===null||s.focus===g.id
-    parts.push({path,from:p?p.from/(2*Math.PI):offset,to:p?p.to/(2*Math.PI):offset+weight,lo:offset,hi:offset+weight,lift:p?p.expansion*6.8:0,alpha:p?p.alpha:1,end:picked?1:.38})
-    offset+=weight
+ ring.inert=trendEl.inert=true
+ function measure(){
+   if(!s.host.offsetWidth)return stop()
+   for(const b of columns)b.style.removeProperty('--rise')
+   active=columns.findIndex(b=>b.classList.contains('active'))
+   const stage=graph.getBoundingClientRect(),unit=280/stage.height
+   const rects=columns.map(b=>b.querySelector('.pillar').getBoundingClientRect())
+   const centers=rects.map(r=>140+(r.x+r.width/2-stage.x-stage.width/2)*unit)
+   const rect=rects[active]
+   shape={W:stage.width*unit,x:centers[active],centers,y:(rect.y+rect.height/2-stage.y)*unit,
+          width:rect.width*unit,height:rect.height*unit}
+   paint()
  }
- graph.append(svg)
- let token=0,position=prior
- function paint(t){
-   position=t
-   const u=smoothPhase(t,.01,.88)
-   if(parts.length){
-     const outline=arcProjection(shape,u)
-     for(const part of parts){
-       part.path.setAttribute('d',outline(part))
-       part.path.setAttribute('opacity',mix(part.alpha,part.end,u))
-       part.path.setAttribute('stroke-width',mix(1.1,.35,u))
-     }
-   }
-   setRingVisibility(t)
-   trendEl.style.setProperty('--appear',smoothPhase(t,.42,.96))
-   for(const {b,dx,order} of siblings){
-      const k=smoothPhase(t,.38+order*.048,.82+order*.036)
-      b.style.transform=`translate3d(${dx*(1-k)*.34}px,0,0) scaleY(${.13+.87*k})`
-      b.style.opacity=k
-   }
+ function paint(){
+   const t=motion.position,empty=!s.data.total
+   const u=smoothPhase(t,.015,.79)
+   const band=s.switching.band=arcProjection(shape,u)
+   const dial=1-smoothPhase(t,0,empty ? .52 : .255)
+   const handoff=smoothPhase(t,.79,.90)
+   ring.style.setProperty('--ring-visible',dial)
+   ring.style.setProperty('--read-scale',.9+.1*dial)
+   band.icons=1-smoothPhase(t,0,.145)
+   ring.style.setProperty('--icons-visible',band.icons)
+   ring.style.setProperty('--band-visible',1-handoff)
+   ring.style.setProperty('--bend',1-u)
+   trendEl.style.setProperty('--guides',smoothPhase(t,empty ? .22 : .45,empty ? .62 : .82))
+   trendEl.style.setProperty('--title',smoothPhase(t,empty ? .45 : .68,.92))
+   const labels=smoothPhase(t,empty ? .72 : .79,1)
+   columns.forEach((b,i)=>{
+      const d=Math.abs(i-active),x=shape.centers[i]
+      const space=Math.max(band.left-x,x-band.right)-shape.width/2
+      let rise=1
+      if(empty)rise=smoothPhase(t,.24+.022*d,.79+.02*d)
+      else if(d)rise=smoothPhase(space,shape.width*.035,shape.width*.32)*smoothPhase(t,.65-.041*(d-1),.94-.018*(d-1))
+      b.style.setProperty('--rise',rise)
+      b.style.setProperty('--bar-ink',!d&&!empty?handoff:rise)
+      b.style.setProperty('--label',labels*smoothPhase(rise,.55,1))
+   })
+   paintDial(s)
  }
  function stop(){
    cancelAnimationFrame(token)
-   placeScenes(s)
-   svg.remove();graph.classList.remove('unfold')
-   for(const name of ['--ring-visible','--read-scale','--icons-visible'])ring.style.removeProperty(name)
-   trendEl.style.removeProperty('--appear')
-   for(const {b} of siblings){b.style.transform='';b.style.opacity=''}
+   window.removeEventListener('resize',measure)
    s.switching=null
+   placeScenes(s)
+   graph.classList.remove('unfold')
+   ring.inert=trendEl.inert=false
+   for(const name of ['--ring-visible','--read-scale','--icons-visible','--band-visible','--bend'])ring.style.removeProperty(name)
+   for(const name of ['--guides','--title'])trendEl.style.removeProperty(name)
+   for(const b of columns)for(const name of ['--rise','--bar-ink','--label'])b.style.removeProperty(name)
+   paintDial(s)
  }
- function drive(to){
+ function tick(now){
+    if(!graph.isConnected||reduce.matches)return stop()
+    advanceChart(motion,s.mode,(now-last)/1000)
+    last=Math.max(last,now)
+    if(motion.position===s.mode)return stop()
+    paint()
+    token=requestAnimationFrame(tick)
+ }
+ function drive(){
     cancelAnimationFrame(token)
-    const begin=performance.now(),start=position,duration=Math.max(120,Math.abs(start-to)*635)
-    function tick(time){
-       if(!graph.isConnected)return stop()
-       const k=clamp((time-begin)/duration)
-       paint(mix(start,to,k))
-       if(k<1)token=requestAnimationFrame(tick)
-       else stop()
-    }
-    tick(begin)
+    last=performance.now()
+    if(motion.position===s.mode)return stop()
+    if(!shape)measure()
+    token=requestAnimationFrame(tick)
  }
- return {drive,stop}
+ window.addEventListener('resize',measure)
+ return {drive,stop,measure}
 }
 function switchReport(s,mode){
  if(s.mode===mode)return
@@ -154,9 +165,6 @@ function switchReport(s,mode){
  controls.style.setProperty('--mode',mode)
  controls.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(mode===i)))
  if(reduce.matches||!s.host.offsetWidth){s.switching?.stop();placeScenes(s);return}
- if(!s.switching){
-    trend(s);paintSelectedBars(s)
-    s.switching=makeSwitch(s)
- }
- s.switching.drive(mode)
+ if(!s.switching)s.switching=makeSwitch(s)
+ s.switching.drive()
 }

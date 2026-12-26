@@ -12,11 +12,13 @@ static void rzArc(UIBezierPath *path,RZRibbon s,double a,double b,double edge,BO
 static UIBezierPath *rzSector(RZRibbon s,double u,double v,double expansion,double scale){
     double t=s.progress,lift=6.8*scale*expansion*(1-t);
     double outer=s.edge+lift,inner=-s.edge-lift*.18;
+    // The shrinking seam must not change which two corners are rounded.
+    BOOL first=u<.000001,last=v>.999999;
     double gap=lo(.016/circle*(1-t),.15*(v-u));u+=gap;v-=gap;
     double outRate=s.length+outer*s.bend,inRate=s.length+inner*s.bend;
     double limit=lo((v-u)*inRate/2.5,s.edge);
-    double a=lo(limit,interpolate(6*scale,u<=.001?4:0,t));
-    double b=lo(limit,interpolate(6*scale,v>=.999?9:0,t));
+    double a=lo(limit,interpolate(6*scale,first?4:0,t));
+    double b=lo(limit,interpolate(6*scale,last?9:0,t));
     UIBezierPath *p=[UIBezierPath bezierPath];
     [p moveToPoint:rzAt(s,u,outer-a)];
     [p addQuadCurveToPoint:rzAt(s,u+a/outRate,outer) controlPoint:rzAt(s,u,outer)];
@@ -47,11 +49,13 @@ static NSString *shortBar(long value){
  NSInteger active;
  BOOL income;
  NSString *highlight;
- double progress;
  UIButton *clear;
  @private
+ RZChartMotion motion;
  NSArray *pieces,*stacks;
- double previous,aim,began,duration,focusBegan,focusDuration;
+ RZChartPose pose;
+ RZRibbon band;
+ double aim,updatedAt,focusBegan,focusDuration,rise[6];
  double reading,read0,read1,maxBar,heights[6],oldHeights[6],newHeights[6];
  CADisplayLink *timer;
  UILabel *centerLabel,*price,*countLabel,*months[6],*values[6],*trendTitle,*trendNote;
@@ -61,6 +65,7 @@ static NSString *shortBar(long value){
 - (void)retarget:(NSString *)key duration:(double)time;
 - (void)switchGraph:(BOOL)bars;
 - (void)finishAnimations;
+- (BOOL)switching;
 @end
 @implementation RZGraph
 - (void)prepare{
@@ -81,36 +86,31 @@ static NSString *shortBar(long value){
 - (double)xForColumn:(long)index{return W(self)*(index+.5)/6;}
 - (double)barWidth{return lo(34,W(self)*.09);}
 - (void)layoutGraph{
-    double w=W(self),h=H(self),scale=h/280,t=progress;
-    double opacity=1-phaseRZ(t,.015,.255);
-    readout.alpha=opacity;readout.transform=transform(0,.90+.1*opacity,0,0);
-    clear.alpha=highlight?opacity:0;
-    trendTitle.alpha=trendNote.alpha=phaseRZ(t,.42,.96);
+    double h=H(self),scale=h/280,t=motion.position,bw=[self barWidth],bh=heights[active];
+    BOOL empty=parts.count==0;
+    pose=rzChartPose(t,empty);
+    band=rzProject(W(self),h,[self xForColumn:active],h-40-bh*.5,bw,bh,pose.unroll);
+    readout.alpha=pose.dial;readout.transform=transform(0,.90+.1*pose.dial,0,0);
+    clear.alpha=highlight?pose.dial:0;
+    trendTitle.alpha=trendNote.alpha=pose.title;
     for(long j=0;j<6;j++){
-        double k=j==active?trendTitle.alpha:[self siblingPhase:j];
-        double x=[self columnCenter:j phase:k];
-        months[j].center=(CGPoint){x,h-18};
-        values[j].center=(CGPoint){x,h-56-heights[j]};
-        months[j].alpha=values[j].alpha=k;
+        double x=[self xForColumn:j];
+        rise[j]=rzColumnRise(t,j-active,empty,band,x,bw);
+        double visible=pose.labels*phaseRZ(rise[j],.55,1);
+        months[j].center=(CGPoint){x,h-18+3*(1-visible)};
+        values[j].center=(CGPoint){x,h-56-heights[j]+4*(1-visible)};
+        months[j].alpha=values[j].alpha=visible;
     }
     double sumV=0,pos=0;
     for(RZSlice *p in pieces)sumV+=p->weight;
     for(RZSlice *p in pieces){
         double span=sumV>0?p->weight/sumV:0;
         p->from=pos;p->to=pos+span;pos+=span;
-        double angle=(p->from+p->to)*circle*.5,r=(102+p->lift*3.4)*scale;
-        p->icon.center=(CGPoint){w*.5+r*sin(angle),h*.5-r*cos(angle)};
-        p->icon.alpha=unitRZ((span*circle-.25)/.125)*p->opacity*(1-phaseRZ(t,.012,.145));
+        if(pose.icons>0)p->icon.center=rzAt(band,(p->from+p->to)*.5,p->lift*3.4*scale*(1-pose.unroll));
+        p->icon.alpha=unitRZ((span*circle-.25)/.125)*p->opacity*pose.icons;
         p->icon.transform=transform(0,1+.11*p->lift,0,0);
     }
     [self setNeedsDisplay];
-}
-- (double)siblingPhase:(long)j{
-    double d=fabs((double)(j-active));
-    return phaseRZ(progress,.38+d*.048,.82+d*.036);
-}
-- (double)columnCenter:(long)j phase:(double)k{
-    return interpolate([self xForColumn:j],[self xForColumn:active],.34*(1-k));
 }
 - (void)retarget:(NSString *)key duration:(double)time{
     if(!readout)[self prepare];
@@ -170,8 +170,8 @@ static NSString *shortBar(long value){
     [self runAnimation];
 }
 - (void)drawRect:(CGRect)rect{
-    double w=W(self),h=H(self),scale=h/280,t=progress;
-    double u=phaseRZ(t,.01,.88),dial=1-phaseRZ(t,.015,.255),bars=phaseRZ(t,.42,.96);
+    double w=W(self),h=H(self),scale=h/280;
+    double u=pose.unroll,dial=pose.dial,bars=pose.guides;
     double bw=[self barWidth],floorY=h-40;
     if(dial>0){
         double r=102*scale;
@@ -196,9 +196,9 @@ static NSString *shortBar(long value){
     for(long j=0;j<6;j++){
         BOOL main=j==active;
         if(main&&parts.count)continue;
-        double a=main?bars:[self siblingPhase:j];
-        if(a<=0)continue;
-        double x=[self columnCenter:j phase:a],bh=heights[j]*(.13+.87*a);
+        double a=rise[j];
+        if(a<=0||heights[j]*a<.1)continue;
+        double x=[self xForColumn:j],bh=heights[j]*a;
         RZRibbon bar=rzFlat(x,floorY-bh*.5,bw,bh);
         double pos=0,total=hi(1,N(data[j][@"total"]));
         NSArray *stack=stacks[j];
@@ -215,14 +215,12 @@ static NSString *shortBar(long value){
             [alpha(WHITE,.24*a) setStroke];p.lineWidth=.45;[p stroke];pos=end;
         }
     }
-    double bh=heights[active];
-    RZRibbon band=rzProject(w,h,[self xForColumn:active],floorY-bh*.5,bw,bh,u);
     for(RZSlice *p in pieces){
         if(p->to-p->from<.000001||p->opacity<=0)continue;
         double opacity=p->opacity;
         if(u<1){
             RZRibbon depth=band;depth.y+=2.4*(1-u)*scale;
-            [alpha(p->ink,.72*opacity) setFill];
+            [alpha(p->ink,.72*(1-u)*opacity) setFill];
             [rzSector(depth,p->from,p->to,p->lift,scale) fill];
         }
         UIBezierPath *path=rzSector(band,p->from,p->to,p->lift,scale);
@@ -231,10 +229,9 @@ static NSString *shortBar(long value){
     }
 }
 - (void)paintAt:(double)now{
-    if(duration>0){
-        double k=unitRZ((now-began)/duration);
-        progress=interpolate(previous,aim,k);
-        if(k>=1){progress=aim;duration=0;}
+    if([self switching]){
+        motion=rzAdvanceChart(motion,aim,now-updatedAt);
+        updatedAt=hi(updatedAt,now);
     }
     double k=focusDuration>0?unitRZ((now-focusBegan)/focusDuration):1;
     double f=focusEase(k);
@@ -245,7 +242,7 @@ static NSString *shortBar(long value){
     }
     for(int j=0;j<6;j++)heights[j]=interpolate(oldHeights[j],newHeights[j],f);
     double next=interpolate(read0,read1,f);
-    if(!price.text.length||round(next)!=round(reading)||k==1)price.text=money((long)round(next));
+    if(!price.text.length||round(next)!=round(reading))price.text=money((long)round(next));
     reading=next;
     if(k>=1){
         focusDuration=0;
@@ -258,12 +255,16 @@ static NSString *shortBar(long value){
         }
     }
     [self layoutGraph];
-    if(!duration&&!focusDuration){[timer invalidate];timer=nil;}
+    if(![self switching]&&!focusDuration){[timer invalidate];timer=nil;}
 }
-- (void)frameUpdate:(CADisplayLink *)link{[self paintAt:CACurrentMediaTime()];}
+- (BOOL)switching{return motion.position!=aim;}
+- (void)frameUpdate:(CADisplayLink *)link{
+    if(timer!=link)return;
+    if(!easeOn()){[self finishAnimations];return;}
+    [self paintAt:link.targetTimestamp];
+}
 - (void)finishAnimations{
-    if(duration>0)progress=aim;
-    duration=focusDuration=0;
+    motion=(RZChartMotion){aim,0};focusDuration=0;
     if(configured)[self paintAt:0];
     [timer invalidate];timer=nil;
 }
@@ -273,14 +274,16 @@ static NSString *shortBar(long value){
 }
 - (void)runAnimation{
     if(!self.window||!easeOn()){[self finishAnimations];return;}
-    [self paintAt:CACurrentMediaTime()];
-    if(timer||(!duration&&!focusDuration))return;
-    timer=[CADisplayLink displayLinkWithTarget:self selector:@selector(frameUpdate:)];
-    [timer addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    [self paintAt:hi(updatedAt,CACurrentMediaTime())];
+    if(timer||(![self switching]&&!focusDuration))return;
+    timer=motionClock(self,@selector(frameUpdate:));
 }
 - (void)switchGraph:(BOOL)bars{
-    previous=progress;aim=bars?1:0;began=CACurrentMediaTime();
-    duration=hi(.106,fabs(aim-previous)*.560);[self runAnimation];
+    aim=bars?1:0;
+    if(!configured){motion=(RZChartMotion){aim,0};return;}
+    if(![self switching])motion.velocity=0;
+    updatedAt=hi(updatedAt,CACurrentMediaTime());
+    [self runAnimation];
 }
 - (NSString *)sectorAt:(CGPoint)p inner:(double)inner{
     double x=p.x-W(self)*.5,y=p.y-H(self)*.5,r=(x*x+y*y)*280*280/(H(self)*H(self));

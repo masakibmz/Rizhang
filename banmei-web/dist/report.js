@@ -51,8 +51,8 @@ function mountReport(panel){
  <div class="reportGraph">
     <div class="ringScene">
       <div class="dial" role="group" aria-label="分类占比"><svg viewBox="0 0 280 280" class="wheelSVG" aria-hidden="true">
-       <circle cx="140" cy="140" r="131" pathLength="96" stroke="currentColor" stroke-width="3" stroke-dasharray=".19 .81" fill="none" opacity=".25"/>
-       <circle class="track" cx="140" cy="140" r="102" fill="none" stroke-width="44"/>
+       <g class="dialBackdrop"><circle cx="140" cy="140" r="131" pathLength="96" stroke="currentColor" stroke-width="3" stroke-dasharray=".19 .81" fill="none" opacity=".25"/>
+       <circle class="track" cx="140" cy="140" r="102" fill="none" stroke-width="44"/></g>
        <g class="arcGroup"></g>
       </svg><div class="dialIcons"></div>
       <button class="dialRead" data-act="focusDetails"><span class="dialLabel"></span><b class="dialAmount"></b><small></small></button></div>
@@ -60,7 +60,7 @@ function mountReport(panel){
     </div>
     <div class="trendScene" hidden>
      <div class="chartTop"><span>近六个月</span><small></small></div>
-     <div class="trendRows">${Array.from({length:6},(_,i)=>btn('column/'+i,'<span class="pillar"><em></em></span><b></b>')).join('')}</div>
+     <div class="trendRows">${Array.from({length:6},(_,i)=>btn('column/'+i,'<em></em><span class="pillar"></span><b></b>')).join('')}</div>
     </div>
  </div>
  <div class="reportTotals">${['支出','收入','结余'].map((name,i)=>btn('reportKind/'+i,`<span>${name}</span><strong></strong>`)).join('')}</div>
@@ -99,20 +99,24 @@ function newSlice(s,g){
  return {id:g.id,group,paths:group.querySelectorAll('path'),mark,weight:0,expansion:0,alpha:1}
 }
 function paintDial(s){
+ const band=s.switching?.band
  let sum=0
  for(const p of s.parts.values())sum+=Math.max(0,p.weight)
  let angle=0
  for(const p of [...s.parts.values()].sort((a,b)=>a.id-b.id)){
    const arc=sum?Math.max(0,p.weight)*2*Math.PI/sum:0
    const mid=angle+arc/2,lift=p.expansion*6.8
-   const path=sector(angle,angle+arc,80-lift*.18,124+lift)
+   const path=band?band.outline(angle/(2*Math.PI),(angle+arc)/(2*Math.PI),lift):sector(angle,angle+arc,80-lift*.18,124+lift)
    p.from=angle;p.to=angle+arc
    p.group.style.opacity=p.alpha
    p.paths.forEach(el=>el.setAttribute('d',path))
-   const [x,y]=polar(102+lift*.5,mid)
-   p.mark.style.left=x/2.8+'%';p.mark.style.top=y/2.8+'%'
-   p.mark.style.opacity=clamp((arc-.25)/.125)*p.alpha
-   p.mark.style.transform=`translate(-50%,-50%) scale(${1+p.expansion*.11})`
+   p.paths[1].setAttribute('stroke-width',band?mix(1.15,.35,band.t):1.15)
+   if(!band||band.icons){
+      const [x,y]=band?band.at(mid/(2*Math.PI),lift*.5*(1-band.t)):polar(102+lift*.5,mid)
+      p.mark.style.left=x/2.8+'%';p.mark.style.top=y/2.8+'%'
+      p.mark.style.opacity=clamp((arc-.25)/.125)*p.alpha
+      p.mark.style.transform=`translate(-50%,-50%) scale(${1+p.expansion*.11})`
+   }
    angle+=arc
  }
 }
@@ -187,7 +191,7 @@ function updateRows(s){
  for(const [node,d] of moves)if(Math.abs(d)>1)anim(node,[{transform:`translateY(${d}px)`},{transform:'none'}],380)
 }
 function trend(s){
- const data=s.months.map(m=>reportData(m,s.kind))
+ const data=s.trendData
  const totalsByMonth=data.map(d=>d.total),max=Math.max(...totalsByMonth,1)
  s.q('.chartTop small').textContent=statsView.slice(0,4)+'年 · '+(s.kind?'收入':'支出')
  s.host.querySelectorAll('.trendRows button').forEach((el,i)=>{
@@ -195,7 +199,8 @@ function trend(s){
    el.classList.toggle('active',s.months[i]===statsView)
    const b=el.querySelector('b');b.textContent=monthName(s.months[i]+'-01')
    const bar=el.querySelector('.pillar')
-   bar.style.height=(n?Math.max(6,n/max*146):3)+'px'
+   // The value and month labels occupy the same 56px on every screen.
+   bar.style.height=n?`max(6px, calc((100% - 56px) * ${n/max}))`:'3px'
    const parts=reportSlices(data[i],s.focus).slice().sort((a,b)=>a.id-b.id)
    const key=parts.map(g=>g.id+'.'+g.value).join(',')
    if(bar.dataset.parts!==key){
@@ -208,8 +213,8 @@ function trend(s){
  })
 }
 function syncReport(s,dir=0,initial=false){
- s.switching?.stop()
- s.data=reportData(statsView,s.kind)
+ s.trendData=s.months.map(m=>reportData(m,s.kind))
+ s.data=s.trendData[s.months.indexOf(statsView)]
  if(!focusedCategory(s))s.focus=null
  const {income,expense}=s.data
  s.host.dataset.kind=s.kind
@@ -222,19 +227,17 @@ function syncReport(s,dir=0,initial=false){
    b.setAttribute('aria-pressed',String(s.kind===i))
    b.classList.toggle('large',money(Math.abs([expense,income,income-expense][i])).length>=9)
  })
- placeScenes(s)
+ if(!s.switching)placeScenes(s)
  s.q('.track').style.opacity=s.data.total?'.18':'1'
  if(s.focus==null)updateRows(s)
- showReportRows(s,initial);trend(s);paintSelectedBars(s);tweenReport(s,initial)
+ showReportRows(s,initial);trend(s);paintSelectedBars(s);s.switching?.measure();tweenReport(s,initial)
 }
 function setReportFocus(s,key){
  if(s.focus===key)return
  s.focus=key
- s.switching?.stop()
  if(key===null)updateRows(s)
  showReportRows(s)
- if(s.mode)trend(s)
- paintSelectedBars(s)
+ trend(s);paintSelectedBars(s);s.switching?.measure()
  tweenReport(s,false,true)
 }
 function reportAction(op,i,segment){

@@ -70,11 +70,11 @@
 .chartTop{display:flex;align-items:baseline;justify-content:space-between;width:100%;gap:6px}
 .chartTop span{font-size:18px;font-weight:630}
 .chartTop small{font-size:13px;color:var(--muted)}
-.trendRows{position:relative;flex:1;display:flex;align-items:stretch;justify-content:space-between;isolation:isolate}
+.trendRows{position:relative;flex:1;min-height:0;display:flex;align-items:stretch;justify-content:space-between;isolation:isolate}
 .trendRows:after{content:'';position:absolute;inset:20px 0 36px;z-index:-1;background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%)}
 .trendRows button{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;color:var(--muted);gap:10px}
 .trendRows .pillar{display:block;width:54%;max-width:34px;position:relative;border-radius:9px 9px 4px 4px;background:color-mix(in srgb,var(--blue) 25%,var(--bg));transition:height .48s var(--curve),background .3s}
-.trendRows em{font-style:normal;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;letter-spacing:-.3px}
+.trendRows em{font-style:normal;line-height:14px;margin-bottom:-4px;white-space:nowrap;font-size:min(12px,3.3cqw);letter-spacing:-.3px}
 .trendRows button b{font-weight:540;font-size:13px;line-height:26px}
 .trendRows button.active{color:var(--blue)}
 .trendRows .active .pillar{background:linear-gradient(165deg,#5f88ff,#2049da);box-shadow:0 3px 8px #3158f02b}
@@ -88,18 +88,18 @@
 .trendRows .active .pillar:has(.secondaryBar){background:var(--rSoft)}
 .chartTop small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:65%}
 .reportGraph.unfold .ringScene,.reportGraph.unfold .trendScene{position:absolute;inset:0;pointer-events:none}
-.unfold .arcGroup{visibility:hidden}
-.unfold .ringScene{opacity:var(--ring-visible,0)}
-.unfold .dialIcons{opacity:var(--icons-visible,0)}
-.unfold .dialRead,.unfold .dialClear{transition:none}
-.unfold .dialRead{transform:scale(var(--read-scale,.90))}
-.unfold .trendRows button{transform-origin:center calc(100% - 36px);transition:none}
-.unfold .trendRows .pillar{transition:none}
-.unfold .trendRows .active .pillar{background:transparent;box-shadow:none}
-.unfold .active .barColors{visibility:hidden}
-.unfold .chartTop,.unfold .trendRows:after,.unfold .trendRows .active em,.unfold .trendRows .active b{opacity:var(--appear)}
-.graphFlight{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;filter:drop-shadow(0 3px 3px #182f5d1a)}
+.unfold .ringScene{z-index:2}
+.unfold .arcGroup{opacity:var(--band-visible)}
+.unfold .dialDepth{opacity:var(--bend)}
+.unfold .dialBackdrop,.unfold .dialRead,.unfold .dialClear{opacity:var(--ring-visible);transition:none}
+.unfold .dialIcons{opacity:var(--icons-visible)}
+.unfold .dialRead{transform:scale(var(--read-scale))}
+.unfold .trendRows button,.unfold .barColors{transition:none}
+.unfold .trendRows .pillar{transform-origin:center bottom;transform:scaleY(var(--rise,1));opacity:var(--bar-ink);transition:none}
+.unfold .trendRows em,.unfold .trendRows b{opacity:var(--label);transform:translateY(calc(4px * (1 - var(--label))))}
+.unfold .chartTop{opacity:var(--title)}
+.unfold .trendRows:after{opacity:var(--guides)}
 .active .barColors{opacity:1}
 .trendRows .active b{background:var(--chip);padding:0 8px;border-radius:12px}
-@media(max-width:559px) and (max-height:755px){.reportGraph{--size:clamp(214px,32dvh,255px);margin-bottom:7px}.dialAmount{font-size:min(5.8cqw,23px)}.dialAmount.long{font-size:4.55cqw}.reportTotals button{height:54px}.reportPage .section{margin-top:8px}.rTools{height:45px}.trendRows .pillar{max-height:calc(100% - 57px)}.rankRow{--row:61px}}
+@media(max-width:559px) and (max-height:755px){.reportGraph{--size:clamp(214px,32dvh,255px);margin-bottom:7px}.dialAmount{font-size:min(5.8cqw,23px)}.dialAmount.long{font-size:4.55cqw}.reportTotals button{height:54px}.reportPage .section{margin-top:8px}.rTools{height:45px}.rankRow{--row:61px}}
 @container(max-width:350px){.rMonth b{font-size:16px}.rMonth button{min-width:31px}.chartModes button,.chartModes:before{width:36px}.reportTotals strong{font-size:3.9cqw}.dialLabel{font-size:13px}.dialRead small{font-size:12px}.rankRow .amt{font-size:15px}}

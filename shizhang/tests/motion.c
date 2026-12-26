@@ -172,7 +172,76 @@ static void checkReelWindow(void){
     }
     puts("PASS: bounded reel, no rebinding for the full six-receipt round trip.");
 }
+static void checkChartTiming(void){
+    for(int hz=60;hz<=120;hz+=30){
+        double dt=1./hz;
+        for(int dest=0;dest<=1;dest++){
+            RZChartMotion start={1-dest,0},m=start;
+            int n=0;
+            while(m.position!=dest&&n<hz){
+                m=rzAdvanceChart(m,dest,dt);
+                RZChartMotion ideal=rzAdvanceChart(start,dest,++n*dt);
+                VERIFY_MOTION(fabs(m.position-ideal.position)<1e-9);
+            }
+            VERIFY_MOTION(m.position==dest&&m.velocity==0);
+            VERIFY_MOTION(n*dt>=.53&&n*dt<=.56);
+            for(int frame=1;frame<n;frame++){
+                m=rzAdvanceChart(start,dest,frame*dt);
+                RZChartMotion turn=rzAdvanceChart(m,1-dest,0);
+                VERIFY_MOTION(turn.position==m.position&&turn.velocity==m.velocity);
+                for(int k=0;k<hz;k++){
+                    // Reverse twice, first mid-flight, then during the return.
+                    RZChartMotion next=rzAdvanceChart(m,k<3?1-dest:dest,dt);
+                    VERIFY_MOTION(next.position>=0&&next.position<=1&&fabs(next.velocity)<=1.900001);
+                    VERIFY_MOTION(fabs(next.position-m.position)<=1.9*dt+1e-8);
+                    if(next.position>0&&next.position<1)
+                        VERIFY_MOTION(fabs(next.velocity-m.velocity)<=76*dt+1e-8);
+                    m=next;
+                }
+                VERIFY_MOTION(m.position==dest&&m.velocity==0);
+            }
+        }
+    }
+    for(int j=0;j<=1000;j++){
+        RZChartPose empty=rzChartPose(.001*j,1);
+        VERIFY_MOTION(hi(empty.dial,empty.guides)>.1);
+        double rise=rzColumnRise(.001*j,0,1,(RZRibbon){0},0,0);
+        VERIFY_MOTION(rise>=0&&rise<=1);
+        if(!j||j==1000)VERIFY_MOTION(rise==(j==1000));
+    }
+    puts("PASS: chart round trips and interruptions at 60/90/120 Hz, empty months.");
+}
+static void checkChartGeometry(double width){
+    double w=width-40,h=lo(300,width*.71),bw=lo(34,w*.09),scale=h/280;
+    for(int c=0;c<6;c++)for(int tall=0;tall<2;tall++){
+        double x=w*(c+.5)/6,bh=tall?h-104:6,y=h-40-bh*.5,previous[6]={0};
+        for(int j=0;j<=1000;j++){
+            double t=.001*j;
+            RZChartPose pose=rzChartPose(t,0);
+            RZRibbon s=rzProject(w,h,x,y,bw,bh,pose.unroll);
+            double lift=6.8*scale*(1-pose.unroll),depth=2.4*scale*(1-pose.unroll);
+            VERIFY_MOTION(s.length>s.bend*(s.edge+.18*lift));
+            VERIFY_MOTION(!pose.labels||pose.unroll==1);
+            for(int col=0;col<6;col++){
+                double cx=w*(col+.5)/6;
+                double rise=rzColumnRise(t,col-c,0,s,cx,bw);
+                VERIFY_MOTION(rise>=previous[col]-1e-9&&rise<=1);
+                if(rise>0&&col!=c)VERIFY_MOTION(hi(s.left-cx,cx-s.right)>=bw*.5+lift);
+                if(j==1000)VERIFY_MOTION(rise==1);
+                previous[col]=rise;
+            }
+            for(int i=0;i<=60;i++)for(int side=-1;side<=1;side+=2){
+                double offset=side>0?s.edge+lift:-s.edge-.18*lift;
+                CGPoint a=rzAt(s,i/60.,offset);
+                VERIFY_MOTION(a.x>=0&&a.x<=w&&a.y>=0&&a.y+depth<=h);
+                if(!j)VERIFY_MOTION(fabs(hypot(a.x-w*.5,a.y-h*.5)-102*scale-offset)<1e-6);
+                if(j==1000)VERIFY_MOTION(fabs(a.x-(x-side*bw*.5))<.001&&fabs(a.y-(h-40-bh*i/60.))<.001);
+            }
+        }
+    }
+}
 int main(void){
+    checkChartTiming();
     checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
     VERIFY_MOTION(recordDuration(0,1)==.500&&recordDuration(1,0)==.420);
     for(int i=0;i<3;i++){
@@ -210,16 +279,7 @@ int main(void){
                 }
             }
         }
-        double w=width-40,h=lo(300,width*.71),bw=lo(34,w*.09);
-        for(int c=0;c<6;c++)for(int j=0;j<=1000;j++){
-            double x=w*(c+.5)/6,bh=c%2?6:h-104,y=h-40-bh*.5;
-            RZRibbon s=rzProject(w,h,x,y,bw,bh,phaseRZ(.001*j,.01,.88));
-            for(int i=0;i<=60;i++)for(int side=-1;side<=1;side+=2){
-                CGPoint a=rzAt(s,i/60.,side*s.edge);
-                VERIFY_MOTION(a.x>=0&&a.x<=w&&a.y>=0&&a.y<=h);
-                if(j==1000)VERIFY_MOTION(fabs(a.x-(x-side*bw*.5))<.001&&fabs(a.y-(h-40-bh*i/60.))<.001);
-            }
-        }
+        checkChartGeometry(width);
     }
     for(int n=1;n<300;n++)for(int v=-5000;v<5000;v+=43){
         double step=102.45,now=step*(n-1)*.4;
@@ -229,5 +289,5 @@ int main(void){
         VERIFY_MOTION(reelTarget((n-1)*step,100000,step,n)==(n-1)*step);
         VERIFY_MOTION(fabs(reelEdge(v))<12);
     }
-    puts("PASS: 6 phone sizes, 2-31 cards, every reorder, 36,036 graph frames, finite reel and edge damping.");
+    puts("PASS: 6 phone sizes, 2-31 cards, every reorder, 72,072 graph frames, finite reel and edge damping.");
 }

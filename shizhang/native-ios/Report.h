@@ -30,7 +30,8 @@
     y+=48;
     double h=lo(300,width*.71);
     graph=[[RZGraph alloc]initWithFrame:box(20,y,width-40,h)];graph.opaque=NO;graph.backgroundColor=CLEAR;
-    graph->progress=bars?1:0;[scroll addSubview:graph];
+    [scroll addSubview:graph];
+    [graph switchGraph:bars];
     graph->clear=tap(graph,box(W(graph)-42,h-50,40,40),@"清除选择",self,@selector(reset),0);
     roundView(graph->clear,20);graph->clear.backgroundColor=alpha(MUTED,.10);
     glyph(graph->clear,box(11,11,18,18),@"xmark",13,INK);
@@ -88,11 +89,12 @@
     [graph retarget:focus duration:details?.515:0];[self updateRows];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g{
+    if([graph switching])return NO;
     if([g isKindOfClass:[UILongPressGestureRecognizer class]]){
-        return !bars&&graph->progress<.05&&[graph sectorAt:[g locationInView:graph] inner:70]!=nil;
+        return !bars&&[graph sectorAt:[g locationInView:graph] inner:70]!=nil;
     }
     CGPoint v=[(UIPanGestureRecognizer *)g velocityInView:graph];
-    return bars&&graph->progress>.95&&fabs(v.x)>fabs(v.y)*1.2;
+    return bars&&fabs(v.x)>fabs(v.y)*1.2;
 }
 - (void)chooseFocus:(NSString *)key{
     if(key==focus||EQ(key,focus))return;
@@ -122,7 +124,8 @@
     if(g.state<=3)[self column:[graph columnAt:[g locationInView:graph]] key:nil];
 }
 - (void)point:(UIGestureRecognizer *)g{
-    CGPoint p=[g locationInView:graph];[graph finishAnimations];
+    if([graph switching])return;
+    CGPoint p=[g locationInView:graph];
     if(bars){[self column:[graph columnAt:p] key:[graph barPartAt:p]];return;}
     double x=p.x-W(graph)*.5,y=p.y-H(graph)*.5;
     if(x*x+y*y<H(graph)*H(graph)*.065){
