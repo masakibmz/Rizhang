@@ -94,20 +94,20 @@ static double walletEdge(RZWalletStack s,double p){
     return s.count>=3?0:(hi(0,lo(s.count-1,p))-p)*s.stride;
 }
 static long walletWrap(long i,long n){return n>0?(i%n+n)%n:0;}
-// Keep both directions adjacent to the current card. The third header
-// shows the next-but-one account. Never repeat one to fill a short deck.
+// Keep the gesture origin unwrapped until landing. Grabbing a moving
+// stack at N - .2 is a grab on N, even though its displayed index is 0.
+static long walletAnchor(double position){return (long)floor(position+.5);}
+// Slots behind the front are consecutive. Advancing the cursor by one
+// moves each retained card up exactly one row, even across the wrap.
 static long walletSeat(RZWalletStack s,long front,long depth){
-    return walletWrap(front+(depth==2?-1:depth==3?2:depth),s.count);
+    return walletWrap(front-depth,s.count);
 }
 static int walletNearDeck(RZWalletStack s,long index,long front){
-    long ahead=walletWrap(index-front,s.count);
-    return ahead<=4||ahead>=s.count-3;
+    long behind=walletWrap(front-index,s.count);
+    return behind<=s.peers+2||behind>=s.count-2;
 }
 static long walletRank(RZWalletStack s,long index,long focus){
-    long offset=walletWrap(index-focus,s.count);
-    if(offset<=1)return offset;
-    if(offset==s.count-1)return 2;
-    return offset==2?3:4;
+    return walletWrap(focus-index,s.count);
 }
 static double walletRestRoll(RZWalletStack s,long rank){
     return s.tilt*(rank==1?.045:rank==2?-.047:rank==3?.017:0);
@@ -117,11 +117,11 @@ static double walletRestRoll(RZWalletStack s,long rank){
 // even after a dropped frame or a jump across the wrap-around.
 enum { RZDealWindow=5, RZDealLimit=2*RZDealWindow };
 static int walletDealIndices(RZWalletStack s,double before,double after,long *slots){
-    long a=(long)floor(before)-1,b=(long)floor(after)-1;
+    long a=(long)floor(before)-s.peers,b=(long)floor(after)-s.peers;
     int n=0;
     for(int window=0;window<(a==b?1:2);window++){
         long first=window?b:a;
-        for(int k=0;k<RZDealWindow&&n<s.count;k++){
+        for(int k=0;k<s.peers+2&&n<s.count;k++){
             long i=walletWrap(first+k,s.count);int j=0;
             while(j<n&&slots[j]!=i)j++;
             if(j==n)slots[n++]=i;
@@ -131,24 +131,18 @@ static int walletDealIndices(RZWalletStack s,double before,double after,long *sl
 }
 static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,int motion,RZWalletPull pull){
     if(s.count<=1)return (RZStackPose){0,s.top+s.card*.5,1,0,0,0,1,0,1,0};
-    if(!motion)position=round(position);
+    if(!motion)position=walletAnchor(position);
     double p=s.count>=3?position:hi(0,lo(s.count-1,position));
     double t=p-floor(p),blend=walletEase(t);
     long a=walletWrap((long)floor(p),s.count),b=walletWrap(a+1,s.count);
     long rankA=walletRank(s,index,a),rankB=walletRank(s,index,b);
     double from=lo(s.peers,rankA),to=lo(s.peers,rankB);
     double depth=from+(to-from)*blend;
-    double visible=rankA<=s.peers&&rankB<=s.peers?1:0;
-    // Keep the rear ink opaque against the moving cards. At the
-    // half-way frame a fading duplicate must not show through a balance.
-    if(!visible){
-        double phase=rankA<=s.peers?t:rankB<=s.peers?1-t:1;
-        visible=1-walletEase((phase-.08)/.26);
-    }
-    // With exactly four accounts the departing third card is also the
-    // incoming fourth. Cross its depth boundary with no overlapping text.
-    if(s.count==4&&s.peers==3&&rankA==2&&rankB==3)
-        visible=1-walletEase(((t<.5?t:1-t)-.08)/.26);
+    // Shared rows never disappear. On longer decks retire just the last
+    // row before the incoming face clears the edge of the stack.
+    double visible=1;
+    if(rankA>s.peers)visible=rankB<=s.peers?walletEase((t-.24)/.20):0;
+    else if(rankB>s.peers)visible=1-walletEase((t-.03)/.21);
     double angleA=walletRestRoll(s,rankA),angleB=walletRestRoll(s,rankB);
     double theta=motion?angleA+(angleB-angleA)*blend:0;
     double base=s.top+s.peers*s.band+s.span/3.21;
@@ -160,13 +154,11 @@ static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,in
         lift=arc*(.5+.5*arc);
         double side=index==a?-1:1;
         dx+=(side*s.span*.552-dx)*lift;
-        y+=(base-y-9)*lift;
+        // The old front follows its row along the entire arc, without a
+        // second lift. Only the card coming around the side needs clearance.
+        if(index==b)y+=(base-y-9)*lift;
         theta+=(side*.095-.023*hi(-1,lo(1,pull.grip))-theta)*lift;
         face=hi(face,walletEase((lift-.08)/.6));
-        // A pass entering a one-header deck is revealed from underneath
-        // the foreground card. It is opaque before the hand-off.
-        if(rankA<=s.peers&&rankB<=s.peers)visible=1;
-        else visible=walletEase((rankA<=s.peers?1-t:t)*6);
     }
     return (RZStackPose){dx+walletEdge(s,position),y,scale,0,0,theta,visible,depth,face,lift};
 }
@@ -175,7 +167,10 @@ static RZStackPose walletPose(RZWalletStack s,long index,double position,int mot
 }
 static double walletDrag(RZWalletStack s,double start,double delta){
     if(s.count<2)return 0;
-    if(s.count>=3)return start-delta/s.stride;
+    if(s.count>=3){
+        long origin=walletAnchor(start);
+        return hi(origin-1,lo(origin+1,start-delta/s.stride));
+    }
     double origin=start*s.stride,end=(s.count-1)*s.stride,raw=origin-delta;
     double excess=origin-hi(0,lo(end,origin));
     if(excess){
@@ -188,13 +183,12 @@ static double walletDrag(RZWalletStack s,double start,double delta){
 
 static long walletStop(RZWalletStack s,double position,double speed,long start){
     if(s.count<2)return 0;
-    double projected=position+hi(-1.3,lo(1.3,speed*.11/s.stride));
-    long next=(long)round(projected);
-    if(next==start){
-        double distance=(position-start)*s.stride;
-        if(fabs(distance)>=7&&fabs(projected-start)*s.stride>=lo(38,s.width*.09))
-            next+=projected>start?1:-1;
-    }
+    // Velocity can complete a short flick or cancel a reversal. It must
+    // never choose a second card or launch in the opposite direction.
+    int direction=position<start?-1:1;
+    double distance=fabs(position-start)*s.stride,threshold=lo(38,s.width*.09);
+    double assist=hi(-.35*s.stride,lo(threshold,direction*speed*.11));
+    long next=distance>=7&&distance+assist>=threshold?start+direction:start;
     return s.count==2?(long)hi(0,lo(1,next)):next;
 }
 static RZStackPose walletMiniPose(RZWalletGrid g,long index,double width){

@@ -467,7 +467,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(!passes.count||expanded||opened)return;
     long slots[RZDealLimit];
     int count=walletDealIndices(stack,deckPosition,position,slots);
-    long index=walletWrap((long)round(position),stack.count);
+    long index=walletWrap(walletAnchor(position),stack.count);
     deckPosition=position;
     if(index!=front){front=index;focused=names[index];[self orderStack];[self updateCount];}
     // Update only the union of the old and new windows, including on a
@@ -488,7 +488,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [self paintDeck:position];
     if(finished){
         deckPosition=front;[self stopDeck];[self queueCards:.08];
-        if(!Demo&&front!=grabbed){feedback();soundCue(RZCardLanded);}
+        if(!Demo&&front!=walletWrap(grabbed,stack.count)){feedback();soundCue(RZCardLanded);}
     }
 }
 - (void)focusAccount:(long)index velocity:(double)speed{
@@ -496,7 +496,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(!passes.count||opened||expanded)return;
     if(!easeOn()||fabs(index-deckPosition)<.001){
         [self paintDeck:index];deckPosition=front;[self queueCards:.08];
-        if(!Demo&&front!=grabbed){feedback();soundCue(RZCardLanded);}
+        if(!Demo&&front!=walletWrap(grabbed,stack.count)){feedback();soundCue(RZCardLanded);}
         return;
     }
     deckGlide=rzPageGlide(deckPosition,index,speed/stack.stride,1,CACurrentMediaTime());
@@ -670,9 +670,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
     if(held||settling)return NO;
     if([g isKindOfClass:[UIPanGestureRecognizer class]]&&!expanded&&!opened&&passes.count>1){
-        [self stopDeck];grabbed=front;
-        touchStart=[touch locationInView:pile];deckStart=deckPosition;
-        if(fabs(deckStart-front)<.002)pull.grip=(touchStart.x-width*.5)/((width-38)*.5);
+        [self stopDeck];deckStart=deckPosition;grabbed=walletAnchor(deckStart);
+        touchStart=[touch locationInView:pile];
+        if(fabs(deckStart-grabbed)<.002)pull.grip=(touchStart.x-width*.5)/((width-38)*.5);
     }
     return YES;
 }

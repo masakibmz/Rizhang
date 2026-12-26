@@ -276,17 +276,69 @@ static void checkAccountTurn(RZWalletStack s,RZStackPose from){
         VERIFY_MOTION(walletElapsed(1,2,walletOpenSeconds)==1&&walletElapsed(2,1,walletOpenSeconds)==0);
     }
 }
+static void checkWalletStep(RZWalletStack s,long start){
+    // Swipe up puts the current front in the first exposed row. A downward
+    // swipe brings that exact card forward again, including over the seam.
+    long head=walletWrap(start,s.count);
+    double up=walletDrag(s,start,-.37*s.stride);
+    long next=walletStop(s,up,0,start);
+    VERIFY_MOTION(next==start+1);
+    for(long d=0;d<s.peers;d++){
+        long i=walletSeat(s,start,d);
+        VERIFY_MOTION(walletSeat(s,next,d+1)==i);
+        RZStackPose old=walletPose(s,i,start,1),rest=walletPose(s,i,next,1);
+        VERIFY_MOTION(rest.depth==old.depth+1&&rest.alpha==1);
+        VERIFY_MOTION(fabs(rest.center-old.center+s.band)<1.e-7);
+    }
+    VERIFY_MOTION(walletRank(s,head,next)==1);
+    VERIFY_MOTION(walletStop(s,walletDrag(s,next,.37*s.stride),0,next)==start);
+    // A re-grab through the first/last seam must not animate an entire
+    // revolution to get back to the displayed index.
+    for(int reverse=-1;reverse<=1;reverse+=2){
+        double origin=start+reverse*s.count;
+        for(int step=-4;step<=4;step++){
+            double held=origin+step*.1;
+            long anchor=walletAnchor(held);
+            VERIFY_MOTION(anchor==origin&&walletWrap(anchor,s.count)==head);
+            for(int dir=-1;dir<=1;dir+=2){
+                double moved=walletDrag(s,held,-dir*2*s.stride);
+                long stop=walletStop(s,moved,dir*3200,anchor);
+                VERIFY_MOTION(stop==anchor+dir&&fabs(stop-held)<1.5);
+                VERIFY_MOTION(walletWrap(stop,s.count)==walletWrap(start+dir,s.count));
+            }
+        }
+    }
+    for(int dir=-1;dir<=1;dir+=2){
+        for(int k=0;k<=90;k++){
+            double p=walletDrag(s,start,-dir*k*.08*s.stride);
+            VERIFY_MOTION(fabs(p-start)<=1&&dir*(p-start)>=0);
+            for(int velocity=-8000;velocity<=8000;velocity+=1000){
+                long dest=walletStop(s,p,velocity,start);
+                VERIFY_MOTION(dest==start||dest==start+dir);
+            }
+            if(k)VERIFY_MOTION(walletStop(s,p,dir*8000,start)==start+dir);
+        }
+        VERIFY_MOTION(walletStop(s,start+dir*.1,-dir*1800,start)==start);
+        VERIFY_MOTION(walletStop(s,start+dir*.01,dir*8000,start)==start);
+    }
+}
 static void checkWalletDeal(RZWalletStack s,long from){
     for(int dir=-1;dir<=1;dir+=2){
         if(s.count==2&&(from+dir<0||from+dir>1))continue;
         long next=walletWrap(from+dir,s.count);
         VERIFY_MOTION(walletStop(s,from+dir*.1,dir*240,from)==from+dir);
+        long mover=dir>0?from:next;
+        double lastY=walletPose(s,mover,from,1).center;
         for(int grip=-1;grip<=1;grip++)for(int frame=0;frame<=90;frame++){
             double t=frame/90.,pos=walletDrag(s,from,-dir*t*s.stride);
             VERIFY_MOTION(fabs(pos-(from+dir*t))<1.e-7);
             VERIFY_MOTION(fabs(walletDrag(s,pos,dir*t*s.stride)-from)<1.e-7);
             RZStackPose a=walletDrawnPose(s,from,pos,1,(RZWalletPull){grip});
             RZStackPose b=walletDrawnPose(s,next,pos,1,(RZWalletPull){grip});
+            RZStackPose row=dir>0?a:b;
+            VERIFY_MOTION(row.depth>=0&&row.depth<=1&&row.alpha==1);
+            if(frame)VERIFY_MOTION(dir*(row.center-lastY)<=1.e-7);
+            lastY=row.center;
             checkRigidFace(s,a);checkRigidFace(s,b);
             VERIFY_MOTION(!a.pitch&&!a.yaw&&!b.pitch&&!b.yaw);
             if(frame==45){
@@ -297,6 +349,9 @@ static void checkWalletDeal(RZWalletStack s,long from){
             int visible=0;
             for(long i=0;i<s.count;i++){
                 RZStackPose pose=walletPose(s,i,pos,1);
+                if(pose.alpha>0)VERIFY_MOTION(walletNearDeck(s,i,from));
+                if(walletRank(s,i,from)<=s.peers&&walletRank(s,i,next)<=s.peers)
+                    VERIFY_MOTION(pose.alpha==1);
                 if(frame==45)VERIFY_MOTION(pose.alpha==0||pose.alpha==1);
                 visible+=pose.alpha>.001;
                 VERIFY_MOTION(isfinite(pose.center)&&pose.scale>0&&fabs(pose.roll)<.13);
@@ -388,10 +443,7 @@ static void checkFoldedWallet(void){
                 VERIFY_MOTION(fabs(walletDrag(s,edge,0)-edge)<1.e-6);
             }
             if(n==7){
-                checkAccountTurn(s,walletPose(s,0,0,1));
-                checkAccountTurn(s,walletPose(s,1,0,1));
-                checkAccountTurn(s,walletPose(s,6,0,1));
-                checkAccountTurn(s,walletPose(s,2,0,1));
+                for(long d=0;d<=s.peers;d++)checkAccountTurn(s,walletPose(s,walletSeat(s,0,d),0,1));
                 RZStackPose mini=walletMiniPose(walletGrid(w,top),5,w);
                 mini.center-=97;checkAccountTurn(s,mini);
                 if(w>=390)VERIFY_MOTION(fabs(s.span/w-.858)<1e-6&&s.peers==3);
@@ -444,6 +496,7 @@ static void checkFoldedWallet(void){
                 VERIFY_MOTION(visible==s.peers+1&&walletStop(s,j,0,j)==j&&ready<=8);
                 VERIFY_MOTION(walletSortIndex(s,j+.4,j)==j);
                 for(long dest=0;dest<n;dest++)VERIFY_MOTION(walletSortIndex(s,dest,j)==dest);
+                if(n>=3)checkWalletStep(s,j);
                 if(n==2||n==3||n==4||n==5||n==7||n==10)checkWalletDeal(s,j);
             }
         }
@@ -479,6 +532,7 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
     puts("PASS: four cards, three readable rear amounts, bounded warm area, skipped frames, opening, return, sorting and removal. 7 phones, 0-35 accounts.");
+    puts("PASS: one-step wallet gestures, continuous rear order, high velocity, reversal and re-grab across the last/first seam.");
 }
 static void checkSheetMotion(void){
     for(double width=320;width<=440;width++){
