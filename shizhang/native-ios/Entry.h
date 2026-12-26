@@ -89,22 +89,11 @@ static void entryArrival(UIView *view,double dx){
         view.transform=transform(0,1,0,0);view.alpha=1;
     } completion:nil];
 }
-static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL all){
-    NSString *c=standardLabel(text(name));
-    NSString *asset=all?nil:RZLibrary[@"logos"][c];
-    if(asset){
-        picture(v,frame,[UIImage imageNamed:asset],frame.size.width*.27);return;
-    }
-    UIColor *color=all?MUTED:selected?ORANGE:iconColor(c);
-    if(!all&&!selected&&isNight()){
-        CGFloat r,g,b,a;
-        if([color getRed:&r green:&g blue:&b alpha:&a])
-            color=[UIColor colorWithRed:r*.6+.4 green:g*.6+.4 blue:b*.6+.4 alpha:a];
-    }
-    NSString *key=all?@"Grid2X2":RZLibrary[@"marks"][c];
-    UIImage *mask=key?[UIImage imageNamed:F(@"rz-%@",key)]:nil;
-    if(mask)picture(v,frame,[mask imageWithTintColor:color renderingMode:1],0);
-    else glyph(v,frame,all?@"square.grid.2x2":iconName(c),frame.size.height*.81,color);
+static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
+    if(!all){tile(v,frame.origin.x,frame.origin.y,frame.size.width,name);return;}
+    UIView *badge=block(v,frame,selectionTint(),frame.size.width*.27);
+    badge.userInteractionEnabled=NO;
+    glyph(badge,badge.bounds,@"square.grid.2x2.fill",frame.size.width*.56,ORANGE);
 }
 @interface Entry:LedgerScreen{
 @public
@@ -245,10 +234,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     double w=W(b),h=H(b);
     double y=(h-grid.icon-grid.caption-grid.gutter)*.5;
     if(on){
-        UIView *bg=block(b,box(1.5,1.5,w-3,h-3),alpha(ORANGE,dark?.21:.105),lo(17,h*.25));
+        UIView *bg=block(b,box(1.5,1.5,w-3,h-3),selectionTint(),lo(17,h*.25));
+        bg.layer.borderColor=alpha(ORANGE,.5).CGColor;bg.layer.borderWidth=1;
         bg.userInteractionEnabled=NO;
     }
-    entryMark(b,box((w-grid.icon)*.5,y,grid.icon,grid.icon),on?categoryOf(item):name,on,last);
+    entryMark(b,box((w-grid.icon)*.5,y,grid.icon,grid.icon),on?categoryOf(item):name,last);
     double font=w<60||grid.cellH<56?12:width>=410?14:13.5;
     UILabel *title=label(b,box(2,y+grid.icon+grid.gutter,w-4,grid.caption),display,font,on?.44:.2,on?ORANGE:INK,1);
     title.minimumScaleFactor=.8;
@@ -612,11 +602,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     }
     NSDictionary *savedBook=Book;
     committed=YES;
+    if(!previous)soundCue(RZRecorded);
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();
     [Tabs dismissViewControllerAnimated:YES completion:^{
-        if(!previous&&Book==savedBook)soundCue(RZRecorded);
         [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,nil,@"撤销上笔");
     }];
 }

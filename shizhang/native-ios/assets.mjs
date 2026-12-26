@@ -3,11 +3,12 @@ import vm from 'node:vm'
 import {join,resolve} from 'node:path'
 import sharp from 'sharp'
 import {artworkSource,writeBankArt} from './bank-art.mjs'
+import {categorySources,writeCategoryArt} from './category-art.mjs'
 const out=process.argv[2],web=resolve('../banmei-web/dist')
 mkdirSync(out,{recursive:true})
 const files=['brands','catalogue','accounts','wallet','card-effects','report']
 const read=f=>readFileSync(join(web,f),'utf8')
-const sources=[...files.map(x=>join(web,x+'.js')),join(web,'categories.svg'),join(web,'grain.svg'),process.argv[1],artworkSource]
+const sources=[...files.map(x=>join(web,x+'.js')),join(web,'categories.svg'),join(web,'grain.svg'),process.argv[1],artworkSource,...categorySources]
 const target=join(out,'RZLibrary.json')
 const data=vm.runInNewContext(files.map(x=>read(x+'.js')).join('\n')+'\n;({library,dialPalette,spend,income,brandAssets,accountTypes,bankNames,cardPaint,gameLibrary,seededGames,passArt,autoArt,chip,seal:0})',
  {localStorage:{getItem(){return null}}},{timeout:5000})
@@ -15,7 +16,10 @@ const logos=Object.fromEntries(data.brandAssets),images=[...new Set(Object.value
 logos['Apple Developer']=logos['Apple One']
 const key=JSON.stringify([...sources,...images.map(f=>join(web,f))].map(f=>statSync(f).mtimeMs))
 const cached=join(out,'manifest.cache')
-if(existsSync(target)&&existsSync(cached)&&readFileSync(cached,'utf8')===key)process.exit(0)
+if(existsSync(target)&&existsSync(cached)&&readFileSync(cached,'utf8')===key){
+ const {tiles}=JSON.parse(readFileSync(target,'utf8'))
+ if(tiles&&[...new Set(Object.values(tiles))].every(name=>existsSync(join(out,name+'.png'))))process.exit(0)
+}
 const {library,accountTypes,bankNames,cardPaint,gameLibrary,seededGames}=data
 const m={accountTypes,bankNames,paint:cardPaint.map(x=>parseInt(x.slice(1),16)),gameLibrary,seededGames,marks:{},colors:{},logos:{},tints:{},subs:{},keywords:{}}
 m.dialPalette=data.dialPalette.map(x=>parseInt(x.slice(1),16))
@@ -36,9 +40,11 @@ for(const [a,b] of Object.entries({'三餐':'餐饮','饮料':'饮品','住房':
  m.marks[a]=m.marks[b]||'ArrowRightLeft';m.colors[a]=m.colors[b]||0x4779cc
 }
 const svg=(body,w,h)=>Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 376 234">'+body+'</svg>')
+const symbols=new Map()
 for(const item of read('categories.svg').matchAll(/<symbol id="([^"]+)"[^>]*>(.*?)<\/symbol>/gs)){
  const [,name,paths]=item
  if(name.startsWith('logo-'))continue
+ symbols.set(name,paths)
  await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="84" height="84" fill="none" stroke="black" stroke-width="1.84" stroke-linecap="round" stroke-linejoin="round">'+paths+'</svg>')).png().toFile(join(out,'rz-'+name+'.png'))
 }
 for(const [i,f] of images.entries()){
@@ -68,5 +74,6 @@ await sharp(Buffer.from(data.chip.replace('<svg ','<svg xmlns="http://www.w3.org
 await sharp(Buffer.from(read('grain.svg'))).resize(660,265,{fit:'fill'}).png().toFile(join(out,'grain.png'))
 for(const f of ['lucide-license.txt','lobe-icons-license.txt'])writeFileSync(join(out,f),read(f))
 await writeBankArt(out,m)
+const tiles=await writeCategoryArt(out,m,symbols)
 writeFileSync(target,JSON.stringify(m));writeFileSync(cached,key)
-console.log('Bundled',Object.keys(m.subs).length,'categories,',images.length,'offline brand images and 8 wallet designs')
+console.log('Bundled',Object.keys(m.subs).length,'categories,',tiles,'illustrations,',images.length,'offline brand images and 8 wallet designs')

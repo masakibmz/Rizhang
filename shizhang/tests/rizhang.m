@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <io.h>
 #define TEST(x) do { if(!(x)) {fprintf(stderr,"Fail at %d\n",__LINE__);return 2;} }while(0)
+#import "SoundChecks.h"
 static int checkWalletTotals(void){
   Book=blankBook();
   RZWalletTotals t=walletTotals(accounts());
@@ -456,8 +457,15 @@ static int checkCategoriesAndFeedback(void){
   TEST(!N(Book[@"revision"]));
   for(NSString *kind in @[out,in])for(NSString *name in RZLibrary[kind]){
     TEST(defaultCategoryKey(kind,nil,name));
+    TEST([tileResource(name) hasPrefix:@"rztile-"]);
     for(NSString *sub in itemsInCategory(kind,name))TEST(defaultCategoryKey(kind,name,sub));
   }
+  for(NSString *name in RZLibrary[@"logos"])TEST(EQ(tileResource(name),RZLibrary[@"logos"][name]));
+  for(NSString *name in RZLibrary[@"marks"])TEST(tileResource(name).length);
+  TEST(EQ(tileResource(@"三餐"),tileResource(@"餐饮"))&&!EQ(tileResource(@"骑行"),tileResource(@"外卖")));
+  TEST(EQ(categoryOf((@{@"category":@"餐饮",@"sub":@"麦当劳"})),@"麦当劳"));
+  TEST(EQ(categoryOf((@{@"category":@"饮品",@"sub":@"咖啡"})),@"咖啡"));
+  TEST(EQ(categoryOf((@{@"category":@"饮品",@"sub":@"自定细项"})),@"饮品"));
   NSString *game=nil;
   for(NSString *candidate in RZLibrary[@"gameLibrary"]){
     if(![RZLibrary[@"seededGames"] containsObject:candidate]){game=candidate;break;}
@@ -541,7 +549,9 @@ static int checkCardMedia(void){
     TEST(EQ(cardIssuer(@{@"type":@1},@"建行"),@"建设银行"));
     TEST(EQ(cardIssuer(@{@"type":@2},@"招行信用卡"),@"招商银行"));
     NSString *key=@"测试账户";
-    TEST(configureAccount(key,@{@"type":@2},@"1234.56"));
+    NSString *longName=@"模拟家庭日常消费信用账户（每月自动还款）";
+    TEST(configureAccount(key,@{@"type":@2,@"label":longName},@"1234.56"));
+    TEST(EQ(accountDisplay(key),longName)&&[cardBalanceWithCode(key) hasPrefix:@"CNY"]);
     TEST(EQ(cardCurrency(key),@"CNY")&&EQ(cardBalance(key),@"−1,234.56"));
     NSMutableDictionary *record=newRow();record[@"amount"]=@17;record[@"from"]=key;
     record[@"origin"]=@"qianji";record[@"image"]=@"external photo";record[@"source"]=@{@"账单图片":@"source photo"};
@@ -629,6 +639,8 @@ int main(int argc,char **argv){
   TEST([RZLibrary[@"keywords"][@"麦当劳"] containsString:@"麦记"]);
   TEST([RZLibrary[@"dialPalette"] count]>12);
   TEST(dialInk(@"三餐")==dialInk(@"餐饮"));
+  TEST(EQ(reportPickerDate(@"2026-12",@"2026-12-31"),@"2026-12-31"));
+  TEST(EQ(reportPickerDate(@"2027-02",@"2026-12-31"),@"2027-02-01"));
   NSMutableArray *series=[NSMutableArray new];
   for(long i=0;i<11;i++){
     NSMutableDictionary *r=newRow();
@@ -674,6 +686,7 @@ int main(int argc,char **argv){
   TEST(checkRepayment()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
+  TEST(checkEffects()==0);
   Book=blankBook();
   TEST([groupNames(NO) containsObject:@"AI 订阅"]);
   TEST([itemsInCategory(@"支出",@"游戏") containsObject:@"绝区零"]);

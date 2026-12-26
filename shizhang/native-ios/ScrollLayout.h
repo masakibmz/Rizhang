@@ -8,18 +8,24 @@ static RZViewport rzViewport(double height,double top,int belowStatusBar){
     return (RZViewport){y,hi(0,height-y),top-y};
 }
 
-// The four tabs share the same 66pt header below the status bar.
-enum { RZPageTop=66, RZTopCenter=33, RZPageInset=20, RZReportHeading=0, RZReportTools=RZPageTop };
-static double pageActionsX(double width){return width-100-RZPageInset;}
-typedef struct {double margin,arrow,next,chartX,chartWidth,actions;} RZMonthTools;
-static RZMonthTools monthTools(double w){
-    double margin=5,arrow=w>=400?40:w>=360?35:30;
-    double actions=pageActionsX(w),chartWidth=w>=400?90:w>=360?78:61;
-    double chartX=actions-chartWidth-(w>=400?14:5);
-    return (RZMonthTools){margin,arrow,lo(181,chartX-4-arrow),chartX,chartWidth,actions};
+// Header coordinates live in the controller, independent of contentOffset.
+enum { RZPageTop=66, RZTopCenter=33, RZPageInset=20, RZAction=44, RZActionStep=54,
+       RZReportHeading=RZPageTop, RZReportTools=50, RZSectionHeight=52, RZSectionRadius=22 };
+static double pageActionsX(double width){return width-RZActionStep-RZAction-RZPageInset;}
+typedef struct {double y,title,week,today,actions;} RZHeaderLayout;
+static RZHeaderLayout pageHeaderLayout(double width,double scrollY,double top,int day,int away){
+    double actions=pageActionsX(width),room=actions-RZPageInset-6;
+    double today=day&&away?(room>=204?70:44):0;
+    double week=day&&room-today>=170?36:0;
+    return (RZHeaderLayout){scrollY+top,room-week-today,week,today,actions};
 }
-static double reportToolsY(double offset){return hi(RZReportHeading,offset);}
-static double reportDetailsOffset(double start){return hi(0,start-RZReportTools-6);}
+typedef struct {double margin,next,chartX,chartWidth;} RZMonthTools;
+static RZMonthTools monthTools(double w){
+    double chartWidth=lo(116,hi(94,w*.28));
+    return (RZMonthTools){RZPageInset,RZPageInset+2*RZAction,w-RZPageInset-chartWidth,chartWidth};
+}
+static double reportToolsY(double offset){return RZReportHeading+offset;}
+static double reportDetailsOffset(double start){return hi(0,start-RZReportHeading-RZReportTools-6);}
 
 // Decide once when the pan starts. Diagonal and vertical drags belong to
 // the scroll view, including when the finger starts on a coloured segment.

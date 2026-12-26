@@ -8,7 +8,6 @@
     BOOL income,bars,scrubbed;
     RZGraph *graph;
     UIView *details,*leaving,*tools,*rule;
-    RZDateTitle *heading;
     double start;
     UISegmentedControl *chartChoice;
     NSMutableArray *metrics;
@@ -21,6 +20,14 @@
 - (BOOL)canSwipeBack{return focus!=nil;}
 - (void)swipeBack{[self chooseFocus:nil];}
 - (BOOL)scrollBelowStatusBar{return YES;}
+// Chart scrubbing and arrows can move away from the globally selected date.
+// Re-open the picker in the displayed month, and honor a return to Day even
+// when the user selects exactly the same date that was selected before.
+- (NSString *)pickerDate{return reportPickerDate(period,Day);}
+- (void)applyPickedDate:(NSString *)value{
+    if(!EQ(period,prefix(value,7)))monthAnchor=nil;
+    [super applyPickedDate:value];
+}
 - (void)viewDidLoad{
     [super viewDidLoad];
     [self installReturnPan];
@@ -39,22 +46,19 @@
     if(!tools)return;
     double y=reportToolsY(v.contentOffset.y);
     if(tools.frame.origin.y!=y)tools.frame=box(0,y,width,RZReportTools);
-    BOOL hide=v.contentOffset.y<=RZReportHeading;
+    BOOL hide=v.contentOffset.y<=0;
     if(rule.hidden!=hide)rule.hidden=hide;
 }
 - (void)draw{
-    self.view.backgroundColor=pageTint();
+    [self showHeader:RZReportTab title:nil];
     if(!period||!EQ(monthAnchor,Day)){period=prefix(Day,7);months=nil;focus=nil;}
     monthAnchor=Day;window=nil;details=leaving=nil;
     RZMonthTools layout=monthTools(width);
     tools=block(scroll,box(0,RZReportHeading,width,RZReportTools),pageTint(),0);
-    double dateX=layout.margin+layout.arrow;
-    monthArrow(tools,box(layout.margin,11,layout.arrow,44),self,@selector(prev:),-1);
-    heading=dateTitle(tools,box(dateX,11,layout.next-dateX,44),YES,self,@selector(pickDay));
-    monthArrow(tools,box(layout.next,11,layout.arrow,44),self,@selector(prev:),1);
-    pageActions(tools,0,width,self);
+    monthNavigator(tools,layout.margin,0,@"本月",self,@selector(prev:));
     chartChoice=[[UISegmentedControl alloc] initWithItems:@[symbol(@"chart.pie",16),symbol(@"chart.bar",16)]];
-    chartChoice.frame=box(layout.chartX,15,layout.chartWidth,36);chartChoice.selectedSegmentIndex=bars?1:0;
+    chartChoice.frame=box(layout.chartX,4,layout.chartWidth,36);chartChoice.selectedSegmentIndex=bars?1:0;
+    chartChoice.accessibilityLabel=@"切换饼图与柱状图";
     [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[tools addSubview:chartChoice];
     rule=block(tools,box(20,RZReportTools-.5,width-40,.5),[UIColor separatorColor],0);
     double y=RZReportHeading+RZReportTools;
@@ -75,8 +79,8 @@
     UITapGestureRecognizer *click=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(point:)];
     click.delegate=self;[click requireGestureRecognizerToFail:press];[graph addGestureRecognizer:click];
     y+=h+11;
-    UIView *strip=block(scroll,box(18,y,width-36,75),alpha(ORANGE,dark?.14:.095),22);
-    metrics=[NSMutableArray new];double w=(width-46)/3;
+    UIView *strip=block(scroll,box(RZPageInset,y,width-2*RZPageInset,75),selectionTint(),RZSectionRadius);
+    metrics=[NSMutableArray new];double w=(W(strip)-10)/3;
     for(int i=0;i<3;i++){
        UIButton *b=tap(strip,box(5+i*w,5,w,65),(@[@"支出",@"收入",@"结余"])[i],self,@selector(selectKind:),i);
        label(b,box(1,7,w-2,20),b.accessibilityLabel,13,.16,MUTED,1);
@@ -86,8 +90,8 @@
     }
     start=y+88;budgetCaption=budgetValue=nil;budgetTrack=budgetBar=nil;
     if(N(Book[@"budget"])>0){
-        UIView *budget=tap(scroll,box(18,start,width-36,64),@"查看月度预算",self,@selector(budget),0);
-        budget.backgroundColor=PAPER;roundView(budget,18);
+        UIView *budget=tap(scroll,box(RZPageInset,start,width-2*RZPageInset,64),@"查看月度预算",self,@selector(budget),0);
+        budget.backgroundColor=plain();roundView(budget,RZSectionRadius);
         budgetCaption=label(budget,box(14,6,W(budget)*.4,31),@"",14,.25,MUTED,0);
         budgetValue=label(budget,box(W(budget)*.41,5,W(budget)*.59-14,32),@"",18,.48,INK,2);
         budgetTrack=block(budget,box(14,44,W(budget)-28,6),alpha(MUTED,.14),3);
@@ -104,7 +108,7 @@
     bars=next;[graph switchGraph:bars];feedback();
 }
 - (void)prev:(UIButton *)b{
-    period=prefix(shift(F(@"%@-01",period),b.tag,YES),7);focus=nil;
+    period=prefix(b.tag?shift(F(@"%@-01",period),b.tag,YES):today(),7);focus=nil;
     if(!bars)months=nil;
     [self updateMonth];feedback();
 }
@@ -122,8 +126,7 @@
     if(!window)window=monthWindow(months,income);
     NSInteger active=[months indexOfObject:period];NSDictionary *month=window[active];
     NSString *monthTitle=F(@"%@年%ld月",prefix(period,4),N(piece(period,5,2)));
-    [heading displayDate:width<360?F(@"%ld月",N(piece(period,5,2))):monthTitle];
-    heading.accessibilityLabel=F(@"%@，选择月份",monthTitle);
+    [pageHeader displayTitle:monthTitle];
     grouped=month[@"groups"];records=month[@"rows"];ranking=month[@"ranking"];
     if(budgetCaption){
         long cap=N(Book[@"budget"]),spent=budgetSpent(records),left=cap-spent;
@@ -216,19 +219,19 @@
 - (void)full{openList(self,[self section][@"rows"],reportTitle(focus,income));}
 - (void)updateRows{
    [leaving removeFromSuperview];leaving=details;
-   details=block(scroll,box(0,start,width,100),CLEAR,0);
-   double y=51;
-   label(details,box(22,1,width-165,43),focus?F(@"%@明细",reportTitle(focus,income)):income?@"收入分类":@"支出分类",19,.48,INK,0);
+   details=block(scroll,box(0,start,width,100),plain(),RZSectionRadius);
+   double y=RZSectionHeight;
+   sectionTitle(details,RZPageInset,4,width-2*RZPageInset-56,focus?F(@"%@明细",reportTitle(focus,income)):income?@"收入分类":@"支出分类");
    if(focus){
      NSArray *rs=[self section][@"rows"];
-     button(details,box(width-131,2,115,42),@"全部分类",ORANGE,15,self,@selector(reset),0);
+     sectionIcon(details,width-RZPageInset-RZAction,4,@"square.grid.2x2",@"全部分类",self,@selector(reset),0);
      for(int j=0;j<rs.count&&j<12;j++){
        UIView *base=block(details,box(6,y,width-12,69),CLEAR,0);
        [self row:rs[j] inView:base offset:0 split:j>0];y+=69;
      }
      if(rs.count>12){button(details,box(18,y,width-36,48),F(@"全部 %lu 笔",rs.count),ORANGE,15,self,@selector(full),0);y+=48;}
    }else{
-     button(details,box(width-131,2,115,42),@"本月明细  ›",ORANGE,15,self,@selector(monthDetails),0);
+     sectionIcon(details,width-RZPageInset-RZAction,4,@"list.bullet.rectangle",@"本月明细",self,@selector(monthDetails),0);
      if(!ranking.count){label(details,box(20,y,width-40,50),@"本月暂无记录",15,.12,MUTED,1);y+=50;}
      long j=0;double total=N(window[graph->active][@"total"]);
      for(NSString *c in ranking){

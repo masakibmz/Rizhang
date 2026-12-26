@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 100 100"><defs><linearGradient id="base" x1=".35" y1="0" x2="0.52" y2="1"><stop offset="0" stop-color="#ff7e84"/><stop offset="0.5" stop-color="#fa435e"/><stop offset="1" stop-color="#e92865"/></linearGradient><linearGradient id="paper" x1=".35" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#fffeff"/><stop offset="0.5" stop-color="#fffdf9"/><stop offset="1" stop-color="#ffeddc"/></linearGradient><linearGradient id="gold" x1=".35" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#ffd333"/><stop offset="1" stop-color="#ff9d17"/></linearGradient><linearGradient id="pearl" x1=".35" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="0.5" stop-color="#f9faff"/><stop offset="1" stop-color="#e9e7ff"/></linearGradient><linearGradient id="mint" x1=".35" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e5fff3"/></linearGradient></defs><rect width="100" height="100" fill="url(#base)"/>
+ <path d="M24 36 H78 L87 75 Q88 82 79 82H24Z" fill="#ffc5d2"/>
+ <path d="M22 34H74L77 75 Q78 83 68 83 H23Q15 83 16 75Z" fill="url(#paper)"/>
+ <path d="M34 37V31 C34 11 61 11 61 31V37" fill="none" stroke="#fff8f8" stroke-width="6.8" stroke-linecap="round"/>
+ <path d="M34 54 Q47 72 61 54" stroke="#f63e61" stroke-width="5.8" fill="none" stroke-linecap="round"/>
+ <path d="M65 35L77 22L89 34L77 47Z" fill="#ff5774"/>
+ <path transform="translate(77 34) scale(1.4)" fill="#ffec8c" d="M0-10 C1-3 3-1 10 0 C3 1 1 3 0 10 C-1 3-3 1-10 0 C-3-1-1-3 0-10Z"/>
+</svg>

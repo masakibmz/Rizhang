@@ -60,9 +60,18 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (BOOL)isEqual:(id)obj;
 - (NSString *)description;
 - (void)performSelector:(SEL)selector withObject:(id)obj afterDelay:(double)delay;
+- (void)addObserver:(NSObject *)observer forKeyPath:(NSString *)key options:(NSUInteger)options context:(void *)context;
+- (void)removeObserver:(NSObject *)observer forKeyPath:(NSString *)key context:(void *)context;
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)change context:(void *)context;
 - (BOOL)isKindOfClass:(Class)cls;
 - (BOOL)respondsToSelector:(SEL)sel;
 @end
+@interface NSNotificationCenter:NSObject
++ (instancetype)defaultCenter;
+- (void)addObserver:(id)observer selector:(SEL)selector name:(NSString *)name object:(id)object;
+- (void)removeObserver:(id)observer name:(NSString *)name object:(id)object;
+@end
+extern NSString * const UIApplicationDidBecomeActiveNotification;
 @interface NSUserDefaults:NSObject
 + (instancetype)standardUserDefaults;
 - (NSInteger)integerForKey:(NSString *)key;
@@ -213,6 +222,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property NSInteger contentMode;
 @end
 @interface UIControl : UIView
+@property(readonly,getter=isTracking) BOOL tracking;
 - (void)sendActionsForControlEvents:(NSUInteger)events;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
 @end
@@ -248,6 +258,8 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @end
 @interface NSOperationQueue:NSObject
 + (instancetype)mainQueue;
+@property NSInteger maxConcurrentOperationCount;
+- (void)cancelAllOperations;
 - (void)addOperationWithBlock:(void (^)(void))block;
 @end
 @interface NSData:NSObject
@@ -771,6 +783,8 @@ extern double CACurrentMediaTime(void);
 @interface UISlider:UIControl
 @property(getter=isContinuous) BOOL continuous;
 @property float value;
+@property(strong) UIColor *minimumTrackTintColor;
+@property(strong) UIColor *maximumTrackTintColor;
 @end
 @interface UISwitch:UIControl
 @property(getter=isOn) BOOL on;

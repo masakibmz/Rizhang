@@ -249,9 +249,16 @@ static void checkFoldedWallet(void){
     for(int k=0;k<7;k++){
         double w=phones[k][0],h=phones[k][1]-phones[k][2],b=phones[k][3];
         double card=(w-38)/1.605,extra=savingsSpace(h,b,card);
+        RZWalletStack empty=walletStack(RZPageTop+128+extra,card,h,b,0);
+        VERIFY_MOTION(!empty.peers&&!empty.band&&empty.end==h-b-16);
+        VERIFY_MOTION(walletDrag(empty,0,400)==0&&walletStop(empty,0,-700)==0);
         for(long n=1;n<=35;n++){
             RZWalletStack s=walletStack(RZPageTop+128+extra,card,h,b,n);
-            VERIFY_MOTION(s.peers>=0&&s.peers<n&&s.end<=h-b-8);
+            VERIFY_MOTION(s.peers>=0&&s.peers<=2&&s.peers<n&&s.end==h-b-16);
+            if(n>3){
+                RZWalletStack three=walletStack(RZPageTop+128+extra,card,h,b,3);
+                VERIFY_MOTION(s.top==three.top&&s.band==three.band&&s.span==three.span);
+            }
             VERIFY_MOTION(s.stride>125&&(!s.peers||(s.band>=40&&s.band<=74)));
             VERIFY_MOTION(fabs(walletEdge(s,walletDrag(s,0,500)))<14);
             if(n>1){
@@ -265,7 +272,10 @@ static void checkFoldedWallet(void){
             for(int j=0;j<n;j++){
                 RZStackPose front=walletPose(s,j,j,1);
                 VERIFY_MOTION(front.alpha==1&&front.face==1&&front.pitch==0&&front.roll==0);
-                VERIFY_MOTION(front.center>=s.top+s.span/3.21-.0001&&front.center+s.span/3.21<=s.end-s.rail+.0001);
+                VERIFY_MOTION(front.center>=s.top+s.span/3.21-.0001&&front.center+s.span/3.21<=s.end+.0001);
+                int visible=0;
+                for(long i=0;i<n;i++)visible+=walletPose(s,i,j,1).alpha>0;
+                VERIFY_MOTION(visible==s.peers+1);
                 VERIFY_MOTION(walletStop(s,j,0)==j);
                 if(n<=9&&j+1<n)checkWalletDepth(s,j);
                 VERIFY_MOTION(walletSortIndex(s,j+.4,j)==j);
@@ -343,13 +353,18 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
     VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
-    puts("PASS: landscape passes, constant aspect ratio and depth at three grips, two directions, fling, sorting and removal. 7 phones, 1-35 accounts.");
+    puts("PASS: landscape passes, constant aspect ratio and depth at three grips, two directions, fling, sorting and removal. 7 phones, 0-35 accounts.");
 }
 static void checkSheetMotion(void){
     for(double width=320;width<=440;width++){
-        RZMonthTools layout=monthTools(width);
-        VERIFY_MOTION(layout.actions==pageActionsX(width)&&layout.actions+100==width-RZPageInset);
-        VERIFY_MOTION(RZTopCenter*2==RZPageTop&&layout.next-layout.arrow-layout.margin>=65);
+        for(int day=0;day<=1;day++)for(int away=0;away<=1;away++){
+            RZHeaderLayout home=pageHeaderLayout(width,0,59,day,away);
+            RZHeaderLayout page=pageHeaderLayout(width,59,0,day,away);
+            VERIFY_MOTION(page.y==59&&home.y==page.y&&RZTopCenter*2==RZPageTop);
+            VERIFY_MOTION(page.actions==home.actions&&page.actions+RZActionStep+RZAction==width-RZPageInset);
+            VERIFY_MOTION(page.title>=(day?132:176)&&RZPageInset+page.title+page.week+page.today+4<=page.actions);
+            VERIFY_MOTION((page.today>=44)==(day&&away)&&RZAction>=44&&RZActionStep>=RZAction);
+        }
         for(int direction=-1;direction<=1;direction++){
             double length=direction?width:width*1.91;
             double dark=1,scale=0;
@@ -380,22 +395,18 @@ static void checkReportScrolling(void){
         VERIFY_MOTION(page.y==top&&page.top==0&&page.y+page.height==h);
         double start=RZReportHeading+RZReportTools+lo(300,w*.71)+11+88;
         RZMonthTools controls=monthTools(w);
-        VERIFY_MOTION(controls.next-controls.arrow-controls.margin>=65);
-        VERIFY_MOTION(controls.chartX>=controls.next+controls.arrow);
-        VERIFY_MOTION(controls.chartX+controls.chartWidth<controls.actions&&controls.actions+100<=w);
+        VERIFY_MOTION(controls.next==controls.margin+2*RZAction);
+        VERIFY_MOTION(controls.chartX>=controls.next+RZAction+8);
+        VERIFY_MOTION(controls.chartX+controls.chartWidth==w-RZPageInset);
         for(int n=0;n<=24;n++){
-            double end=start+51+n*68,limit=hi(0,end+bottom+16-page.height);
+            double end=start+RZSectionHeight+n*68,limit=hi(0,end+bottom+16-page.height);
             VERIFY_MOTION(page.y+end-limit<=h-bottom-16+.001);
             double focus=lo(limit,reportDetailsOffset(start));
             VERIFY_MOTION(start-reportToolsY(focus)>=RZReportTools+5.99);
-            // Include pull-down and bottom overscroll, and both sides of
-            // the point where the month control stops moving.
-            double last=page.y+RZReportHeading+80;
+            // Month tools stay below the common title, even in overscroll.
             for(double y=-80;y<=limit+80;y+=.25){
                 double screenY=page.y+reportToolsY(y)-y;
-                VERIFY_MOTION(screenY>=top&&screenY<=last&&last-screenY<=.25);
-                if(y>=RZReportHeading)VERIFY_MOTION(screenY==top);
-                last=screenY;
+                VERIFY_MOTION(fabs(screenY-(top+RZPageTop))<.0001);
             }
         }
         RZWalletGrid g=walletGrid(w,top+RZPageTop+128);

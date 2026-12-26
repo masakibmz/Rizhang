@@ -15,6 +15,16 @@ static void mergeNames(NSMutableArray *arr,NSArray *names){
 static NSString *standardLabel(NSString *name){
     return (@{@"三餐":@"餐饮",@"饮料":@"饮品",@"电器数码":@"数码",@"付费会员":@"会员订阅",@"其它":@"其他",@"住房":@"居家",@"话费网费":@"通讯",@"微信支付":@"微信",@"招行":@"招商银行",@"建行":@"建设银行"})[name]?:name;
 }
+// Look up artwork by the stable catalog key, never by a renamed caption.
+static NSString *tileResource(NSString *name){
+    NSString *key=text(name),*canonical=standardLabel(key);
+    return RZLibrary[@"logos"][key]?:RZLibrary[@"logos"][canonical]?:RZLibrary[@"tiles"][canonical];
+}
+static NSString *categoryOf(NSDictionary *r){
+    NSString *key=rowLabel(r);
+    if(tileResource(key)||moveRow(r)||EQ(r[@"type"],@"退款"))return key;
+    return text(r[@"category"]);
+}
 static BOOL categoryRemoved(NSString *kind,NSString *parent,NSString *key);
 // Derive frequency from saved rows. Equal counts prefer the most recently
 // used category. A cancelled draft never contributes a usage event.

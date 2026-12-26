@@ -159,41 +159,26 @@ static UIButton *button(UIView *v,CGRect frame,NSString *title,UIColor *color,do
     UIButton *b=tap(v,frame,title,target,action,tag);b.titleLabel.font=[UIFont systemFontOfSize:size weight:.26];
     [b setTitleColor:color forState:0];[b setTitle:title forState:0];return b;
 }
-// Keep the date and symbol on a single centre line. Measure the actual
-// month text so single-digit months don't leave a gap before the chevron.
-@interface RZDateTitle:UIButton{
-    UILabel *caption;
-    UIImageView *caret;
-    BOOL centered;
+static UIColor *selectionTint(void){return alpha(ORANGE,isNight()?.19:.10);}
+static UILabel *sectionTitle(UIView *host,double x,double y,double w,NSString *name){
+    return label(host,box(x,y,w,RZAction),name,19,.5,INK,0);
 }
-- (void)displayDate:(NSString *)value;
-@end
-@implementation RZDateTitle
-- (instancetype)initWithFrame:(CGRect)frame small:(BOOL)small{
-    self=[super initWithFrame:frame];
-    if(self){
-        centered=small;
-        caption=label(self,self.bounds,@"",small?18:25,small?.5:.6,INK,0);
-        caret=glyph(self,box(0,0,18,24),@"chevron.down",13,INK);
-        self.accessibilityLabel=small?@"选择月份":@"选择日期";
-    }
-    return self;
-}
-- (void)displayDate:(NSString *)value{
-    caption.text=value;
-    double w=lo(W(self)-22,[caption sizeThatFits:(CGSize){500,H(self)}].width+1);
-    double x=centered?(W(self)-w-22)*.5:0;
-    caption.frame=box(x,0,w,H(self));
-    caret.center=(CGPoint){x+w+12,H(self)*.5};
-}
-@end
-static RZDateTitle *dateTitle(UIView *host,CGRect frame,BOOL small,id target,SEL action){
-    RZDateTitle *b=[[RZDateTitle alloc]initWithFrame:frame small:small];
+static UIButton *sectionIcon(UIView *host,double x,double y,NSString *icon,NSString *title,id target,SEL action,long tag){
+    UIButton *b=[UIButton buttonWithType:1];
+    b.frame=box(x,y,RZAction,RZAction);b.tag=tag;b.accessibilityLabel=title;
+    [b setImage:symbol(icon,18) forState:0];b.tintColor=ORANGE;
+    b.backgroundColor=selectionTint();roundView(b,RZAction*.5);
     [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];return b;
 }
-static void monthArrow(UIView *host,CGRect frame,id target,SEL action,long direction){
-    UIButton *b=tap(host,frame,direction<0?@"上个月":@"下个月",target,action,direction);
-    glyph(b,b.bounds,direction<0?@"chevron.left":@"chevron.right",15,INK);
+static void monthNavigator(UIView *host,double x,double y,NSString *reset,id target,SEL action){
+    for(int i=-1;i<=1;i++){
+        UIButton *b=[UIButton buttonWithType:1];b.frame=box(x+(i+1)*RZAction,y,RZAction,RZAction);
+        b.tag=i;b.tintColor=ORANGE;
+        b.accessibilityLabel=i<0?@"上个月":i?@"下个月":reset;
+        if(i)[b setImage:symbol(i<0?@"chevron.left":@"chevron.right",15) forState:0];
+        else [b setTitle:reset forState:0];
+        [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];
+    }
 }
 static UIButton *glassButton(UIView *host,CGRect frame,NSString *icon,NSString *title,id target,SEL sel,BOOL prominent){
     UIButton *b=[UIButton buttonWithType:1];b.frame=frame;b.accessibilityLabel=title;
@@ -249,26 +234,36 @@ static UIColor *iconColor(NSString *name){
     if(k==11&&name.length&&!(EQ(name,@"其他")||EQ(name,@"其它")))k=[name characterAtIndex:0]%11;
     return rgb(colors[k]);
 }
-static NSString *categoryOf(NSDictionary *r){
-    NSString *s=rowLabel(r);
-    return RZLibrary[@"logos"][s]||RZLibrary[@"marks"][s]?s:moveRow(r)||EQ(r[@"type"],@"退款")?r[@"type"]:r[@"category"];
-}
 static UIImageView *picture(UIView *host,CGRect frame,UIImage *im,double corner){
     UIImageView *v=[[UIImageView alloc]initWithFrame:frame];v.image=im;v.contentMode=1;v.clipsToBounds=YES;
     roundView(v,corner);[host addSubview:v];return v;
 }
+// Receipts recycle the same view for brands, illustrations and user-defined
+// categories. Reset the frame and background on every change of subject.
+static void bindTile(UIImageView *image,NSString *name,NSMutableDictionary *cache){
+    UIView *base=image.superview;
+    double side=W(base);
+    base.clipsToBounds=YES;roundView(base,side*.27);
+    NSString *asset=tileResource(name);
+    UIImage *art=asset?[UIImage imageNamed:asset]:nil;
+    if(art){base.backgroundColor=CLEAR;image.frame=base.bounds;image.image=art;return;}
+    NSString *key=standardLabel(text(name));
+    base.backgroundColor=iconColor(key);
+    double pad=round(side*.17);
+    image.frame=box(pad,pad,side-2*pad,side-2*pad);
+    NSString *cacheKey=cache?F(@"%ld/%@",(long)side,key):nil;
+    UIImage *icon=cache[cacheKey];
+    if(!icon){
+        icon=[symbol(iconName(key),side*.56) imageWithTintColor:WHITE renderingMode:1];
+        if(cache&&icon&&cache.count<96)cache[cacheKey]=icon;
+    }
+    image.image=icon;
+}
 static UIView *tile(UIView *host,double x,double y,double side,NSString *category){
-    NSString *c=standardLabel(text(category));NSString *resource=RZLibrary[@"logos"][c];
-    if(resource.length)return picture(host,box(x,y,side,side),[UIImage imageNamed:resource],side*.28);
-    UIColor *ink=iconColor(c);
-    UIView *v=block(host,box(x,y,side,side),alpha(ink,.115),side*.32);
-    NSString *key=RZLibrary[@"marks"][c];
-    UIImage *mask=key?[UIImage imageNamed:F(@"rz-%@",key)]:nil;
-    if(mask){
-        double pad=round(side*(side<26?.12:.195));
-        picture(v,box(pad,pad,side-2*pad,side-2*pad),[mask imageWithTintColor:ink renderingMode:1],0);
-    }else glyph(v,v.bounds,iconName(c),side*.49,ink);
-    v.userInteractionEnabled=NO;return v;
+    UIView *v=block(host,box(x,y,side,side),CLEAR,0);
+    v.userInteractionEnabled=NO;
+    bindTile(picture(v,v.bounds,nil,0),category,nil);
+    return v;
 }
 static void notice(UIViewController *vc,NSString *title,NSString *message){
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:1];
@@ -307,25 +302,62 @@ static void openTransfer(UIViewController *vc);
 static void openImport(UIViewController *vc);
 static void openProfile(UIViewController *vc);
 static void budgetPrompt(UIViewController *vc);
-static void selectDay(UIViewController *vc);
-static void addGlassActions(UIView *host,double x,double y,id target,SEL search,SEL settings){
-    UIView *region=block(host,box(x,y,100,46),CLEAR,0);
+@class LedgerScreen;
+static void selectDay(LedgerScreen *vc);
+// Shared by all four tabs. Dates are interactive, the wallet title is static.
+@interface RZPageHeader:UIView {
+    UILabel *caption,*week;
+    UIImageView *caret;
+    UIButton *picker,*todayButton;
+    RZHeaderLayout layout;
+    NSInteger tab;
+}
+- (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner;
+- (void)displayTitle:(NSString *)value;
+@end
+@implementation RZPageHeader
+- (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner{
+    RZHeaderLayout spec=pageHeaderLayout(width,scrollY,top,index==RZDayTab,!EQ(Day,today()));
+    self=[super initWithFrame:box(0,spec.y,width,RZPageTop)];
+    if(!self)return nil;
+    self.backgroundColor=pageTint();tab=index;
+    layout=spec;
+    CGRect titleFrame=box(RZPageInset,RZTopCenter-24,layout.title,48);
+    if(tab!=RZWalletTab){
+        picker=tap(self,titleFrame,@"",owner,@selector(pickDay),0);
+        caret=glyph(picker,box(0,0,18,24),@"chevron.down",13,INK);
+        if(layout.week)week=label(self,box(0,RZTopCenter-12,layout.week,24),weekday(Day),14,.16,MUTED,0);
+        if(layout.today)todayButton=button(self,box(0,RZTopCenter-22,layout.today,44),layout.today<70?@"今天":@"回到今天",ORANGE,14,owner,@selector(move:),0);
+    }
+    caption=label((UIView *)picker?:self,picker?picker.bounds:titleFrame,@"",25,.60,INK,0);
+    UIView *region=block(self,box(layout.actions,RZTopCenter-RZAction*.5,RZActionStep+RZAction,RZAction),CLEAR,0);
     Class cls=NSClassFromString(@"UIGlassContainerEffect");
     if(cls){
         UIGlassContainerEffect *fx=[cls new];fx.spacing=9;
         UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
     }
-    glassButton(region,box(0,0,44,44),@"magnifyingglass",@"搜索",target,search,NO);
-    glassButton(region,box(55,0,44,44),@"gearshape",@"设置",target,settings,NO);
+    glassButton(region,box(0,0,RZAction,RZAction),@"magnifyingglass",@"搜索",owner,@selector(search),NO);
+    glassButton(region,box(RZActionStep,0,RZAction,RZAction),@"gearshape",@"设置",owner,@selector(settings),NO);
+    return self;
 }
-static void pageActions(UIView *host,double top,double width,id owner){
-    addGlassActions(host,pageActionsX(width),top+RZTopCenter-23,owner,@selector(search),@selector(settings));
+- (void)displayTitle:(NSString *)value{
+    caption.text=value;
+    if(!picker)return;
+    double w=lo(layout.title-22,[caption sizeThatFits:(CGSize){500,48}].width+1);
+    picker.frame=box(RZPageInset,RZTopCenter-24,w+22,48);
+    caption.frame=box(0,0,w,48);caret.center=(CGPoint){w+12,24};
+    picker.accessibilityLabel=F(@"%@，%@",value,tab==RZDayTab?@"选择日期":@"选择月份");
+    double x=RZPageInset+w+24;
+    week.frame=box(x,RZTopCenter-12,layout.week,24);
+    todayButton.frame=box(x+layout.week,RZTopCenter-22,layout.today,44);
 }
+@end
 @class RZReturnHandler;
 enum { RZHorizontalSurface=739010 };
 @interface LedgerScreen:UIViewController {
 @public
     UIScrollView *scroll;
+    RZPageHeader *pageHeader;
     double width,height,top,bottom;
     BOOL dark;
     long generation;
@@ -337,6 +369,7 @@ enum { RZHorizontalSurface=739010 };
 - (void)installReturnPan;
 - (void)swipeBack;
 - (void)draw;
+- (void)showHeader:(NSInteger)index title:(NSString *)title;
 - (void)reload;
 - (void)claimsChanged;
 - (void)finish:(double)y;
@@ -383,6 +416,7 @@ enum { RZHorizontalSurface=739010 };
     if(newWidth||height!=area.height||top!=area.top||bottom!=insets.bottom||scroll.frame.origin.y!=area.y){
         width=W(self.view);height=area.height;top=area.top;bottom=insets.bottom;
         if(newWidth||H(scroll)!=height||scroll.frame.origin.y!=area.y)scroll.frame=box(0,area.y,width,height);
+        pageHeader.frame=box(0,area.y+area.top,width,RZPageTop);
         [self layoutPageForWidthChange:newWidth];
     }
 }
@@ -393,6 +427,13 @@ enum { RZHorizontalSurface=739010 };
     empty(scroll);[self draw];placeScroll(scroll,scroll.contentOffset.y);
 }
 - (void)claimsChanged{[self reload];}
+- (void)showHeader:(NSInteger)index title:(NSString *)title{
+    self.view.backgroundColor=pageTint();
+    [pageHeader removeFromSuperview];
+    pageHeader=[[RZPageHeader alloc]initForTab:index width:width scrollY:scroll.frame.origin.y top:top owner:self];
+    [self.view addSubview:pageHeader];
+    if(title)[pageHeader displayTitle:title];
+}
 - (void)finish:(double)y{
     double offset=scroll.contentOffset.y;
     scroll.contentSize=(CGSize){width,hi(height,y+bottom+16)};
@@ -400,11 +441,13 @@ enum { RZHorizontalSurface=739010 };
 }
 - (void)draw{}
 - (void)close{[self dismissViewControllerAnimated:YES completion:nil];}
-- (void)search{searchLedger(self);}
-- (void)settings{openSettings(self);}
+- (void)search{feedback();searchLedger(self);}
+- (void)settings{feedback();openSettings(self);}
 - (void)all{openList(self,ROWS,@"全部账单");}
 - (void)budget{budgetPrompt(self);}
-- (void)pickDay{selectDay(self);}
+- (void)pickDay{feedback();selectDay(self);}
+- (NSString *)pickerDate{return Day;}
+- (void)applyPickedDate:(NSString *)value{Day=value;}
 - (void)row:(NSDictionary *)r inView:(UIView *)group offset:(double)offset split:(BOOL)split{
         double w=W(group);
         RowButton *b=[[RowButton alloc]initWithFrame:box(0,offset,w,69)];b.record=r;

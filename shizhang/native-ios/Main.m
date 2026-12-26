@@ -42,11 +42,9 @@ static UIColor *barTint(void){return ORANGE;}
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
-    if(!Demo&&!cues[RZRecorded]&&!N(Book[@"muteEffects"]))[self performSelector:@selector(warmSounds) withObject:nil afterDelay:.65];
     if(self.selectedIndex==0&&easeOn())[self performSelector:@selector(warmCalendar) withObject:nil afterDelay:1.05];
     if(Demo&&!reviewing){reviewing=YES;[self performSelector:@selector(review) withObject:nil afterDelay:.28];}
 }
-- (void)warmSounds{prepareCues();}
 - (void)warmCalendar{
     LedgerHome *home=screens[0],*month=screens[1];
     if(dayFlight||self.presentedViewController||self.selectedIndex!=0||!home->list.window||month->list||!easeOn())return;
@@ -168,9 +166,9 @@ static LedgerTabs *makeTabs(void){
     [self performSelector:@selector(runPlans:) withObject:token afterDelay:delay];
 }
 - (void)sceneDidBecomeActive:(id)scene{
-    activity++;[self runPlans:@(activity)];
+    activity++;[self runPlans:@(activity)];setCueForeground(YES);
 }
-- (void)sceneWillResignActive:(id)scene{activity++;}
+- (void)sceneWillResignActive:(id)scene{activity++;setCueForeground(NO);}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
     loadLibrary();loadLedger();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
     BOOL personalized=loadPersonalBalances();

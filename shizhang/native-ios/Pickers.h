@@ -461,7 +461,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
         NSString *key=filtered[ix],*title=[self display:key];
         BOOL checked=categoryKind&&EQ(chosen,key),add=[key hasPrefix:@"＋ "];
         UIButton *b=tap(content,box(8+c*subGrid.cell,3,w,h),checked?F(@"%@，已选中",title):title,self,@selector(chooseTile:),ix);
-        if(checked){roundView(b,17);b.backgroundColor=alpha(ORANGE,isNight()?.2:.1);}
+        if(checked){roundView(b,17);b.backgroundColor=selectionTint();}
         CGRect mark=box((w-side)*.5,9,side,side);
         if(add){
             block(b,mark,alpha(ORANGE,.09),side*.32).userInteractionEnabled=NO;

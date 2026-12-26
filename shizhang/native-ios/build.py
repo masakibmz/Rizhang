@@ -29,15 +29,15 @@ syslibs={
     'QuartzCore':('', '_CACurrentMediaTime', 'CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
     'UniformTypeIdentifiers':('', '', 'UTType'),
     'PhotosUI':('', '', 'PHPickerFilter PHPickerViewController PHPickerConfiguration'),
-    'AudioToolbox':('', '_AudioServicesCreateSystemSoundID _AudioServicesPlaySystemSound',''),
+    'AVFAudio':('', '_AVAudioSessionCategoryAmbient _AVAudioSessionRouteChangeNotification','AVAudioSession AVAudioPlayer'),
     'UserNotifications':('', '', 'UNUserNotificationCenter UNMutableNotificationContent UNNotificationRequest UNNotificationSound UNCalendarNotificationTrigger')
 }
-syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults NSCache')
+syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults NSCache NSNotificationCenter')
 # ARC cleanup for weak references captured by the native swipe actions.
 for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
-syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction')
+syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction')
 # Text-based API interfaces for the linker only. No framework code is redistributed.
 for name,(path,func,classes) in syslibs.items():
     path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
@@ -94,7 +94,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.16',CFBundleVersion='33',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.17',CFBundleVersion='34',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -132,12 +132,15 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     for fname in cue_files:
         shutil.copyfile(root/'native-ios'/'sounds'/fname,dst/fname)
     library=json.loads((art/'RZLibrary.json').read_bytes())
+    tiles={name+'.png' for name in library['tiles'].values()}
+    assert tiles and all((art/name).is_file() for name in tiles), 'Missing category artwork'
     for variants in library['bankCards'].values():
         for design in variants:
             fname=design['file']
             assert Path(fname).name==fname and fname.startswith('rzbank-') and fname.endswith('.jpg')
             shutil.copyfile(art/fname,dst/fname)
     for resource in art.iterdir():
+        if resource.name.startswith('rztile-') and resource.name not in tiles:continue
         if resource.suffix in ('.png','.json','.txt') and resource.name!='RZPersonal.json':shutil.copyfile(resource,dst/resource.name)
     output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
     output_dir.mkdir(parents=True,exist_ok=True)

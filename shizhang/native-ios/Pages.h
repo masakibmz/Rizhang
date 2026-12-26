@@ -1,9 +1,5 @@
 #pragma once
 #import "Entry.h"
-static void pageHeading(LedgerScreen *vc,NSString *name){
-    label(vc->scroll,box(RZPageInset,vc->top+RZTopCenter-24,vc->width-160,48),name,25,.60,INK,0);
-    pageActions(vc->scroll,vc->top,vc->width,vc);
-}
 #import "Report.h"
 #import "Wallet.h"
 
@@ -96,17 +92,21 @@ static void openList(UIViewController *vc,NSArray *list,NSString *title){
 static void searchLedger(UIViewController *vc){
     LedgerList *l=[LedgerList new];l->records=ROWS;l.title=@"搜索账单";l->searchOnOpen=YES;showSheet(vc,l);
 }
-@interface DayPicker:LedgerScreen{UIDatePicker *picker;}@end
+@interface DayPicker:LedgerScreen{UIDatePicker *picker;}
+@property(weak) LedgerScreen *source;
+@end
 @implementation DayPicker
 - (void)viewDidLoad{
     [super viewDidLoad];self.title=@"选择日期";self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"完成" style:2 target:self action:@selector(done)];
-    picker=[UIDatePicker new];picker.datePickerMode=1;picker.preferredDatePickerStyle=3;picker.locale=[NSLocale localeWithLocaleIdentifier:@"zh_CN"];picker.date=toDate(Day)?:[NSDate date];
+    picker=[UIDatePicker new];picker.datePickerMode=1;picker.preferredDatePickerStyle=3;picker.locale=[NSLocale localeWithLocaleIdentifier:@"zh_CN"];picker.date=toDate([self.source pickerDate])?:[NSDate date];
 }
 - (void)draw{picker.frame=box(12,top+12,width-24,396);[scroll addSubview:picker];button(scroll,box(20,top+415,width-40,52),@"回到今天",ORANGE,16,self,@selector(todayAction),0);}
-- (void)done{Day=dateOf(picker.date);dismissToRoot();}
-- (void)todayAction{Day=today();dismissToRoot();}
+- (void)done{[self.source applyPickedDate:dateOf(picker.date)];dismissToRoot();}
+- (void)todayAction{[self.source applyPickedDate:today()];dismissToRoot();}
 @end
-static void selectDay(UIViewController *vc){showSheet(vc,[DayPicker new]);}
+static void selectDay(LedgerScreen *vc){
+    DayPicker *sheet=[DayPicker new];sheet.source=vc;showSheet(vc,sheet);
+}
 static void budgetPrompt(UIViewController *vc){
     inputText(vc,@"月度预算（元）",N(Book[@"budget"])?decimal(N(Book[@"budget"])):@"",YES,^(NSString *s){
         long n=s.length?parseAmount(s):0;
@@ -114,9 +114,141 @@ static void budgetPrompt(UIViewController *vc){
         refreshPage();if([vc isKindOfClass:[LedgerScreen class]])[(LedgerScreen *)vc reload];
     });
 }
-@interface LedgerSettings:LedgerScreen {BOOL colorsExpanded;} @end
+static char volumeObservation;
+@interface LedgerSettings:LedgerScreen {
+    BOOL colorsExpanded,showCues,observingVolume,draggingVolume,hasPreview;
+    RZCue selectedCue;
+    RZPlayResult previewResult;
+    UIButton *samples[RZCueCount];
+    UILabel *volumeText,*routeText,*cueStatus;
+    UISlider *volumeSlider;
+}
+@end
 @implementation LedgerSettings
 - (void)viewDidLoad{[super viewDidLoad];self.title=@"设置";}
+- (void)refreshAudioInfo{
+    routeText.text=soundRoute();
+    NSString *message=@"音效跟随手机静音模式。";
+    if(Demo)message=@"演示账本不播放音效。";
+    else if(!soundPercent())message=cueMessage(RZVolumeZero,selectedCue);
+    else if(hasPreview)message=cueMessage(previewResult,selectedCue);
+    else if([AVAudioSession sharedInstance].outputVolume<=0)message=@"媒体音量为 0，请用手机音量键调高。";
+    else if(!effectsEnabled())message=@"自动音效已关闭，仍可手动试听。";
+    cueStatus.text=message;
+}
+- (void)audioChanged:(id)notification{
+    [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+        if(self->observingVolume)[self refreshAudioInfo];
+    }];
+}
+- (void)observeValueForKeyPath:(NSString *)key ofObject:(id)object change:(NSDictionary *)change context:(void *)context{
+    if(context==&volumeObservation)[self audioChanged:nil];
+    else [super observeValueForKeyPath:key ofObject:object change:change context:context];
+}
+- (void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if(observingVolume)return;
+    observingVolume=YES;
+    [[AVAudioSession sharedInstance] addObserver:self forKeyPath:@"outputVolume" options:0 context:&volumeObservation];
+    for(NSString *event in @[AVAudioSessionRouteChangeNotification,UIApplicationDidBecomeActiveNotification])
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(audioChanged:) name:event object:nil];
+    [self refreshAudioInfo];
+}
+- (void)viewDidDisappear:(BOOL)animated{
+    [super viewDidDisappear:animated];
+    if(!observingVolume)return;
+    observingVolume=NO;
+    [[AVAudioSession sharedInstance] removeObserver:self forKeyPath:@"outputVolume" context:&volumeObservation];
+    for(NSString *event in @[AVAudioSessionRouteChangeNotification,UIApplicationDidBecomeActiveNotification])
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:event object:nil];
+    if(!effectsEnabled())stopCues();
+}
+- (void)markSample{
+    for(int i=0;i<RZCueCount;i++){
+        BOOL active=i==selectedCue;
+        UIButton *b=samples[i];
+        b.backgroundColor=active?alpha(ORANGE,dark?.23:.11):alpha(MUTED,.075);
+        b.tintColor=active?ORANGE:MUTED;
+        b.accessibilityLabel=F(@"试听%@%@",cueTitle(i),active?@"，已选择":@"");
+    }
+}
+- (void)previewSound{
+    hasPreview=NO;[self refreshAudioInfo];
+    __weak LedgerSettings *owner=self;
+    requestCue(selectedCue,^(RZPlayResult result){
+        LedgerSettings *page=owner;if(!page)return;
+        page->hasPreview=YES;page->previewResult=result;[page refreshAudioInfo];
+    });
+}
+- (void)sample:(UIButton *)b{
+    selectedCue=(RZCue)b.tag;[self markSample];[self previewSound];
+}
+- (void)toggleSamples{
+    showCues=!showCues;hasPreview=NO;[self reload];
+    if(!showCues)return;
+    double end=cueStatus.superview.frame.origin.y+H(cueStatus.superview)+bottom+14;
+    double y=lo(scrollLimit(scroll),hi(scroll.contentOffset.y,end-height));
+    [scroll setContentOffset:(CGPoint){0,y} animated:easeOn()];
+    [self previewSound];
+}
+- (void)beginVolume{draggingVolume=YES;}
+- (void)resetVolume{
+    draggingVolume=NO;
+    volumeSlider.value=soundPercent()/100.f;
+    volumeText.text=F(@"%ld%%",(long)soundPercent());
+}
+- (void)saveVolume:(UISlider *)slider{
+    draggingVolume=NO;
+    NSInteger value=(NSInteger)round(slider.value*100);
+    if(!saveSoundPercent(value)){
+        [self resetVolume];notice(self,@"音量没有保存",ReadError?:@"请稍后重试。");return;
+    }
+    generation=Generation;[self resetVolume];
+    if(!value)stopCues();
+    [self previewSound];
+}
+- (void)readVolume:(UISlider *)slider{
+    long value=(long)round(slider.value*100);
+    volumeText.text=F(@"%ld%%",value);
+    // VoiceOver increments have no touch-up event.
+    if(!draggingVolume&&!slider.tracking&&value!=soundPercent())[self saveVolume:slider];
+}
+- (double)soundPanel:(double)y{
+    double w=width-36,h=showCues?296:181;
+    UIView *card=block(scroll,box(18,y,w,h),PAPER,21);
+    label(card,box(16,0,w-182,56),@"操作音效",16,.19,INK,0);
+    UIButton *listen=button(card,box(w-158,6,80,44),showCues?@"收起试听":@"试听",ORANGE,15,self,@selector(toggleSamples),0);
+    listen.backgroundColor=alpha(ORANGE,dark?.2:.105);roundView(listen,16);
+    UISwitch *sw=[UISwitch new];sw.frame=box(w-66,13,51,31);sw.tag=4;
+    sw.accessibilityLabel=@"操作音效";sw.on=effectsEnabled();sw.onTintColor=ORANGE;
+    [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[card addSubview:sw];
+    separator(card,16,56);
+    label(card,box(16,60,66,48),@"音量",15,.18,INK,0);
+    volumeText=label(card,box(w-67,60,51,48),@"",15,.32,ORANGE,2);
+    volumeText.font=[UIFont monospacedDigitSystemFontOfSize:15 weight:.32];
+    volumeSlider=[UISlider new];volumeSlider.frame=box(62,62,w-137,44);
+    volumeSlider.accessibilityLabel=@"操作音效音量";volumeSlider.continuous=YES;
+    volumeSlider.minimumTrackTintColor=ORANGE;volumeSlider.maximumTrackTintColor=alpha(MUTED,.2);
+    [self resetVolume];
+    [volumeSlider addTarget:self action:@selector(beginVolume) forControlEvents:1];
+    [volumeSlider addTarget:self action:@selector(readVolume:) forControlEvents:changedEvent];
+    [volumeSlider addTarget:self action:@selector(saveVolume:) forControlEvents:tapEvent|128];
+    [volumeSlider addTarget:self action:@selector(resetVolume) forControlEvents:256];
+    [card addSubview:volumeSlider];
+    double cell=(w-40)*.5;
+    for(int i=0;i<RZCueCount;i++){
+        samples[i]=nil;if(!showCues)continue;
+        UIButton *b=tap(card,box(16+(i%2)*(cell+8),111+(i/2)*55,cell,47),cueTitle(i),self,@selector(sample:),i);
+        samples[i]=b;roundView(b,14);
+        glyph(b,box(9,0,25,47),@"play.fill",14,nil);
+        label(b,box(36,0,cell-42,47),cueTitle(i),15,.23,INK,0);
+    }
+    if(showCues)[self markSample];
+    routeText=label(card,box(16,h-69,w-32,25),@"",14,.23,INK,0);
+    cueStatus=label(card,box(16,h-45,w-32,36),@"",13,.09,MUTED,0);cueStatus.numberOfLines=2;
+    [self refreshAudioInfo];
+    return y+h+19;
+}
 - (void)draw{
     double y=top+14,w=width-36;
     UIImageView *logo=[[UIImageView alloc]initWithFrame:box(22,y,54,54)];
@@ -192,18 +324,18 @@ static void budgetPrompt(UIViewController *vc){
         }
         y+=87;
     }
-    UIView *toggles=block(scroll,box(18,y,w,284),PAPER,21);
-    for(int i=0;i<5;i++){
+    UIView *toggles=block(scroll,box(18,y,w,230),PAPER,21);
+    for(int i=0;i<4;i++){
        double ty=54*i+(i>=3?14:0);
        if(i)separator(toggles,16,ty);
-       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振",@"操作音效"])[i];
+       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振"])[i];
        label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
        if(i==2)label(toggles,box(16,141,w-98,25),@"记账庆祝、存钱进度和触感",13,.06,MUTED,0);
        UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
-       sw.on=i==4?!N(Book[@"muteEffects"]):i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
+       sw.on=i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
-    y+=H(toggles)+19;
+    y=[self soundPanel:y+H(toggles)+14];
     label(scroll,box(24,y,width-48,26),@"账单只保存在本机。换机或卸载前请先备份。",13,.09,MUTED,0);
     NSString *version=[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     label(scroll,box(20,y+53,width-40,24),F(@"%@  ·  %@",appDisplayName(),version),13,.14,MUTED,1);[self finish:y+95];
@@ -222,8 +354,13 @@ static void budgetPrompt(UIViewController *vc){
 - (void)toggle:(UISwitch *)b{
     if(b.tag==2||b.tag==3||b.tag==4){
         NSString *key=b.tag==4?@"muteEffects":b.tag==3?@"muteKeys":@"muteSaveFeedback";
-        if(!commit(@{key:@(!b.on)})){b.on=!N(Book[key]);notice(self,@"没有保存",ReadError);}
-        else {generation=Generation;if(b.tag==4&&b.on)soundCue(RZCardLanded);}
+        if(!commit(@{key:@(!b.on)})){b.on=!b.on;notice(self,@"没有保存",ReadError);return;}
+        generation=Generation;
+        if(b.tag==4){
+            hasPreview=NO;
+            if(b.on)prepareCues();else stopCues();
+            [self refreshAudioInfo];
+        }
     }
     else if(b.tag==1){Hidden=b.on;[self update:@{@"maskAmounts":@(Hidden)}];}
     else [self update:@{@"fixedOrder":@(!b.on)}];

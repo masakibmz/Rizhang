@@ -55,7 +55,7 @@ static CGPoint walletProject(CATransform3D m,CGPoint p){
 // flat faces about a common pivot, with no Y-axis fold at the hand-off.
 typedef struct {
     long count,peers;
-    double top,card,span,band,stride,end,rail,width;
+    double top,card,span,band,stride,end,width;
 } RZWalletStack;
 typedef struct {long start;double grip;} RZWalletPull;
 typedef struct {
@@ -63,13 +63,12 @@ typedef struct {
 } RZStackPose;
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
     double width=h*1.605+38,room=height-bottom-top-16;
-    double rail=count>3&&room>=400?66:0;
-    double span=count<=1?width-38:lo(width*.858,hi(width*.74,(room-rail-86)*1.605));
+    double span=count<=1?width-38:lo(width*.858,hi(width*.74,(room-86)*1.605));
     double cardHeight=span/1.605;
-    long peers=(long)hi(0,lo(room-rail-cardHeight>=142?2:1,count-1));
-    double band=peers?lo(width*.166,(room-rail-cardHeight-27)/peers):0;
-    double inset=hi(12,(room-rail-cardHeight-peers*band)*.44);
-    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(135,span*.89),top+room,rail,width};
+    long peers=(long)hi(0,lo(room-cardHeight>=142?2:1,count-1));
+    double band=peers?lo(width*.166,(room-cardHeight-27)/peers):0;
+    double inset=hi(12,(room-cardHeight-peers*band)*.44);
+    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(135,span*.89),top+room,width};
 }
 static double walletEdge(RZWalletStack s,double p){
     return (hi(0,lo(s.count-1,p))-p)*s.stride;

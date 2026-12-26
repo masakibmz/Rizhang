@@ -1,4 +1,7 @@
 #pragma once
+static NSString *reportPickerDate(NSString *period,NSString *day){
+    return period.length==7&&!EQ(period,prefix(day,7))?F(@"%@-01",period):day;
+}
 // Aggregate a six-month window once. Scrubbing a chart never re-scans the book.
 static NSString *const remainingKey=@"\u2063其余分类";
 static NSString *reportTitle(NSString *key,BOOL income){
