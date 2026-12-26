@@ -81,11 +81,25 @@ function walletView(visible){
 }
 function drawWallet(panel){
  const order=walletOrder(),data=accounts.map((name,i)=>({name,rs:accountRows(i),balance:accountBalanceCents(i)}))
- const pendingCount=()=>order.filter(i=>pendingBalance(i)).length
- const walletTotal=()=>data.reduce((v,a,i)=>v+(isCredit(books[i].type)?0:a.balance),0)
- const walletCaption=()=>pendingCount()?pendingCount()+' 个未填写':order.length+' 个账户'
+ function summary(){
+   const groups=[{total:0,count:0,missing:0},{total:0,count:0,missing:0}]
+   data.forEach(({balance},i)=>{
+     const group=groups[isCredit(books[i].type)?1:0]
+     group.count++
+     if(pendingBalance(i))group.missing++
+     else group.total+=balance
+   })
+   return groups.map(({total,count,missing},i)=>{
+     const known=count>missing
+     const value=known?(hidden?'¥ ••••':yuan(total)):count?'未填写':'—'
+     const note=count?count+' 个账户'+(known&&missing?' · '+missing+' 个未填写':''):'暂无账户'
+     const title=i?'可用信用额度':btn('hide','余额合计'+icon(hidden?'EyeOff':'Eye'),'eyebtn',hidden?'显示余额和额度':'隐藏余额和额度')
+     return `<section class="walletStat"><div>${title}</div><strong class="${known?'':'unset'}" style="--digits:${value.length}">${value}</strong><small>${note}</small></section>`
+   }).join('')
+ }
  panel.innerHTML=`<div class="pocket">
- <div class="worth"><div>${btn('hide','余额合计'+icon(hidden?'EyeOff':'Eye'),'eyebtn')}${big(walletTotal())}</div><div class="walletActions">${btn('newAccount',icon('Plus')+'新建账户','newWallet')}<small>${walletCaption()}</small></div></div>
+ <div class="worth"><div class="walletTotals">${summary()}</div>
+ <div class="walletActions"><h2>我的账户 <small>${order.length}</small></h2>${btn('newAccount',icon('Plus')+'新建账户','newWallet')}</div></div>
  <div class="passDetails"></div>
  ${order.map(i=>`<button type="button" class="pass pass${books[i].paint}" aria-label="${esc(data[i].name)}，${data[i].rs.length} 笔流水" aria-expanded="false" data-card="${i}">
  ${passBody(books[i],'wallet'+i,data[i].balance,data[i].rs.length)}</button>`).join('')}
@@ -100,16 +114,13 @@ function drawWallet(panel){
  function measure(){
    height=panel.clientHeight;size=cards[0].offsetHeight
    available=height-$('.bottom').offsetHeight-parseFloat(getComputedStyle($('.bottom')).bottom)-11
-   start=limit((available-size)*.31,70,126)
+   start=worth.offsetHeight
    step=limit((available-size-start-32)/Math.max(1,order.length-1),56,81)
    const tail=(order.length-1)*step
-   if(start+tail+size>available)start=Math.max(65,available-size-tail)
    const extra=Math.max(0,start+tail+size+34-available)
    deck.style.height=(height+extra)+'px'
    deck.style.bottom='auto'
    deck.style.setProperty('--head',Math.min(66,step)+'px')
-   worth.style.height=start+'px'
-   worth.classList.toggle('short',start<91)
    detailArea.style.top=(size+23+panel.scrollTop)+'px'
    detailArea.style.bottom=Math.max(0,deck.offsetHeight-height-panel.scrollTop)+'px'
    foot.style.top=(start+tail+size+13)+'px'
@@ -274,8 +285,7 @@ function drawWallet(panel){
     }
     const pending=prepareBadge(next,account,i)
     if(pending)pending.then(commit);else commit()
-    worth.querySelector('.big').outerHTML=big(walletTotal())
-    worth.querySelector('.walletActions small').textContent=walletCaption()
+    worth.querySelector('.walletTotals').innerHTML=summary()
     if(selected===i){
        const scroll=detailArea.scrollTop
        select(i);detailArea.scrollTop=scroll

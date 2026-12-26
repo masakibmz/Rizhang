@@ -1,8 +1,6 @@
 #pragma once
 static NSString *accountDisplay(NSString *name){NSString *alias=text(accountInfo(name)[@"label"]);return alias.length?alias:name;}
 static NSString *badgeName(NSString *name){NSString *s=text(accountInfo(name)[@"issuer"]);return s.length?s:standardLabel(name);}
-static NSArray *typeNames(void){return arrayOrEmpty(RZLibrary[@"accountTypes"]);}
-static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);return k<0||k>=typeNames().count?1:k;}
 static NSString *kindTitle(long k){return text(typeNames()[k][0]);}
 static UIColor *material(NSDictionary *spec,NSString *name){
    NSString *badge=text(spec[@"issuer"]);if(!badge.length)badge=standardLabel(name);

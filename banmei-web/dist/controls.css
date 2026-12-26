@@ -32,11 +32,8 @@
 .optionBody b{font-size:16px;font-weight:580;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 .optionBody small{color:var(--muted);font-size:13px}
 .addAccount,.newWallet{height:47px;color:var(--blue);font-weight:570;background:var(--bg);border-radius:17px;width:100%;margin-top:12px}
-.walletActions{display:grid;justify-items:end;gap:6px}
-.newWallet{margin:0;height:37px;gap:4px;box-shadow:0 2px 10px var(--shadow);font-size:14px;padding:0 13px;border-radius:22px}
+.newWallet{margin:0;width:auto;height:37px;gap:4px;box-shadow:0 2px 10px var(--shadow);font-size:14px;padding:0 13px;border-radius:22px}
 .newWallet .i{width:18px}
-.worth .walletActions small{font-size:13px;padding-right:6px}
-.worth.short .walletActions{flex:none}
 .accountExtras{display:flex;justify-content:space-between;align-items:center;min-height:42px;gap:6px;font-size:14px;color:var(--muted)}
 .accountExtras .link{gap:5px;min-height:41px;font-size:14px}
 .accountExtras .i{width:16px}

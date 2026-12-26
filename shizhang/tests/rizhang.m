@@ -13,6 +13,37 @@
 #include <fcntl.h>
 #include <io.h>
 #define TEST(x) do { if(!(x)) {fprintf(stderr,"Fail at %d\n",__LINE__);return 2;} }while(0)
+static int checkWalletTotals(void){
+  Book=blankBook();
+  RZWalletTotals t=walletTotals(accounts());
+  TEST(t.balance.count==t.balance.missing&&t.credit.count==0);
+  TEST(creditType(accountKind(@"支付宝花呗"))&&creditType(accountKind(@"微信分付")));
+  TEST(creditType(accountKind(@"京东白条"))&&creditType(accountKind(@"美团月付")));
+  TEST(!creditType(accountKind(@"支付宝"))&&!creditType(accountKind(@"微信支付")));
+  TEST(configureAccount(@"储蓄卡",@{@"type":@1},@"100.50"));
+  TEST(configureAccount(@"现金",@{@"type":@3},@"0"));
+  TEST(configureAccount(@"卡片",@{@"type":@2},@"900.25"));
+  TEST(configureAccount(@"花呗",@{@"type":@4},@"200.00"));
+  TEST(configureAccount(@"京东白条",@{@"type":@4},@""));
+  t=walletTotals(accounts());
+  TEST(t.balance.cents==10050&&t.balance.count-t.balance.missing==2);
+  TEST(t.credit.cents==110025&&t.credit.count==3&&t.credit.missing==1);
+  NSMutableDictionary *purchase=newRow(),*payment=newRow();
+  purchase[@"from"]=@"花呗";purchase[@"amount"]=@3500;
+  TEST(saveRow(purchase,NO));
+  t=walletTotals(accounts());
+  TEST(t.balance.cents==10050&&t.credit.cents==106525);
+  payment[@"from"]=@"储蓄卡";payment[@"to"]=@"花呗";payment[@"type"]=@"还款";payment[@"amount"]=@1000;
+  TEST(saveRow(payment,NO));
+  t=walletTotals(accounts());
+  TEST(t.balance.cents==9050&&t.credit.cents==107525&&sum(ROWS,nil).out==3500);
+  TEST(saveRow(payment,YES)&&saveRow(purchase,YES));
+  TEST(configureAccount(@"花呗",@{@"type":@0},@"200"));
+  t=walletTotals(accounts());
+  TEST(t.balance.cents==30050&&t.credit.cents==90025&&t.credit.missing==1);
+  puts("PASS: separate balances and available credit, missing funds, repayment and reclassification.");
+  return 0;
+}
 static int checkDrafts(void){
   Book=blankBook();
   TEST(Demo&&configureAccount(@"甲",@{@"type":@0},@"100.00"));
@@ -234,6 +265,7 @@ int main(int argc,char **argv){
     TEST(validBook(reopened)&&[reopened[@"rows"] isEqual:snapshot[@"rows"]]);
     printf("Old ledger PASS: %lu rows, unchanged after in-memory settings round trip\n",(unsigned long)ROWS.count);
   }
+  TEST(checkWalletTotals()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
   Book=blankBook();

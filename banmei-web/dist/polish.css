@@ -73,9 +73,6 @@
 .passHeader{gap:8px}.passHeader b{min-width:0;flex:0 1 auto;max-width:none}.passHeader .cardKind{flex:none}
 .passCount{max-width:21%;white-space:nowrap}
 .passAmount{max-width:73%}
-.worth>div:first-child{min-width:0;flex:1}
-.worth .big.tiny{font-size:7cqw}.worth .big.huge{font-size:5.5cqw}
-.walletActions{flex:none}
 .passDetails{padding-bottom:calc(var(--dock) + 22px)}
 .accountExtras>span{min-width:0;overflow-wrap:anywhere}.accountExtras button{flex:none}
 .optionBody b{line-height:1.35}.balanceChoice{flex:none;max-width:48%}
@@ -122,15 +119,6 @@
 .reportPage .rTools,.reportPage .reportTotals{margin-inline:0}
 .reportPage .rMonth{margin-inline-start:-9px}
 .sheetOptions .acctOption .balanceChoice{max-width:none;font-size:clamp(12px,3.55cqw,15px)}
-.worth.short{padding-bottom:4px}
-.worth.short>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:1px;justify-content:center}
-.worth.short .eyebtn{height:23px;font-size:13px;white-space:nowrap}
-.worth.short .big{font-size:min(6.5cqw,24px);white-space:nowrap}
-.worth.short .big.huge{font-size:5.4cqw}
-.worth.short .walletActions{gap:3px}
-.worth .walletActions .newWallet{white-space:nowrap}
-.worth .eyebtn{white-space:nowrap}
-.worth .big.huge{letter-spacing:-.85px}
 .controlBody.composeAccount{padding-bottom:max(28px,var(--safeB))}
 .composeAccount .kindGrid button{min-height:43px}
 .composeAccount h3{margin-top:14px;margin-bottom:8px}
@@ -145,8 +133,6 @@
 @container(max-width:365px){
 .colorChoice span{font-size:13px}.tintSettings{padding-inline:5px}.tintRow .i{height:14px;width:14px}
 .issuerGrid{gap:5px}.issuerGrid button{font-size:12px;min-height:57px}.issuerGrid .obj{height:24px;width:24px}
-.worth .big.huge{font-size:5.2cqw}.worth .walletActions .newWallet{font-size:12px;padding-inline:7px}
-.worth>div:first-child{max-width:calc(100% - 94px)}
 .accountSelect .obj,.select .walletBadge{width:18px;height:18px}
 .entryMeta .accountSelect{max-width:37%}
 .editor .select{padding-inline:5px}

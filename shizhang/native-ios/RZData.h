@@ -66,15 +66,35 @@ static NSString *recentAccount(NSString *type,NSString *c,NSString *sub){
 static NSDictionary *accountInfo(NSString *name){
     NSDictionary *info=dictOrEmpty(dictOrEmpty(Book[@"wallet"])[name]);
     if(info.count)return info;
-    int kind=([name containsString:@"微信"]||[name containsString:@"支付"])?0:[name containsString:@"现金"]?3:[name containsString:@"信用卡"]?2:([name containsString:@"白条"]||[name containsString:@"花呗"])?4:1;
+    // Imported names can include the parent wallet, e.g. 支付宝花呗 or 微信分付.
+    int kind=1;
+    if([name containsString:@"信用卡"])kind=2;
+    else if([name containsString:@"花呗"]||[name containsString:@"白条"]||
+            [name containsString:@"美团月付"]||[name containsString:@"微信分付"])kind=4;
+    else if([name containsString:@"微信"]||[name containsString:@"支付"])kind=0;
+    else if([name containsString:@"现金"])kind=3;
     return @{@"type":@(kind),@"issuer":standardLabel(name),@"paint":@(kind)};
 }
+static NSArray *typeNames(void){return arrayOrEmpty(RZLibrary[@"accountTypes"]);}
+static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);return k<0||k>=typeNames().count?1:k;}
 static BOOL creditType(long n){return n==2||n==4;}
 static NSString *fundName(long n){return creditType(n)?@"可用额度":@"当前余额";}
 static long netFor(NSString *a){return N(catalog()[@"flows"][a]);}
 static BOOL knownAccount(NSString *a){return [Book[@"balances"][a] isKindOfClass:[NSNumber class]];}
 static long currentFunds(NSString *a){return knownAccount(a)?N(Book[@"balances"][a])+netFor(a):0;}
 static NSString *fundText(NSString *a){return knownAccount(a)?money(currentFunds(a)):@"未填写";}
+typedef struct { long cents,count,missing; } RZFundGroup;
+typedef struct { RZFundGroup balance,credit; } RZWalletTotals;
+static RZWalletTotals walletTotals(NSArray *names){
+    RZWalletTotals totals={0};
+    for(NSString *name in names){
+        RZFundGroup *group=creditType(accountKind(name))?&totals.credit:&totals.balance;
+        group->count++;
+        if(knownAccount(name))group->cents+=currentFunds(name);
+        else group->missing++;
+    }
+    return totals;
+}
 static BOOL configureAccount(NSString *name,NSDictionary *info,NSString *amount){
     NSMutableDictionary *wallet=[dictOrEmpty(Book[@"wallet"]) mutableCopy];wallet[name]=info;
     NSMutableDictionary *bases=[Book[@"balances"] mutableCopy];

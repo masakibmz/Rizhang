@@ -68,26 +68,35 @@
     pageHeading(self,@"钱包");names=accounts();passes=[NSMutableArray new];
     if(opened&&![names containsObject:opened])opened=nil;
     if(added)expanded=YES;
-    long total=0,unknown=0;
-    for(NSString *n in names){
-       if(!knownAccount(n))unknown++;
-       else if(!creditType(accountKind(n)))total+=currentFunds(n);
-    }
     double w=width-38;
     cardH=w/1.605;firstY=top+188;
     grid=walletGrid(width,height,firstY,bottom,names.count);
-    worth=block(scroll,box(19,top+58,w,85),CLEAR,0);
-    UIButton *eye=tap(worth,box(1,4,110,38),@"金额显隐",self,@selector(hide),0);
-    label(eye,box(0,0,66,38),@"余额合计",15,.14,MUTED,0);
-    glyph(eye,box(66,0,25,38),Hidden?@"eye.slash":@"eye",15,MUTED);
-    label(worth,box(0,36,w-117,46),money(total),33,.58,INK,0);
-    UIButton *add=button(worth,box(w-108,11,108,40),@"＋ 新建账户",ORANGE,15,self,@selector(newAccount),0);
-    add.backgroundColor=alpha(ORANGE,.09);roundView(add,20);
-    label(worth,box(w-144,54,139,20),unknown?F(@"%ld 个未填写",unknown):F(@"%lu 个账户",names.count),13,.09,MUTED,2);
-    fold=tap(scroll,box(19,firstY-45,w,42),@"",self,@selector(toggleDeck),0);
-    label(fold,box(2,0,w-127,42),F(@"我的账户  %lu",names.count),17,.43,INK,0);
-    foldLabel=label(fold,box(w-119,0,94,42),@"",14,.28,ORANGE,2);
-    chevron=glyph(fold,box(w-21,11,20,20),@"chevron.down",12,ORANGE);
+    RZWalletTotals totals=walletTotals(names);
+    worth=block(scroll,box(19,top+60,w,128),CLEAR,0);
+    double column=w*.5-12;
+    block(worth,box(floor(w*.5),12,.5,58),[UIColor separatorColor],0);
+    for(int i=0;i<2;i++){
+        RZFundGroup group=i?totals.credit:totals.balance;
+        double x=i?w*.5+12:1;
+        NSString *title=i?@"可用信用额度":@"余额合计";
+        BOOL hasValue=group.count>group.missing;
+        NSString *value=hasValue?money(group.cents):group.count?@"未填写":@"—";
+        NSString *note=group.count?F(@"%ld 个账户",group.count):@"暂无账户";
+        if(hasValue&&group.missing)note=F(@"%@ · %ld 个未填写",note,group.missing);
+        label(worth,box(x,4,column,22),title,14,.14,MUTED,0);
+        UILabel *number=label(worth,box(x,25,column,34),value,hasValue?27:19,.52,hasValue?INK:MUTED,0);
+        number.minimumScaleFactor=.45;
+        label(worth,box(x,58,column,19),note,12,.08,MUTED,0);
+    }
+    UIButton *eye=tap(worth,box(0,0,100,42),Hidden?@"显示余额和额度":@"隐藏余额和额度",self,@selector(hide),0);
+    glyph(eye,box(62,4,23,22),Hidden?@"eye.slash":@"eye",15,MUTED);
+    UIButton *add=button(worth,box(w-108,83,108,38),@"＋ 新建账户",ORANGE,15,self,@selector(newAccount),0);
+    add.backgroundColor=alpha(ORANGE,.09);roundView(add,19);
+    fold=tap(scroll,box(19,firstY-47,w-118,42),@"",self,@selector(toggleDeck),0);
+    double actionX=lo(113,W(fold)-84);
+    label(fold,box(2,0,actionX-4,42),F(@"我的账户  %lu",names.count),17,.43,INK,0);
+    foldLabel=label(fold,box(actionX,0,61,42),@"",14,.28,ORANGE,2);
+    chevron=glyph(fold,box(actionX+62,11,20,20),@"chevron.down",12,ORANGE);
     fold.userInteractionEnabled=names.count>1;chevron.hidden=names.count<2;
     panel=block(scroll,box(0,0,width,1),plain(),0);panel.hidden=YES;panel.alpha=0;
     for(long i=0;i<names.count;i++){
