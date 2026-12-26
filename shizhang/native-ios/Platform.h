@@ -34,7 +34,7 @@ typedef long NSComparisonResult;
 typedef const void *CGColorRef;
 typedef const void *CGPathRef;
 @class UITabBarController,UINavigationController,UINavigationItem,UIButtonConfiguration,UITabBarItem,UIBarButtonItem,UITraitCollection,UITextField,UIAlertAction,NSDate,NSLocale,NSData,NSMutableArray,NSUUID,NSCalendar,UIAction,UIMenu,UIWindowScene,NSString;
-extern double sin(double),cos(double),round(double),fabs(double),floor(double);
+extern double sin(double),cos(double),round(double),fabs(double),floor(double),exp(double);
 extern void NSLog(NSString *format,...);
 @class NSString,NSURL,NSDictionary,NSArray,NSNumber,NSError,UIColor,UIViewController,UIWindow,UIImage,UIFont,UIView,CALayer;
 extern Class NSClassFromString(NSString *name);

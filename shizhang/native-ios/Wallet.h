@@ -3,9 +3,14 @@
 #import "SavingsSheet.h"
 #import "Goals.h"
 // One view per account throughout folding, inspecting and reordering.
-@interface RZPass:UIButton
+@interface RZPass:UIButton {
+@public
+    RZWalletBody body;
+    RZWalletPath path;
+    int shownSide;
+}
 @property(copy) NSString *key;
-@property(strong) UIView *art,*full,*mini,*shadow,*detailType,*rearAmount;
+@property(strong) UIView *art,*full,*mini,*shadow,*peek,*glint,*backFace;
 @property(strong) UILabel *valueLabel;
 @end
 @implementation RZPass
@@ -40,15 +45,23 @@
     UIView *insertion;
     CADisplayLink *edgeClock;
     RZWalletStack stack;
-    RZWalletPull pull;
-    RZDeckMotion deckMotion;
+    RZWalletGrip deckGrip;
+    RZPass *gripped;
+    NSArray *movingCards;
+    CGPoint deckFinger,deckSpeed;
     CADisplayLink *deckClock;
-    double deckPosition,deckStart,touchY,deckTime;
+    double deckTime,lastMove;
     long front,grabbed;
-    BOOL deckMoving,interrupted,overTrash,dragFolded,visitedTrash;
+    BOOL deckMoving,transferred,gripRaised,overTrash,dragFolded,visitedTrash;
     UILabel *trashTitle;
-    double touchX;
     BOOL horizontal;
+    UIView *turnStage,*shadeLayer,*curtain;
+    RZPass *turnCard;
+    CADisplayLink *turnClock;
+    RZStackPose turnSource;
+    double turnProgress,turnInitial,turnGoal,turnStart,turnDuration,detailOffset,turnOffset;
+    NSArray *turnPeers;
+    BOOL turningGrid,turnRaised;
     UIView *trash;
     CGPoint trashCenter;
     double trashWidth;
@@ -61,10 +74,13 @@
 - (void)stopDeck;
 - (void)focusAccount:(long)index velocity:(double)speed;
 - (void)cancelHold;
+- (void)discardTurn;
+- (void)arrange:(BOOL)animate;
+- (void)collapse;
 @end
 @implementation LedgerWallet
 - (void)viewDidLoad{[super viewDidLoad];[self installReturnPan];}
-- (BOOL)canSwipeBack{return opened&&!held&&!settling;}
+- (BOOL)canSwipeBack{return opened&&!held&&!settling&&!turnStage;}
 - (void)swipeBack{[self collapse];}
 - (BOOL)scrollBelowStatusBar{return YES;}
 - (void)contents:(RZPass *)b{
@@ -90,10 +106,8 @@
     UIView *face=block(b.art,b.bounds,CLEAR,0);face.userInteractionEnabled=NO;b.full=face;
     brand(face,20,15,32);
     label(face,box(62,10,w*.44-34,41),name,19,.56,ink,0);
-    b.detailType=block(face,box(w-117,10,101,40),CLEAR,0);
-    if(!EQ(name,title))label(b.detailType,box(0,2,63,36),title,13,.27,muted,2);
-    glyph(b.detailType,box(70,0,31,40),@"wave.3.right",19,ink);
-    b.rearAmount=label(face,box(w*.44+34,9,w*.56-54,42),cardBalanceWithCode(a),15,.41,ink,2);
+    if(!EQ(name,title))label(face,box(w-117,12,63,36),title,13,.27,muted,2);
+    glyph(face,box(w-47,10,31,40),@"wave.3.right",19,ink);
     if(kind==1||kind==2)picture(face,box(w*.059,h*.337,w*.105,w*.079),[UIImage imageNamed:@"chip"],0);
     label(face,box(21,h-83,w-42,20),caption,14,.15,muted,0);
     label(face,box(21,h-49,39,24),unit,15,.5,muted,0);
@@ -102,6 +116,18 @@
     b.valueLabel.font=[UIFont monospacedDigitSystemFontOfSize:knownAccount(a)?30:22 weight:.55];
     label(face,box(w-93,h-53,73,30),count,13,.25,ink,2);
 
+    // A rear pass has one compact heading at its exposed corner. Keep its
+    // chip, counts and main balance out of the overlapping part of the fan.
+    b.peek=block(b.art,box(0,6,walletPeekWidth(w),48),CLEAR,0);
+    brand(b.peek,7,8,32);
+    label(b.peek,box(46,1,W(b.peek)-50,46),name,18,.52,ink,0);
+    b.peek.alpha=0;
+    b.glint=block(b.art,box(-w,0,w,h),CLEAR,0);
+    CAGradientLayer *shine=gradient(b.glint,CLEAR,CLEAR,0);
+    shine.colors=@[(__bridge id)CLEAR.CGColor,(__bridge id)alpha(WHITE,.22).CGColor,(__bridge id)CLEAR.CGColor];
+    shine.startPoint=(CGPoint){.25,.36};shine.endPoint=(CGPoint){.75,.64};
+    b.glint.alpha=0;
+    b.accessibilityLabel=F(@"%@，%@",name,cardBalanceWithCode(a));
     UIView *mini=block(b,box((w-sw)*.5,(h-sh)*.5,sw,sh),CLEAR,0);
     mini.userInteractionEnabled=NO;b.mini=mini;
     double icon=sh>=100?26:22,left=sw>=175?14:11;
@@ -114,9 +140,11 @@
     mini.transform=transform(0,w/sw,0,0);
 }
 - (void)draw{
+    if(turnStage&&turnProgress<.5)opened=nil;
+    [self discardTurn];
     [removalClock invalidate];removalClock=nil;departing=nil;removalImpact=nil;
     scroll.userInteractionEnabled=YES;
-    [self stopDeck];[trash removeFromSuperview];trash=nil;overTrash=NO;interrupted=NO;
+    [self stopDeck];[trash removeFromSuperview];trash=nil;overTrash=NO;
     [edgeClock invalidate];edgeClock=nil;held=nil;settling=NO;insertion=nil;
     [self showHeader:RZWalletTab title:@"钱包"];names=accounts();passes=[NSMutableArray new];
     if(opened&&![names containsObject:opened])opened=nil;
@@ -130,7 +158,7 @@
     grid=walletGrid(width,firstY);
     stack=walletStack(firstY,cardH,height,bottom,(long)names.count);
     if(![names containsObject:focused?:@""])focused=names.firstObject;
-    front=focused?(long)[names indexOfObject:focused]:0;deckPosition=front;
+    front=focused?(long)[names indexOfObject:focused]:0;
     long urgent=0;NSString *todayDate=today();
     for(NSString *name in names){
         NSDictionary *bill=creditStatement(name);
@@ -233,13 +261,18 @@
     openSavings(self,key,button.tag!=0);
 }
 - (void)updateAccount{if(opened)editFunds(self,opened,nil);}
-- (NSArray *)related{
-    NSMutableArray *rs=[NSMutableArray new];for(NSDictionary *r in ROWS)if(EQ(r[@"from"],opened)||EQ(r[@"to"],opened))[rs addObject:r];
+- (NSArray *)related:(NSUInteger)limit{
+    NSMutableArray *rs=[NSMutableArray new];
+    if(limit)for(NSDictionary *r in ROWS)if(EQ(r[@"from"],opened)||EQ(r[@"to"],opened)){
+        [rs addObject:r];if(rs.count>=limit)break;
+    }
     return rs;
 }
-- (void)showAll{openList(self,[self related],accountDisplay(opened));}
+- (void)showAll{openList(self,[self related:ROWS.count],accountDisplay(opened));}
 - (void)drawInfo{
-    empty(panel);panel.hidden=NO;NSArray *rs=[self related];
+    empty(panel);panel.hidden=NO;
+    NSUInteger count=N(catalog()[@"names"][opened]);
+    NSArray *rs=[self related:(NSUInteger)lo(15,count)];
     double y=0;
     if(savingsType(accountKind(opened))){
         button(panel,box(129,y,width-246,42),@"存入",ORANGE,16,self,@selector(savings:),0);
@@ -280,10 +313,10 @@
         }
     }
     sectionTitle(panel,RZPageInset,y+4,160,@"最近流水");
-    if(rs.count)sectionIcon(panel,width-RZPageInset-RZAction,y+4,@"list.bullet.rectangle",F(@"全部 %lu 笔",rs.count),self,@selector(showAll),0);
+    if(rs.count)sectionIcon(panel,width-RZPageInset-RZAction,y+4,@"list.bullet.rectangle",F(@"全部 %lu 笔",count),self,@selector(showAll),0);
     y+=RZSectionHeight;
     if(!rs.count)label(panel,box(21,y+35,width-42,33),@"暂无流水",15,.09,MUTED,1);
-    for(long i=0;i<rs.count&&i<15;i++){
+    for(long i=0;i<rs.count;i++){
        UIView *v=block(panel,box(6,y,width-12,69),CLEAR,0);[self row:rs[i] inView:v offset:0 split:i>0];y+=69;
     }
     if(!rs.count)y+=103;
@@ -295,91 +328,141 @@
     UIButton *back=button(panel,box(12,0,117,42),@"‹  全部账户",ORANGE,15,self,@selector(collapse),0);
     back.accessibilityLabel=@"返回全部账户";
 }
-- (void)stackPass:(RZPass *)b slot:(long)slot position:(double)position{
-    RZStackPose pose=walletDrawnPose(stack,slot,position,easeOn(),pull);
-    b.center=(CGPoint){width*.5+pose.dx,pose.center};
-    b.transform3D=walletMatrix(cardH,pose.scale,0,0,pose.roll);
-    b.alpha=pose.alpha;
-    b.full.alpha=1;
-    b.detailType.alpha=walletEase((pose.face-.55)/.45);
-    b.rearAmount.alpha=1-walletEase(pose.face/.40);
-    double raised=1/(1+pose.depth*2);
-    b.shadow.layer.shadowRadius=5+8*raised+12*pose.lift;
-    b.shadow.layer.shadowOpacity=.10+.13*raised+.12*pose.lift;
-    b.shadow.layer.shadowOffset=(CGSize){-pose.dx*.012,2+3*raised+pose.lift*7};
+// All three states use the same account button and its original artwork.
+// No image loads, text measurement or path construction in the display loop.
+- (void)renderPass:(RZPass *)b pose:(RZStackPose)p mini:(double)mini back:(BOOL)back{
+    b->body.pose=p;
+    if(b.alpha!=p.alpha)b.alpha=p.alpha;
+    if(p.alpha<=0)return;
+    if(p.side&&b->shownSide!=(int)p.side){
+        b->shownSide=(int)p.side;
+        b.peek.center=(CGPoint){walletPeekCenter(W(b),b->shownSide),30};
+    }
+    b.center=(CGPoint){width*.5+p.dx,p.center};
+    // At a quarter turn show a hairline of edge instead of a singular plane.
+    double a=p.yaw;
+    if(fabs(cos(a))<.003)a+=sin(a)>0?.004:-.004;
+    b.transform3D=walletMatrix(cardH,p.scale,p.pitch,a,p.roll);
+    if(b.backFace&&b.backFace.hidden==back)b.backFace.hidden=!back;
+    double full=back?0:walletRange(p.face,.45,.96),small=back?0:mini;
+    double peek=back?0:1-walletRange(p.face+small,.04,.44);
+    if(b.full.alpha!=full)b.full.alpha=full;
+    if(b.mini.alpha!=small)b.mini.alpha=small;
+    if(b.peek.alpha!=peek)b.peek.alpha=peek;
+    double shine=back?0:lo(1,p.lift+fabs(sin(p.yaw))*.35);
+    if(shine>0)b.glint.center=(CGPoint){W(b)*(.48+sin(p.yaw)*.54+p.roll*.55),H(b)*.5};
+    if(b.glint.alpha!=shine)b.glint.alpha=shine;
+    // Fixed shadow path and blur. Only the displacement and density vary.
+    b.shadow.layer.shadowOpacity=.12+.085*full+.085*p.lift;
+    b.shadow.layer.shadowOffset=(CGSize){-sin(p.yaw)*5,3+3*full+8*p.lift};
 }
-// The two sides fan behind the upright centre card.
+- (void)stackPass:(RZPass *)b slot:(long)slot position:(long)index{
+    b->body.rate=(RZStackPose){0};
+    [self renderPass:b pose:walletPose(stack,slot,index,easeOn()) mini:0 back:NO];
+}
 - (void)orderStack{
     if(!passes.count)return;
-    long radius=stack.peers+2;
-    for(long d=radius;d>=0;d--){
-        if(front-d>=0)[pile bringSubviewToFront:passes[front-d]];
-        if(d&&front+d<stack.count)[pile bringSubviewToFront:passes[front+d]];
-    }
-}
-- (void)paintDeck:(double)position{
-    if(expanded||opened||!passes.count)return;
-    long previous=front;
-    deckPosition=position;
-    front=(long)hi(0,lo(stack.count-1,round(position)));
-    if(front!=previous){
-        focused=names[front];[self orderStack];
-    }
-    // Only a handful of passes can enter or leave the exposed area.
-    long radius=stack.peers+1;
-    for(long i=(long)hi(0,lo(previous,front)-radius);i<=hi(previous,front)+radius&&i<stack.count;i++){
-        if(i<front-radius||i>front+radius){((RZPass *)passes[i]).alpha=0;continue;}
-        [self stackPass:passes[i] slot:i position:position];
-    }
+    if(stack.count>2)[pile bringSubviewToFront:passes[walletWrap(front-1,stack.count)]];
+    if(stack.count>1)[pile bringSubviewToFront:passes[walletWrap(front+1,stack.count)]];
+    [pile bringSubviewToFront:passes[front]];
 }
 - (void)stopDeck{
     [deckClock invalidate];deckClock=nil;deckMoving=NO;
+    gripped=nil;movingCards=nil;
+}
+- (void)resetDeck:(long)index{
+    [self stopDeck];
+    if(!passes.count||opened||expanded)return;
+    front=walletWrap(index,stack.count);focused=names[front];
+    [self orderStack];
+    for(RZPass *b in passes)[self stackPass:b slot:b.tag position:front];
+}
+- (void)dragFanAt:(double)time{
+    double dt=hi(0,time-deckTime);deckTime=hi(time,deckTime);
+    CGPoint delta={deckFinger.x-deckGrip.origin.x,deckFinger.y-deckGrip.origin.y};
+    if(time-lastMove>.065)deckSpeed=(CGPoint){0,0};
+    RZStackPose pinned=walletFollow(stack,&gripped->body,deckGrip,deckFinger,deckSpeed,dt);
+    if(gripped.tag!=front){
+        // Keep the rear card tucked beneath the main pass for small movements,
+        // including a reversal that puts it back before the user lets go.
+        BOOL raise=pinned.face>.7;
+        if(raise!=gripRaised){
+            if(raise)[pile bringSubviewToFront:gripped];else [self orderStack];
+            gripRaised=raise;
+        }
+    }
+    [self renderPass:gripped pose:pinned mini:0 back:NO];
+    for(RZPass *b in movingCards)if(b!=gripped){
+        walletNudge(stack,&b->body,b->path.to,deckGrip.start,delta,dt);
+        [self renderPass:b pose:b->body.pose mini:0 back:NO];
+    }
+}
+- (void)showLanding:(double)t{
+    if(!transferred&&t>=.5){transferred=YES;[self orderStack];}
+    for(RZPass *b in movingCards){
+        RZStackPose pose=walletSettle(stack,b->path,t);
+        [self renderPass:b pose:pose mini:0 back:NO];
+        if(t>=1)b->body.rate=(RZStackPose){0};
+    }
 }
 - (void)advanceDeck:(CADisplayLink *)clock{
     if(clock!=deckClock)return;
     if(!scroll.window||expanded||opened||held){[self stopDeck];return;}
-    double dt=clock.targetTimestamp-deckTime;deckTime=clock.targetTimestamp;
-    BOOL finished=!easeOn()||walletStep(&deckMotion,dt);
-    [self paintDeck:finished?deckMotion.goal:deckMotion.position];
-    if(finished){
+    if(deckMoving){[self dragFanAt:clock.targetTimestamp];return;}
+    double t=walletElapsed(deckTime,clock.targetTimestamp,walletLandingSeconds);
+    [self showLanding:t];
+    if(t>=1){
         [self stopDeck];
         if(!Demo&&front!=grabbed){feedback();soundCue(RZCardLanded);}
     }
 }
 - (void)focusAccount:(long)index velocity:(double)speed{
-    [self stopDeck];interrupted=NO;
     if(!passes.count||opened||expanded)return;
-    index=(long)hi(0,lo(stack.count-1,index));
-    if(!easeOn()||fabs(index-deckPosition)<.002){
-        [self paintDeck:index];
+    long old=front;
+    index=walletWrap(index,stack.count);
+    long dir=walletSide(stack,index,old);
+    if(dir==2)dir=speed<0?-1:1;
+    BOOL direct=gripped&&gripped.tag!=old&&gripped.tag==index;
+    if(!easeOn()){
+        [self resetDeck:index];
         if(!Demo&&front!=grabbed){feedback();soundCue(RZCardLanded);}
         return;
     }
-    if((deckPosition<=0&&speed<0)||(deckPosition>=stack.count-1&&speed>0))speed=0;
-    deckMotion=(RZDeckMotion){deckPosition,hi(-8,lo(8,speed/stack.stride)),index};
+    // Freeze the actual displacement and velocities at release. Even when
+    // re-grabbing mid-flight, the next frame starts at that exact position.
+    NSMutableArray *live=[NSMutableArray new];
+    for(RZPass *b in passes){
+        RZStackPose a=b->body.pose,goal=walletPose(stack,b.tag,index,YES);
+        if(!a.alpha&&!goal.alpha)continue;
+        int edge=old==index?0:b.tag==old?-(int)dir:b.tag==index?(int)dir:0;
+        if(edge&&!a.alpha){
+            a=walletPose(stack,walletWrap(old+dir,stack.count),old,YES);
+            a.alpha=0;
+        }
+        b->path=(RZWalletPath){a,goal,b->body.rate,edge,direct&&edge};
+        [live addObject:b];
+    }
+    front=index;focused=names[index];gripped=nil;
+    movingCards=live;deckMoving=NO;transferred=direct;
+    if(direct)[self orderStack];
     deckTime=CACurrentMediaTime();
-    deckClock=motionClock(self,@selector(advanceDeck:));
+    if(!deckClock)deckClock=motionClock(self,@selector(advanceDeck:));
 }
 - (void)position:(RZPass *)b compact:(BOOL)compact inspecting:(BOOL)on{
     BOOL active=on&&EQ(b.key,opened),small=compact&&!active;
-    b.full.alpha=small?0:1;b.mini.alpha=small?1:0;
-    if(!on&&!compact){[self stackPass:b slot:b.tag position:deckPosition];return;}
-    b.detailType.alpha=1;b.rearAmount.alpha=0;
-    b.transform3D=walletMatrix(cardH,small?grid.w/(width-38):1,0,0,0);
-    if(active)b.center=(CGPoint){width*.5,top+RZPageTop+4+cardH*.5};
-    else if(compact)b.center=walletSlot(grid,b.tag);
-    else b.center=(CGPoint){width*.5,height+cardH*.5+stack.band*lo(3,fabs((double)b.tag-front))};
-    b.alpha=!on||active?1:0;
-    b.shadow.layer.shadowOpacity=small?.14:.21;
-    b.shadow.layer.shadowRadius=10;b.shadow.layer.shadowOffset=(CGSize){0,5};
+    if(!on&&!compact){[self stackPass:b slot:b.tag position:front];return;}
+    RZStackPose p=small?walletMiniPose(grid,b.tag,width):
+        (RZStackPose){0,top+RZPageTop+4+cardH*.5,1,0,0,0,1,0,1,0};
+    if(on&&!active)p.alpha=0;
+    b->body.rate=(RZStackPose){0};
+    [self renderPass:b pose:p mini:small?1:0 back:NO];
 }
 - (void)arrange:(BOOL)animate{
-    [self stopDeck];interrupted=NO;
+    [self stopDeck];
     BOOL on=opened!=nil,deck=expanded&&names.count>1,folded=!deck&&names.count>1;
     BOOL foldMotion=!on&&panel.hidden&&animate;
     long last=(long)hi(0,(long)names.count-1);
     if(focused&&[names containsObject:focused])front=(long)[names indexOfObject:focused];
-    deckPosition=front;pull=(RZWalletPull){front,0};
     double end=deck?walletSlot(grid,last).y+grid.h*.5:stack.end;
     double oldY=scroll.contentOffset.y;
     hasFooter=deck&&end+bottom+16>height;
@@ -404,10 +487,10 @@
         BOOL active=EQ(b.key,opened);
         if(on&&active)[pile bringSubviewToFront:b];
         b.userInteractionEnabled=!on||active;
-        b.accessibilityLabel=F(@"%@，%@",accountDisplay(b.key),cardBalanceWithCode(b.key));
         if(animate&&shiftY)b.center=(CGPoint){b.center.x,b.center.y+shiftY};
         double ordinal=lo(8,b.tag),delay=0;
         if(time&&foldMotion)delay=.016*(deck?ordinal:lo(8,last)-ordinal);
+        if(!time){[self position:b compact:deck inspecting:on];continue;}
         [UIView animateWithDuration:time delay:delay usingSpringWithDamping:.88 initialSpringVelocity:0 options:6 animations:^{
             [self position:b compact:deck inspecting:on];
         } completion:nil];
@@ -419,29 +502,127 @@
     scrollY=expanded?hi(0,walletSlot(grid,front).y+grid.h*.5+bottom+18-height):0;
     [self arrange:YES];feedback();
 }
-- (void)tapped:(RZPass *)b{
-    if(held||settling)return;
-    if(opened){[self collapse];return;}
-    if(!expanded&&names.count>1){
-        if(interrupted||deckClock){[self focusAccount:front velocity:0];return;}
-        if(b.tag!=front){[self focusAccount:b.tag velocity:0];return;}
-        // The current pass goes straight to its detail position without
-        // shrinking through a grid cell. The expand control opens the grid.
-    }
-    scrollY=scroll.contentOffset.y;opened=b.key;focused=b.key;
-    [self drawInfo];panel.alpha=0;[self arrange:YES];feedback();
+// The selected pass stays in the same plane, under the original recognizer.
+// Only the detail panel changes parents, and only at transition boundaries.
+- (void)discardTurn{
+    [turnClock invalidate];turnClock=nil;
+    [turnStage removeFromSuperview];turnStage=curtain=shadeLayer=nil;
+    turnCard=nil;turnPeers=nil;worth.transform=transform(0,1,0,0);
 }
-- (void)collapse{if(!opened)return;opened=nil;[self arrange:YES];feedback();}
+- (void)renderTurn:(double)progress{
+    turnProgress=walletClamp(progress);
+    double target=top+RZPageTop+4+cardH*.5-detailOffset;
+    RZWalletTurn turn=walletTurnAt(turnSource,target,turnProgress,YES);
+    // A rear card starts out *under* the main one. Switch depth at the first
+    // edge-on frame instead of exposing its whole face on touch-down.
+    BOOL raised=turningGrid||!turnSource.side||turn.raised;
+    if(raised!=turnRaised){
+        if(raised)[pile bringSubviewToFront:turnCard];
+        else{[self orderStack];[pile bringSubviewToFront:turnStage];}
+        turnRaised=raised;
+    }
+    RZStackPose p=turn.pose;p.center+=turnOffset;
+    double small=turningGrid?1-walletRange(turnProgress,.34,.46):0;
+    [self renderPass:turnCard pose:p mini:small back:turn.back];
+    double dim=walletRange(turnProgress,.26,.76);
+    shadeLayer.alpha=turn.shade;curtain.alpha=dim;
+    worth.transform=transform(0,turn.retreat,0,0);
+    for(RZPass *peer in turnPeers){
+        RZStackPose origin=peer->path.from;
+        double y=origin.center-turnOffset-height*.5;
+        peer.center=(CGPoint){width*.5+origin.dx*turn.retreat,turnOffset+height*.5+y*turn.retreat};
+        peer.transform3D=walletMatrix(cardH,origin.scale*turn.retreat,origin.pitch,origin.yaw,origin.roll);
+    }
+    panel.alpha=turn.reveal;
+    panel.transform=transform(0,1,0,(1-turn.reveal)*23-detailOffset);
+}
+- (void)finishTurn:(BOOL)on{
+    if(!turnStage)return;
+    if(!on)opened=nil;
+    [scroll insertSubview:panel belowSubview:pile];
+    panel.userInteractionEnabled=YES;
+    [self discardTurn];
+    [self arrange:NO];
+    if(on&&detailOffset>0)placeScroll(scroll,detailOffset);
+}
+- (void)stepTurn:(CADisplayLink *)link{
+    if(link!=turnClock)return;
+    double u=walletElapsed(turnStart,link.targetTimestamp,turnDuration);
+    if(u>=1||!easeOn()||!scroll.window){[self finishTurn:turnGoal==1];return;}
+    [self renderTurn:walletMix(turnInitial,turnGoal,u)];
+}
+- (void)settleTurn:(BOOL)on{
+    turnGoal=on?1:0;
+    if(!easeOn()||fabs(turnGoal-turnProgress)<.001){[self finishTurn:on];return;}
+    turnInitial=turnProgress;turnStart=CACurrentMediaTime();
+    turnDuration=hi(.105,fabs(turnGoal-turnInitial)*(on?walletOpenSeconds:walletCloseSeconds));
+    if(!turnClock)turnClock=motionClock(self,@selector(stepTurn:));
+}
+- (void)prepareTurn:(RZPass *)card opening:(BOOL)opening{
+    [self stopDeck];
+    if(opening){
+        scrollY=scroll.contentOffset.y;detailOffset=0;
+        opened=card.key;[self drawInfo];
+    }else{
+        // Reconstruct the source behind the still-opaque detail, including
+        // the former scroll position of a long two-column account grid.
+        detailOffset=scroll.contentOffset.y;
+        opened=nil;[self arrange:NO];
+        if(!expanded&&!card->body.pose.alpha)[self resetDeck:card.tag];
+        opened=card.key;
+    }
+    scroll.scrollEnabled=NO;
+    turnOffset=scroll.contentOffset.y;turningGrid=expanded&&passes.count>1;
+    turnSource=card->body.pose;turnSource.center-=turnOffset;
+    turnCard=card;
+    if(!card.backFace){
+        UIView *reverse=block(card,card.bounds,material(accountInfo(card.key),card.key),22);
+        card.backFace=reverse;reverse.userInteractionEnabled=NO;reverse.clipsToBounds=YES;
+        gradient(reverse,alpha([UIColor blackColor],.12),alpha([UIColor blackColor],.58),22);
+        block(reverse,box(0,cardH*.12,W(card),cardH*.22),rgb(0x161820),0);
+        block(reverse,box(W(card)*.10,cardH*.43,W(card)*.8,cardH*.16),alpha(WHITE,.82),3);
+        reverse.hidden=YES;
+    }
+    NSMutableArray *peers=[NSMutableArray new];
+    for(RZPass *b in passes){
+        if(b==card||b.alpha<.01||fabs(b.center.y-turnOffset-height*.5)>(height+cardH)*.5)continue;
+        b->path.from=b->body.pose;[peers addObject:b];
+    }
+    turnPeers=peers;
+    turnStage=block(pile,box(0,turnOffset,width,height),CLEAR,0);
+    shadeLayer=block(turnStage,turnStage.bounds,[UIColor blackColor],0);
+    curtain=block(turnStage,turnStage.bounds,pageTint(),0);
+    [turnStage addSubview:panel];panel.hidden=NO;panel.userInteractionEnabled=NO;
+    turnRaised=NO;
+    [self renderTurn:opening?0:1];
+}
+- (void)tapped:(RZPass *)b{
+    if(held||settling||![passes containsObject:b])return;
+    if(turnStage){[self settleTurn:turnGoal==0];return;}
+    if(opened){[self collapse];return;}
+    feedback();
+    [self prepareTurn:b opening:YES];[self settleTurn:YES];
+}
+- (void)collapse{
+    if(!opened)return;
+    if(!turnStage){
+        NSUInteger i=[names indexOfObject:opened];
+        if(i>=passes.count){opened=nil;[self reload];return;}
+        [self prepareTurn:passes[i] opening:NO];
+    }
+    [self settleTurn:NO];feedback();
+}
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
     if(held||settling)return NO;
     if([g isKindOfClass:[UIPanGestureRecognizer class]]&&!expanded&&!opened&&passes.count>1){
-        interrupted=deckClock!=nil;[self stopDeck];
-        CGPoint down=[touch locationInView:self.view];
-        touchX=down.x;touchY=down.y;deckStart=deckPosition;grabbed=front;
-        // A catch partway through a throw must preserve its current
-        // inclination. A new draw tilts toward the side of the grip.
-        if(fabs(deckPosition-front)<.002)
-            pull=(RZWalletPull){front,(down.x-width*.5)/((width-38)*.5)};
+        UIView *v=touch.view;
+        while(v&&v!=pile&&![v isKindOfClass:[RZPass class]])v=v.superview;
+        if(![v isKindOfClass:[RZPass class]])return NO;
+        [self stopDeck];gripped=(RZPass *)v;grabbed=front;
+        gripped->body.rate=(RZStackPose){0};
+        CGPoint down=[touch locationInView:pile],local=[touch locationInView:gripped];
+        deckGrip=(RZWalletGrip){down,{local.x-W(gripped)*.5,local.y-H(gripped)*.5},gripped->body.pose};
+        deckFinger=down;deckSpeed=(CGPoint){0,0};
     }
     return YES;
 }
@@ -449,43 +630,73 @@
     if(held||settling)return NO;
     if([g isKindOfClass:[UILongPressGestureRecognizer class]])return !opened&&!deckMoving;
     CGPoint v=[(UIPanGestureRecognizer *)g velocityInView:self.view];
-    if(!expanded&&!opened&&passes.count>1){
-        horizontal=fabs(v.x)>fabs(v.y);
-        return YES;
-    }
+    horizontal=fabs(v.x)>fabs(v.y);
+    if(!expanded&&!opened&&passes.count>1)return gripped!=nil;
+    if(turnStage)return YES;
     if(!opened||scroll.contentOffset.y>.5)return NO;
     return v.y>fabs(v.x);
 }
 - (void)slide:(UIPanGestureRecognizer *)g{
+    if(held||settling)return;
+    CGPoint velocity=[g velocityInView:self.view];
     if(!opened&&!expanded&&passes.count>1){
-        if(held||settling)return;
-        if(g.state==1){deckMoving=YES;interrupted=NO;}
-        if(!deckMoving)return;
-        if(g.state<=2){
-            CGPoint p=[g locationInView:self.view];
-            double delta=horizontal?p.x-touchX:p.y-touchY;
-            [self paintDeck:walletDrag(stack,deckStart,delta)];return;
+        if(!gripped)return;
+        if(g.state==1){
+            deckMoving=YES;deckTime=CACurrentMediaTime();
+            NSMutableArray *live=[NSMutableArray new];
+            for(RZPass *v in passes){
+                v->path.to=walletPose(stack,v.tag,front,YES);
+                if(!v->path.to.alpha&&v!=gripped){
+                    if(v.alpha>0)[self stackPass:v slot:v.tag position:front];
+                    continue;
+                }
+                v->body.rate=(RZStackPose){0};
+                [live addObject:v];
+            }
+            movingCards=live;
+            gripRaised=gripped.tag==front;
+            if(gripRaised)[pile bringSubviewToFront:gripped];
+            if(easeOn())deckClock=motionClock(self,@selector(advanceDeck:));
         }
-        CGPoint velocity=[g velocityInView:self.view];
-        double speed=g.state==3?-(horizontal?velocity.x:velocity.y):0;
-        [self focusAccount:walletStop(stack,deckPosition,speed) velocity:speed];return;
+        if(!deckMoving)return;
+        deckFinger=[g locationInView:pile];deckSpeed=velocity;lastMove=CACurrentMediaTime();
+        if(g.state<=2){
+            // Consume coalesced pointer updates only once per refresh, with
+            // immediate response on the first accepted touch.
+            if(g.state==1&&deckClock)[self dragFanAt:lastMove];
+            return;
+        }
+        if(deckClock)[self dragFanAt:lastMove];
+        double delta=horizontal?deckFinger.x-deckGrip.origin.x:deckFinger.y-deckGrip.origin.y;
+        double speed=horizontal?velocity.x:velocity.y;
+        long dest=g.state==3?walletLanding(stack,front,gripped.tag,delta,speed):front;
+        [self focusAccount:dest velocity:g.state==3?-speed:0];return;
     }
     if(!opened)return;
-    double delta=hi(0,[g translationInView:self.view].y);
-    if(g.state<=2){
-        double y=120*delta/(delta+120);
-        RZPass *card=passes[front];
-        card.center=(CGPoint){width*.5,top+RZPageTop+4+cardH*.5+y};
-        card.transform3D=walletMatrix(cardH,1,easeOn()?y*.0015:0,0,0);
-        panel.alpha=1-y/125;panel.transform=transform(0,1,0,y*.45);return;
+    if(g.state==1){
+        if(!turnStage){
+            NSUInteger idx=[names indexOfObject:opened];
+            if(idx>=passes.count)return;
+            [self prepareTurn:passes[idx] opening:NO];
+        }
+        [turnClock invalidate];turnClock=nil;turnInitial=turnProgress;
     }
-    if(g.state==3&&(delta>75||[g velocityInView:self.view].y>450))[self collapse];else [self arrange:YES];
+    if(!turnStage)return;
+    CGPoint translation=[g translationInView:self.view];
+    double delta=horizontal?fabs(translation.x):translation.y;
+    double speed=horizontal?(translation.x<0?-velocity.x:velocity.x):velocity.y;
+    double progress=walletTurnDrag(turnInitial,delta,lo(310,width*.70));
+    if(g.state<=2){
+        if(easeOn())[self renderTurn:progress];
+        return;
+    }
+    BOOL close=g.state==3&&walletTurnClose(progress,speed);
+    if(close)feedback();[self settleTurn:!close];
 }
 - (void)placeHeld{
     if(!held)return;
     double lift=walletEase((CACurrentMediaTime()-liftTime)/.17);
-    BOOL fan=dragFolded&&stack.count>1;
-    double scale=fan?stack.span/(width-38):dragFolded?1:grid.w/(width-38);
+    double scale=(dragFolded?stack.span:grid.w)/(width-38);
     if(easeOn())scale=gripScale+(scale*(dragFolded?1.018:1.045)-gripScale)*lift;
     CATransform3D pose=walletMatrix(cardH,scale,pitch,yaw,roll);
     CGPoint offset=walletProject(pose,anchor);
@@ -545,7 +756,7 @@
 }
 - (void)edgeScroll:(CADisplayLink *)clock{
     if(!held||!self.view.window){[self releaseCard:NO];return;}
-    double dt=lo(.05,hi(.003,clock.targetTimestamp-previousTime));previousTime=clock.targetTimestamp;
+    double dt=hi(.001,clock.targetTimestamp-previousTime);previousTime=clock.targetTimestamp;
     double vx=(finger.x-lastFinger.x)/dt,vy=(finger.y-lastFinger.y)/dt;
     lastFinger=finger;
     if(easeOn()){
@@ -565,14 +776,14 @@
     }else if(scrollLimit(scroll)>0){
         double speed=hi(0,finger.y-(height-bottom-50))-hi(0,top+RZPageTop+50-finger.y);
         if(speed){
-            placeScroll(scroll,scroll.contentOffset.y+dt*lo(680,hi(-680,speed*8)));
+            placeScroll(scroll,scroll.contentOffset.y+lo(.10,dt)*lo(680,hi(-680,speed*8)));
             [self moveHeld];
         }
     }
 }
 - (void)liftCard:(RZPass *)b at:(CGPoint)point{
     if(held||settling||opened||self.presentedViewController)return;
-    [self stopDeck];interrupted=NO;dragFolded=!expanded||names.count<2;
+    [self stopDeck];dragFolded=!expanded||names.count<2;
     held=b;destination=b.tag;finger=grip=lastFinger=point;
     CGPoint local=[scroll convertPoint:(CGPoint){point.x,point.y+scroll.contentOffset.y} toView:b];
     anchor=(CGPoint){local.x-W(b)*.5,local.y-H(b)*.5};
@@ -580,7 +791,7 @@
     pitchRate=rollRate=yawRate=roll=yaw=0;
     dragBegan=NO;sortOrigin=0;
     if(dragFolded){
-        RZStackPose pose=walletDrawnPose(stack,b.tag,deckPosition,easeOn(),pull);
+        RZStackPose pose=b->body.pose;
         pitch=pose.pitch;yaw=pose.yaw;roll=pose.roll;gripScale=pose.scale;
         insertion=block(scroll,box(0,0,38,4),ORANGE,2);insertion.userInteractionEnabled=NO;insertion.alpha=0;
     }else{pitch=0;gripScale=grid.w/(width-38);}
@@ -593,10 +804,9 @@
     appear(trash,trashCenter.y>height*.5?14:-14);
     // Raise the original view. No snapshot, second card or ghost label.
     [pile bringSubviewToFront:b];impact();
-    b.detailType.alpha=1;b.rearAmount.alpha=0;
     [UIView animateWithDuration:easeOn()?.19:0 animations:^{
-        b.alpha=1;b.full.alpha=self->dragFolded?1:0;
-        b.shadow.layer.shadowOpacity=.34;b.shadow.layer.shadowRadius=21;
+        b.alpha=1;b.full.alpha=self->dragFolded?1:0;b.peek.alpha=0;b.glint.alpha=.38;
+        b.shadow.layer.shadowOpacity=.34;
         b.shadow.layer.shadowOffset=(CGSize){0,13};
     }];
     [self placeHeld];
@@ -652,7 +862,7 @@
     if(order.count!=left.count){[self finishRemoval];return;}
     passes=order;names=left;
     front=focused?(long)[names indexOfObject:focused]:0;
-    deckPosition=front;stack=walletStack(firstY,cardH,height,bottom,names.count);
+    stack=walletStack(firstY,cardH,height,bottom,names.count);
     if(!expanded)[self orderStack];
     [pile bringSubviewToFront:card];
     departureTime=CACurrentMediaTime()+.08;
@@ -673,8 +883,7 @@
     // view either returns to its slot or turns into the deletion target.
     settling=YES;scrollY=scroll.contentOffset.y;
     overTrash=NO;trashTitle.text=@"确认移出钱包";
-    BOOL fan=dragFolded&&stack.count>1;
-    departureScale=fan?stack.span/(width-38):dragFolded?1:grid.w/(width-38);
+    departureScale=(dragFolded?stack.span:grid.w)/(width-38);
     int side=trashCenter.y<height*.5?1:-1;
     park=(CGPoint){width*.5,scrollY+trashCenter.y+side*(45+cardH*departureScale*.5)};
     [UIView animateWithDuration:easeOn()?.21:0 delay:0 usingSpringWithDamping:.94 initialSpringVelocity:0 options:6 animations:^{
@@ -721,7 +930,7 @@
     settling=YES;scrollY=scroll.contentOffset.y;
     if(folded){
         if(from!=to){front=to;focused=b.key;}
-        deckPosition=front;[self orderStack];
+        [self orderStack];
     }
     NSArray *ordered=passes;
     [UIView animateWithDuration:easeOn()?.34:0 delay:0 usingSpringWithDamping:.87 initialSpringVelocity:0 options:6 animations:^{
@@ -757,8 +966,9 @@
 }
 - (void)viewDidDisappear:(BOOL)animated{
     [super viewDidDisappear:animated];[self stopDeck];
+    if(turnStage)[self finishTurn:turnProgress>=.5];
     if(departing){[self finishRemoval];return;}
     if(!settling)[self cancelHold];
-    if(!expanded&&!opened&&!settling)[self paintDeck:front];
+    if(!expanded&&!opened&&!settling)[self resetDeck:front];
 }
 @end
