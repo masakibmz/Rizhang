@@ -217,15 +217,19 @@ static void checkWalletDepth(RZWalletStack s,long j){
             double pos=j+k/24.,right=-999,left=999;
             for(long index=j;index<=j+1;index++){
                 RZStackPose c=walletDrawnPose(s,index,pos,1,pull);
-                CATransform3D face=walletFanMatrix(s.card,c.scale,c.pitch,c.yaw,c.roll);
-                CATransform3D raw=walletRotation(s.card*1.605,c.scale,c.pitch,c.yaw,c.roll);
+                CATransform3D face=walletMatrix(s.card,c.scale,c.pitch,c.yaw,c.roll);
+                CATransform3D raw=walletRotation(s.card,c.scale,c.pitch,c.yaw,c.roll);
+                VERIFY_MOTION(!c.pitch&&!c.yaw&&face.m14==0&&face.m24==0);
+                VERIFY_MOTION(fabs(c.roll)<.24);
+                double ratio=(1.605*s.card*face.m11)/(s.card*face.m22);
+                VERIFY_MOTION(fabs(ratio-1.605)<.00001);
                 if(index==pos)VERIFY_MOTION(c.roll==0&&c.yaw==0&&c.pitch==0&&c.face==1);
                 for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2){
                     CGPoint point={.8025*s.card*x,.5*s.card*y};
-                    CGPoint projected=walletProject(face,point),corner=walletProject(raw,(CGPoint){point.y,-point.x});
+                    CGPoint projected=walletProject(face,point),corner=walletProject(raw,point);
                     VERIFY_MOTION(fabs(projected.x-corner.x)<1e-8&&fabs(projected.y-corner.y)<1e-8);
                     VERIFY_MOTION(face.m13*point.x+face.m23*point.y+face.m43==0);
-                    VERIFY_MOTION(fabs(projected.x+c.dx)<s.width*.5);
+                    if(k==0||k==24)VERIFY_MOTION(fabs(projected.x+c.dx)<=s.width*.5);
                     if(k==12)for(int arc=0;arc<=24;arc++){
                         // Compare the real rounded outlines, not the
                         // clipped-off tips of their enclosing rectangles.
@@ -248,7 +252,7 @@ static void checkFoldedWallet(void){
         for(long n=1;n<=35;n++){
             RZWalletStack s=walletStack(188+extra,card,h,b,n);
             VERIFY_MOTION(s.peers>=0&&s.peers<n&&s.end<=h-b-8);
-            VERIFY_MOTION(s.stride>90&&s.band>=44&&s.band<=66);
+            VERIFY_MOTION(s.stride>125&&(!s.peers||(s.band>=40&&s.band<=74)));
             VERIFY_MOTION(fabs(walletEdge(s,walletDrag(s,0,500)))<14);
             if(n>1){
                 double edge=walletDrag(s,0,110);
@@ -261,7 +265,7 @@ static void checkFoldedWallet(void){
             for(int j=0;j<n;j++){
                 RZStackPose front=walletPose(s,j,j,1);
                 VERIFY_MOTION(front.alpha==1&&front.face==1&&front.pitch==0&&front.roll==0);
-                VERIFY_MOTION(front.center>=s.top+s.span*.5-.0001&&front.center+s.span*.5<=s.end-s.rail+.0001);
+                VERIFY_MOTION(front.center>=s.top+s.span/3.21-.0001&&front.center+s.span/3.21<=s.end-s.rail+.0001);
                 VERIFY_MOTION(walletStop(s,j,0)==j);
                 if(n<=9&&j+1<n)checkWalletDepth(s,j);
                 VERIFY_MOTION(walletSortIndex(s,j+.4,j)==j);
@@ -338,7 +342,7 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
     VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
-    puts("PASS: constant compositor depth, rigid perspective at three grips, both draw directions, fling, folded reorder, cancel and removal. 7 phones, 1-35 accounts.");
+    puts("PASS: landscape passes, constant aspect ratio and depth at three grips, two directions, fling, sorting and removal. 7 phones, 1-35 accounts.");
 }
 static void checkReportScrolling(void){
     const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},

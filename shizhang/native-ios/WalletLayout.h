@@ -51,13 +51,8 @@ static CGPoint walletProject(CATransform3D m,CGPoint p){
     double w=1+p.x*m.m14+p.y*m.m24;
     return (CGPoint){(p.x*m.m11+p.y*m.m21)/w,(p.x*m.m12+p.y*m.m22)/w};
 }
-// A bank card has one physical aspect ratio in the grid, fan and detail.
-// In the fan we turn the long edge upright and pivot the whole hand about
-// a point below the cards. Individual faces still composite in 2D.
-static CATransform3D walletFanMatrix(double h,double scale,double pitch,double yaw,double roll){
-    CATransform3D m=walletMatrix(h*1.605,scale,pitch,yaw,roll);
-    return (CATransform3D){-m.m21,-m.m22,0,-m.m24,m.m11,m.m12,0,m.m14,0,0,1,0,0,0,0,1};
-}
+// A fan of landscape cards. The apparent depth comes from overlapping
+// flat faces about a common pivot, with no Y-axis fold at the hand-off.
 typedef struct {
     long count,peers;
     double top,card,span,band,stride,end,rail,width;
@@ -67,59 +62,55 @@ typedef struct {
     double dx,center,scale,pitch,yaw,roll,alpha,depth,face,lift;
 } RZStackPose;
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
-    double w=h*1.605+38,room=height-bottom-top-16;
-    long peers=(long)hi(0,lo(4,count-1));
-    double rail=count>3&&room>=366?66:0;
-    double span=count==1?h:lo(w*.8,(room-14-rail)/1.21);
-    double inset=count==1?8:hi(12,(room-rail-span*1.18)*.46);
-    double band=lo(65,w*.147);
-    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(94,span*.39),top+room,rail,w};
+    double width=h*1.605+38,room=height-bottom-top-16;
+    double rail=count>3&&room>=400?66:0;
+    double span=count<=1?width-38:lo(width*.858,hi(width*.74,(room-rail-86)*1.605));
+    double cardHeight=span/1.605;
+    long peers=(long)hi(0,lo(room-rail-cardHeight>=142?2:1,count-1));
+    double band=peers?lo(width*.166,(room-rail-cardHeight-27)/peers):0;
+    double inset=hi(12,(room-rail-cardHeight-peers*band)*.44);
+    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(135,span*.89),top+room,rail,width};
 }
 static double walletEdge(RZWalletStack s,double p){
     return (hi(0,lo(s.count-1,p))-p)*s.stride;
 }
-static double fanAngle(double distance){
-    double near=lo(1,distance),far=hi(0,distance-1);
-    return near*.182+far*.139;
+// Behind the selected pass, expose only two readable account headers.
+// Fill the second slot from the same side at the ends of the account list.
+static long walletRank(RZWalletStack s,long index,long focus){
+    if(index==focus)return 0;
+    long next=focus+1<s.count?focus+1:focus-1;
+    if(index==next)return 1;
+    long other=focus==0?2:focus==s.count-1?focus-2:focus-1;
+    return index==other?2:3;
 }
 static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,int motion,RZWalletPull pull){
     if(s.count<=1)return (RZStackPose){0,s.top+s.card*.5,1,0,0,0,1,0,1,0};
     if(!motion)position=round(position);
-    double p=hi(0,lo(s.count-1,position)),d=index-p;
-    double distance=fabs(d),side=d<0?-1:1,depth=lo(2.75,distance);
-    double alpha=1-walletEase((distance-2)/.72);
-    double theta=fanAngle(depth),radius=s.span*.605;
-    double offset=side*radius*sin(theta);
-    double drop=radius*(1-cos(theta))+s.span*.082*depth;
-    double scale=s.span/(1.605*s.card)*(1-.064*depth);
-    double pitch=.034*depth,yaw=-side*.082*depth,roll=side*theta;
-    double turn=motion?sin(3.141592653589793*(p-floor(p))):0;
-    double spread=turn*turn;
-    // Cards on either side of an exchange clear one another before the
-    // paint order switches. The rest of the fan follows the same arc.
-    double active=walletEase((1.12-distance)/.62);
-    double open=spread*active;
-    double grip=hi(-1,lo(1,pull.grip));
-    double tilt=walletEase(1-distance)*turn;
-    if(motion){
-        double separation=lo(s.width*.233,s.span*.289);
-        offset+=side*(separation-radius*sin(fanAngle(.5)))*open;
-        yaw-=side*.77*open;
-        pitch+=turn*active*(.095+.036*grip);
-        roll+=side*.039*open-.035*grip*tilt;
-        drop-=s.span*.074*open;
-        scale*=1-.055*open;
-    }else{
-        // With reduced motion the selection changes in discrete steps.
-        pitch=yaw=roll=0;
-        offset=side*depth*s.band*.81;
+    double p=hi(0,lo(s.count-1,position));
+    long a=(long)floor(p),b=(long)lo(s.count-1,a+1);
+    double t=p-a,blend=walletEase(t);
+    long rankA=walletRank(s,index,a),rankB=walletRank(s,index,b);
+    double from=lo(s.peers,rankA),to=lo(s.peers,rankB);
+    double depth=from+(to-from)*blend;
+    double visible=(rankA<=s.peers?1-blend:0)+(rankB<=s.peers?blend:0);
+    double angleA=rankA==1?.045:rankA==2?-.047:0;
+    double angleB=rankB==1?.045:rankB==2?-.047:0;
+    double theta=motion?angleA+(angleB-angleA)*blend:0;
+    double base=s.top+s.peers*s.band+s.span/3.21;
+    double dx=s.span*.54*sin(theta),y=base-depth*s.band;
+    double scale=s.span/(1.605*s.card)*(1-.043*depth);
+    double face=1-walletEase(depth/.72),lift=0;
+    if((index==a||index==b)&&t>0){
+        double arc=sin(3.141592653589793*t);
+        lift=arc*(.5+.5*arc);
+        double side=index==a?-1:1;
+        dx+=(side*s.span*.552-dx)*lift;
+        y+=(base-y-9)*lift;
+        theta+=(side*.095-.023*hi(-1,lo(1,pull.grip))-theta)*lift;
+        face=hi(face,walletEase((lift-.08)/.6));
+        visible=hi(visible,walletEase(lift*3));
     }
-    double left=lo(2,p),right=lo(2,s.count-1-p);
-    double bias=(left-right)*lo(17,s.width*.038)*(1-spread);
-    double edge=walletEdge(s,position);
-    double face=1-walletEase((distance-.51)/.38);
-    double lift=lo(1,open*(index==pull.start?1:.63)+fabs(edge)/36);
-    return (RZStackPose){offset+bias+edge,s.top+s.span*.5+drop,scale,pitch,yaw,roll,alpha,depth,face,lift};
+    return (RZStackPose){dx+walletEdge(s,position),y,scale,0,0,theta,visible,depth,face,lift};
 }
 static RZStackPose walletPose(RZWalletStack s,long index,double position,int motion){
     return walletDrawnPose(s,index,position,motion,(RZWalletPull){0,0});
