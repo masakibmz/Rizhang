@@ -92,7 +92,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.11',CFBundleVersion='28',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.12',CFBundleVersion='29',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={

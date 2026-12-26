@@ -262,6 +262,13 @@ static int checkWalletChanges(void){
     TEST(saveRow(payment,YES)&&creditReminderNeeded(a,bill));
     NSArray *snapshot=ROWS;
     TEST(EQ(recentAccount(@"支出",expense[@"category"],@""),a));
+    NSMutableArray *ordered=[accounts() mutableCopy];
+    [ordered removeObject:a];[ordered insertObject:a atIndex:1];
+    TEST(commit(@{@"cardOrder":ordered})&&[accounts() isEqual:ordered]);
+    NSDictionary *unchanged=Book;
+    ReadError=@"暂停写入";
+    TEST(!setAccountRemoved(a,YES)&&Book==unchanged&&!accountRemoved(a));
+    ReadError=nil;
     TEST(setAccountRemoved(a,YES)&&!setAccountRemoved(a,YES));
     TEST(![accounts() containsObject:a]&&[allAccountKeys() containsObject:a]&&!text(Book[@"account"]).length);
     TEST(![repaymentAccounts(YES,b) containsObject:a]&&!soleCreditAccount().length);
@@ -272,6 +279,7 @@ static int checkWalletChanges(void){
     Book=[NSJSONSerialization JSONObjectWithData:raw options:0 error:0];
     TEST(validBook(Book)&&accountRemoved(a)&&!undoSavedEntry(pre,post));
     TEST(setAccountRemoved(a,NO)&&[accounts() containsObject:a]&&[ROWS isEqual:snapshot]);
+    TEST([accounts() isEqual:ordered]);
     TEST(EQ(accountDisplay(a),@"生活卡")&&currentFunds(a)==-87500&&creditReminderNeeded(a,creditStatement(a)));
     for(NSString *key in accounts())TEST(setAccountRemoved(key,YES));
     TEST(!accounts().count&&EQ(recentAccount(@"支出",@"餐饮",@""),@"")&&[ROWS isEqual:snapshot]);

@@ -24,6 +24,10 @@ static inline CGRect box(double x,double y,double w,double h){ return (CGRect){{
 typedef struct objc_class *Class;
 typedef struct {NSUInteger location,length;} NSRange;
 typedef struct CGAffineTransform {CGFloat a,b,c,d,tx,ty;} CGAffineTransform;
+typedef struct CATransform3D {
+    CGFloat m11,m12,m13,m14,m21,m22,m23,m24;
+    CGFloat m31,m32,m33,m34,m41,m42,m43,m44;
+} CATransform3D;
 typedef unsigned short unichar;
 typedef long NSComparisonResult;
 typedef const void *CGColorRef;
@@ -420,6 +424,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property(readonly) UIWindow *window;
 @property CGPoint center;
 @property CGAffineTransform transform;
+@property CATransform3D transform3D;
 @property BOOL clipsToBounds;
 - (UIView *)viewWithTag:(NSInteger)tag;
 - (void)addGestureRecognizer:(id)recognizer;
@@ -494,6 +499,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion;
 @end
 @interface UITabBarItem:NSObject
+@property(strong) UIImage *image;
 - (instancetype)initWithTitle:(NSString *)s image:(UIImage *)image tag:(NSInteger)tag;
 @end
 @interface UITab:NSObject
@@ -508,7 +514,6 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property(weak) id delegate;
 @property NSUInteger selectedIndex;
 @property(strong) UITab *selectedTab;
-@property(copy) NSString *prominentTabIdentifier;
 @property(readonly) UIView *tabBar;
 @end
 @interface UINavigationController:UIViewController

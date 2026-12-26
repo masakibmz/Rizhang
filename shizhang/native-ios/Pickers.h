@@ -8,14 +8,14 @@ static UIColor *material(NSDictionary *spec,NSString *name){
    if(!color||[spec[@"manual"] boolValue])color=N(RZLibrary[@"paint"][idx]);
    return rgb(color?:0x224dda);
 }
-static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString *name,long number){
+static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString *name,BOOL chip){
    long k=N(spec[@"type"]),paint=N(spec[@"paint"]);
    BOOL autoInk=!N(spec[@"manual"])&&N(RZLibrary[@"tints"][text(spec[@"issuer"])?:@""]);
    UIView *paper=block(host,frame,material(spec,name),lo(22,frame.size.height*.16));
    paper.clipsToBounds=YES;
    gradient(paper,alpha(WHITE,.13),alpha([UIColor blackColor],.30),paper.layer.cornerRadius);
    picture(paper,paper.bounds,[UIImage imageNamed:F(@"card-%ld",autoInk?(k==2?7L:6L):paint)],0);
-   if(k==1||k==2)picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0);
+   if(chip&&(k==1||k==2))picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0);
    return paper;
 }
 static void editFunds(UIViewController *,NSString *,Choice);
@@ -143,7 +143,7 @@ static void editFunds(UIViewController *,NSString *,Choice);
 - (void)draw{
  double w=width-36,y=top+12;
  UIView *card=block(scroll,box(18,y,w,99),PAPER,21);
- UIView *face=passArtwork(card,box(12,12,w*.345,75),[self spec],nameField.text,0);
+ UIView *face=passArtwork(card,box(12,12,w*.345,75),[self spec],nameField.text,YES);
  tile(face,8,7,22,issuer.length?issuer:@"银行卡");
  double x=W(face)+24;
  nameField.frame=box(x,7,w-x-12,38);[card addSubview:nameField];separator(card,x,48);

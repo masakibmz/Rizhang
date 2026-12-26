@@ -55,7 +55,7 @@ static RZSaveBanner *saveConfirmation;
 static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,LedgerScreen *page,NSString *action){
     [saveConfirmation expire];
     if(saved!=Book||!Tabs.view.window||Tabs.presentedViewController!=page.navigationController||page.presentedViewController||
-        (Tabs.selectedIndex!=0&&Tabs.selectedIndex!=3))return;
+        (Tabs.selectedIndex!=RZDayTab&&Tabs.selectedIndex!=RZWalletTab))return;
     UIView *host=page?page.view:Tabs.view;
     double bottom=page?H(host)-hi(8,host.safeAreaInsets.bottom):[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
     if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;

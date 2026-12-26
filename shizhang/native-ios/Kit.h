@@ -15,7 +15,7 @@
 #define H(v) ((v).bounds.size.height)
 static UIWindow *AppWindow;
 static UITabBarController *Tabs;
-static BOOL Prominent;
+enum { RZDayTab, RZMonthTab, RZAddTab, RZReportTab, RZWalletTab, RZTabCount };
 static NSString *lastSavedRecord;
 static NSString *appDisplayName(void){
     return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"];
@@ -274,9 +274,17 @@ static void showSheet(UIViewController *vc,UIViewController *content){
 static UIBarButtonItem *navButton(NSString *icon,id target,SEL action){
     return [[UIBarButtonItem alloc]initWithImage:symbol(icon,17) style:0 target:target action:action];
 }
+static UIImage *addTabIcon(void){
+    return [symbol(@"plus.circle.fill",29) imageWithTintColor:ORANGE renderingMode:1];
+}
 static void applyMode(void){
     AppWindow.tintColor=ORANGE;Tabs.tabBar.tintColor=ORANGE;Tabs.view.tintColor=ORANGE;
     AppWindow.overrideUserInterfaceStyle=EQ(Book[@"theme"],@"dark")?2:EQ(Book[@"theme"],@"light")?1:0;
+    if([Tabs respondsToSelector:@selector(tabs)]&&Tabs.tabs.count==RZTabCount){
+        ((UITab *)Tabs.tabs[RZAddTab]).image=addTabIcon();
+    }else if(Tabs.viewControllers.count==RZTabCount){
+        ((UIViewController *)Tabs.viewControllers[RZAddTab]).tabBarItem.image=addTabIcon();
+    }
 }
 static void refreshPage(void);
 static void openEntry(UIViewController *vc,NSDictionary *record);

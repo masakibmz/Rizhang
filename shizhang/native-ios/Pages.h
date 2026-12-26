@@ -211,9 +211,6 @@ static void budgetPrompt(UIViewController *vc){
 - (void)update:(NSDictionary *)patch{
     if(!commit(patch)){notice(self,@"没有保存",ReadError);return;}
     applyMode();self.navigationController.view.tintColor=ORANGE;
-    if(Prominent&&Tabs.tabs.count==5){
-       UITab *add=Tabs.tabs.lastObject;add.image=[symbol(@"plus.circle.fill",31) imageWithTintColor:ORANGE renderingMode:1];
-    }
     [self reload];refreshPage();feedback();
 }
 - (void)toggleColors{

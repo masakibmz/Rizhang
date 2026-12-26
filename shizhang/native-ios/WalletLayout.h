@@ -1,19 +1,12 @@
 #pragma once
-// Sizes in points. Preserve an 84 pt minimum for compact cards and let
-// overflow scroll on short phones. The bottom bar is outside this budget.
-typedef struct {
-    double x,y,w,h,gap;
-} RZWalletGrid;
+typedef struct {double x,y,w,h,gap;} RZWalletGrid;
 static double savingsSpace(double height,double bottom,double card){
     return hi(46,lo(60,height-bottom-188-card-50-14));
 }
-static RZWalletGrid walletGrid(double width,double height,double first,double bottom,long count){
-    double gap=width>=390?10:8,w=(width-38-gap)*.5;
-    long rows=(long)hi(1,lo(5,(count+1)/2));
-    double usable=height-hi(bottom,88)-first-17;
-    double h=lo(w/1.605,hi(84,floor((usable-(rows-1)*gap)/rows)));
-    w=h*1.605;
-    return (RZWalletGrid){(width-2*w-gap)*.5,first,w,h,gap};
+// Match the savings row margins. More accounts add rows, never shrink cards.
+static RZWalletGrid walletGrid(double width,double first){
+    double gap=width>=390?12:10,w=(width-38-gap)*.5;
+    return (RZWalletGrid){19,first,w,w/1.605,gap};
 }
 static CGPoint walletSlot(RZWalletGrid g,long index){
     return (CGPoint){g.x+g.w*.5+(index%2)*(g.w+g.gap),g.y+g.h*.5+(index/2)*(g.h+g.gap)};
@@ -31,72 +24,165 @@ static long walletNeighbor(long index,long from,long to){
     return index+(index>=to&&index<from?1:index<=to&&index>from?-1:0);
 }
 
-// A focused card and a few overlapping name bands. Keep the physical card
-// order stable while the gap between two neighbouring headers opens/closes.
+static double walletClamp(double x){return lo(1,hi(0,x));}
+static double walletEase(double x){x=walletClamp(x);return x*x*(3-2*x);}
+// Orthogonal axes for a rigid card rotated about X, Y and Z. Perspective
+// is applied once to the whole surface, including its art and shadow.
+static CATransform3D walletMatrix(double h,double scale,double pitch,double yaw,double roll){
+    double a=cos(pitch),b=sin(pitch),c=cos(yaw),d=sin(yaw),e=cos(roll),f=sin(roll);
+    double z=-scale/(4.6*h);
+    return (CATransform3D){
+        scale*c*e,scale*c*f,-scale*d,-z*d,
+        scale*(b*d*e-a*f),scale*(b*d*f+a*e),scale*b*c,z*b*c,
+        scale*(a*d*e+b*f),scale*(a*d*f-b*e),scale*a*c,z*a*c,
+        0,0,0,1
+    };
+}
+static CGPoint walletProject(CATransform3D m,CGPoint p){
+    double w=1+p.x*m.m14+p.y*m.m24;
+    return (CGPoint){(p.x*m.m11+p.y*m.m21)/w,(p.x*m.m12+p.y*m.m22)/w};
+}
 typedef struct {
     long count,peers;
     double top,card,band,stride,end;
+    double peak,span,spacing;
 } RZWalletStack;
-// The deck has one stationary viewport. Passes have no variable height,
-// scale or internal offsets. The next pass covers its predecessor.
-typedef struct {double y;int visible;} RZStackPose;
+typedef struct {double center,scale,pitch,alpha,tail,depth,header,summary;} RZStackPose;
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
-    double remaining=height-hi(bottom,78)-top-h-22;
-    long peers=count<2?0:(long)lo(count-1,lo(4,hi(1,floor(remaining/54))));
-    double band=peers?lo(lo(66,floor(h*.34)-6),hi(50,floor(remaining/peers))):0;
-    double overlap=peers?14:0;
-    return (RZWalletStack){count,peers,top+4,h,band,h-band-overlap,top+4+h+peers*band-overlap};
+    double room=height-bottom-top-18;
+    long peers=count<2?0:(long)lo(count-1,lo(4,hi(1,floor((room-h)/55))));
+    double band=peers?lo(lo(64,floor(h*.34)-4),hi(50,floor((room-h)/peers))):0;
+    // Size the hand-off using projected edges. Both cards must be clear
+    // of one another when their drawing order changes. Short phones tip
+    // further instead of cropping or changing the physical card height.
+    double peak=.43,span=0;
+    for(int i=0;i<30;i++){
+        double near=1/(1+.026*.5);
+        span=h*cos(peak)*(near+near/(1+near*sin(peak)/4.6))+9;
+        if(span<=room||peak>=1.02)break;
+        peak+=.025;
+    }
+    double spacing=peers>1?hi(0,lo(band,(room-span)/(peers-1))):0;
+    return (RZWalletStack){count,peers,top+4,h,band,hi(110,h*.69),top+4+h+peers*band,peak,span,spacing};
 }
-static double stackOrigin(RZWalletStack s,double position){
-    return hi(0,lo(s.count-s.peers-1,position-s.peers/2));
+static double stackOrigin(RZWalletStack s,double p){
+    return hi(0,lo(s.count-s.peers-1,p-s.peers/2));
 }
-static long stackFirst(RZWalletStack s,long focus){
-    return (long)stackOrigin(s,focus);
+static double walletEdge(RZWalletStack s,double p){
+    return (hi(0,lo(s.count-1,p))-p)*s.stride;
 }
-static RZStackPose walletPose(RZWalletStack s,long index,double position){
-    double p=hi(0,lo(s.count-1,position));
+static RZStackPose walletPose(RZWalletStack s,long index,double position,int motion){
+    if(!motion)position=round(position);
+    double p=hi(0,lo(s.count-1,position)),d=index-p,distance=fabs(d);
+    long a=(long)floor(p);
+    double t=p-a,arc=motion?sin(3.141592653589793*t):0;
+    double lift=arc*arc;
     double first=stackOrigin(s,p);
-    double y=s.top+(index-first)*s.band+lo(1,hi(0,index-p))*s.stride;
-    return (RZStackPose){y,index>=floor(first)&&y<s.end-.00001};
-}
-static double walletEdge(RZWalletStack s,double position){
-    return (hi(0,lo(s.count-1,position))-position)*s.stride;
-}
-// Through the middle of a long deck the headers move one band as well.
-// Convert positions to and from points so the advancing edge tracks the
-// finger at the same speed near either end and while the headers move.
-static double walletTravel(RZWalletStack s,double position){
-    return position*s.stride+stackOrigin(s,position)*s.band;
-}
-static double walletPosition(RZWalletStack s,double points){
-    double start=(s.peers/2)*s.stride;
-    double shift=hi(0,lo(s.count-s.peers-1,(points-start)/(s.stride+s.band)));
-    return (points-shift*s.band)/s.stride;
+    double middle=hi(0,lo(s.count-s.peers-1,a-(s.peers-1)*.5));
+    first+=(middle-first)*lift;
+    double pitch=motion?.105*lo(1,distance):0;
+    if(index==a||index==a+1)pitch+=(s.peak-pitch)*arc;
+    double depth=lo(5,distance);
+    double extent=1/(1+.026*depth);
+    double scale=motion?extent/(1+extent*sin(pitch)/9.2):1;
+    double near=motion?s.card*.5*cos(pitch)*extent:s.card*.5;
+    double band=s.band+(s.spacing-s.band)*lift;
+    double spread=s.card+(s.span-s.spacing-s.card)*lift;
+    double slot=hi(0,lo(s.peers,index-first));
+    double edge=s.top+slot*band+walletEdge(s,position);
+    double y=d>0?edge+spread-near:edge+near;
+    double exposed=walletClamp(1+lo(index-first,first+s.peers-index));
+    double alpha=walletEase(exposed*4);
+    // Keep the material opaque. Hide lettering as an exposed edge
+    // closes, before a neighbouring pass cuts through the glyphs.
+    double readable=walletEase((exposed*band-41)/12);
+    double header=index<a?readable:1;
+    double tail=walletEase((d-.76)/.16)*(index>a+1?readable:1);
+    double summary=1-walletEase((d-.52)/.19);
+    return (RZStackPose){y,scale,d>0?pitch:-pitch,alpha,tail,depth,header,summary};
 }
 static double walletDrag(RZWalletStack s,double start,double delta){
     if(s.count<2)return 0;
-    double origin=walletTravel(s,start),end=walletTravel(s,s.count-1),raw=origin-delta;
+    double origin=start*s.stride,end=(s.count-1)*s.stride,raw=origin-delta;
     double excess=origin-hi(0,lo(end,origin));
     if(excess){
-        if(delta*excess>=0&&fabs(delta)<=fabs(excess))return walletPosition(s,raw);
+        if(delta*excess>=0&&fabs(delta)<=fabs(excess))return raw/s.stride;
         if(delta*excess<0)raw+=excess*fabs(excess)/hi(.001,14-fabs(excess));
     }
     double edge=hi(0,lo(end,raw)),extra=raw-edge;
-    return walletPosition(s,edge+extra*14/(14+fabs(extra)));
+    return (edge+extra*14/(14+fabs(extra)))/s.stride;
 }
 static long walletStop(RZWalletStack s,double position,double velocity){
     if(s.count<2||position<=0)return 0;
     if(position>=s.count-1)return s.count-1;
-    double projected=walletPosition(s,walletTravel(s,position)+velocity*.132);
-    double travel=hi(-3,lo(3,projected-position));
+    double travel=hi(-3,lo(3,velocity*.14/s.stride));
     return (long)hi(0,lo(s.count-1,round(position+travel)));
+}
+// Velocity is in cards per second. A flick coasts under drag, then a
+// damped spring catches the chosen pass. Integrate in small, bounded steps.
+typedef struct {double position,rate,goal;} RZDeckMotion;
+static int walletStep(RZDeckMotion *m,double seconds){
+    double remaining=lo(.05,seconds);
+    while(remaining>0){
+        double dt=lo(remaining,1./240.),dx=m->goal-m->position;
+        remaining-=dt;
+        // Limit the spring force, not the velocity, across a long throw.
+        // Friction then slows a fast flick smoothly into the landing.
+        double accel=315*hi(-.66,lo(.66,dx))-31*m->rate;
+        m->rate=hi(-8,lo(8,m->rate+accel*dt));
+        m->position+=m->rate*dt;
+        if((m->goal-m->position)*dx<0)m->rate=hi(-.65,lo(.65,m->rate));
+    }
+    if(fabs(m->goal-m->position)<.0008&&fabs(m->rate)<.025){
+        m->position=m->goal;m->rate=0;return 1;
+    }
+    return 0;
+}
+// Inertia in the free edge of a held card. The grip itself never lags.
+static void walletAngle(double *angle,double *rate,double target,double dt){
+    double remaining=lo(dt,.05);
+    while(remaining>0){
+        double step=lo(remaining,1./240.);
+        *rate+=(400*(target-*angle)-28*(*rate))*step;
+        *angle+=*rate*step;
+        remaining-=step;
+    }
+}
+// Slot crossings have a little hysteresis to avoid shuffling under a
+// stationary finger. The initial grab offset stays neutral.
+static double walletSortFirst(RZWalletStack s,double first,long index){
+    return hi(0,lo(s.count-1-s.peers,lo(index,hi(first,index-s.peers))));
+}
+static long walletSortFocus(RZWalletStack s,double first,long front){
+    if(first<=0&&front<=s.peers/2)return front;
+    if(first>=s.count-s.peers-1&&front>=s.count-s.peers-1+s.peers/2)return front;
+    return (long)hi(0,lo(s.count-1,first+s.peers/2));
+}
+static long walletSortIndex(RZWalletStack s,long focus,double y,long old){
+    if(s.count<2)return 0;
+    double first=stackOrigin(s,focus);
+    double top=s.top+(focus-first)*s.band,foot=top+s.card;
+    // A whole card and an exposed header are different-sized drop areas.
+    // Match the visible slot under the finger, including after edge scroll.
+    double row=focus;
+    if(y<top)row=focus-.5+(y-top)/s.band;
+    else if(y>foot)row=focus+.5+(y-foot)/s.band;
+    if(fabs(row-old)<.57)return old;
+    return (long)hi(first,lo(first+s.peers,round(row)));
 }
 static int walletInDrop(CGPoint finger,CGPoint center,double width){
     return fabs(finger.x-center.x)<=width*.5&&fabs(finger.y-center.y)<=35;
 }
 enum { RZWalletCancel, RZWalletSort, RZWalletAskDelete };
-static int walletDropAction(int ended,int folded,int inside,int visited,int inGrid){
+static int walletDropAction(int ended,int inside,int visited,int inList){
     if(!ended)return RZWalletCancel;
     if(inside)return RZWalletAskDelete;
-    return !folded&&!visited&&inGrid?RZWalletSort:RZWalletCancel;
+    return !visited&&inList?RZWalletSort:RZWalletCancel;
+}
+// Only used after confirmation and a successful ledger write. The pass
+// turns edge-on as it travels into the target. No change to its bounds.
+typedef struct {double progress,pitch,scale,alpha;} RZWalletExit;
+static RZWalletExit walletExitAt(double seconds,int upward){
+    double t=walletClamp(seconds/.34),progress=t*t*(1.6-.6*t);
+    return (RZWalletExit){progress,(upward?1:-1)*(.09+1.34*t*t),1-.19*progress,1-walletEase((t-.68)/.32)};
 }

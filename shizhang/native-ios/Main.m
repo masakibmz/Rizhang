@@ -8,7 +8,6 @@
 // UIKit owns selection, the liquid indicator, tab gestures and accessibility.
 // No overlay is placed on the system tab bar.
 @interface LedgerTabs:UITabBarController <UITabBarControllerDelegate>{
-    UIButton *addButton;
     BOOL reviewing;
 }
 - (void)add;
@@ -18,7 +17,7 @@ static NSArray *screens;
 #import "../tests/interaction.h"
 
 static void refreshPage(void){
-    if(Tabs.selectedIndex<screens.count){
+    if(Tabs.selectedIndex<screens.count&&Tabs.selectedIndex!=RZAddTab){
         LedgerScreen *page=screens[Tabs.selectedIndex];[page reload];
     }
 }
@@ -26,16 +25,6 @@ static UIColor *barTint(void){return ORANGE;}
 @implementation LedgerTabs
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.tintColor=barTint();self.tabBar.tintColor=barTint();
-    if(!Prominent)addButton=glassButton(self.view,box(0,0,58,58),@"plus",@"记一笔",self,@selector(add),YES);
-}
-- (void)viewDidLayoutSubviews{
-    [super viewDidLayoutSubviews];
-    if(addButton){
-        [self.view bringSubviewToFront:addButton];
-        double y=self.tabBar.frame.origin.y;
-        if(y<=0||y>H(self.view))y=H(self.view)-self.view.safeAreaInsets.bottom-63;
-        addButton.frame=box(W(self.view)-78,y-68,58,58);
-    }
 }
 - (void)add{feedback();if(!self.presentedViewController)openEntry(self,nil);}
 - (BOOL)tabBarController:(UITabBarController *)controller shouldSelectTab:(UITab *)tab{
@@ -47,6 +36,7 @@ static UIColor *barTint(void){return ORANGE;}
 - (BOOL)tabBarController:(UITabBarController *)controller shouldSelectViewController:(UIViewController *)vc{
     [saveConfirmation expire];
     NSUInteger index=[screens indexOfObject:vc];
+    if(index==RZAddTab){[self add];return NO;}
     if(index<screens.count)ledgerTabWillChange(index);
     return YES;
 }
@@ -68,8 +58,8 @@ static UIColor *barTint(void){return ORANGE;}
 }
 - (void)review{
     if(!Demo)return;
-    if([Review containsString:@"-report"])[(LedgerReport *)screens[2] reviewGraph];
-    if([Review containsString:@"-wallet"])[(LedgerWallet *)screens[3] reviewDeck];
+    if([Review containsString:@"-report"])[(LedgerReport *)screens[RZReportTab] reviewGraph];
+    if([Review containsString:@"-wallet"])[(LedgerWallet *)screens[RZWalletTab] reviewDeck];
     if([Review hasSuffix:@"-reel"])[(LedgerHome *)screens[1] reviewReel];
     if([Review hasSuffix:@"-reelend"])[(LedgerHome *)screens[0] reviewEnd];
     if([Review hasSuffix:@"-daymovie"])[(LedgerHome *)screens[0] reviewDays];
@@ -110,36 +100,37 @@ static UIColor *barTint(void){return ORANGE;}
 @end
 
 static LedgerTabs *makeTabs(void){
-    screens=@[[LedgerHome new],[LedgerCalendar new],[LedgerReport new],[LedgerWallet new]];
-    NSArray *titles=@[@"账单",@"月历",@"报告",@"钱包",@"记一笔"];
-    NSArray *symbols=@[@"list.bullet.rectangle",@"calendar",@"chart.bar",@"wallet.bifold",@"plus.circle.fill"];
-    NSArray *keys=@[@"records",@"calendar",@"report",@"wallet",@"compose"];
-    Prominent=[LedgerTabs instancesRespondToSelector:@selector(setProminentTabIdentifier:)];
+    // The center item is an action. Both UIKit delegates intercept it
+    // before selection, preserving the page and its scroll position.
+    screens=@[[LedgerHome new],[LedgerCalendar new],[UIViewController new],[LedgerReport new],[LedgerWallet new]];
+    NSArray *titles=@[@"账单",@"月历",@"记一笔",@"报告",@"钱包"];
+    NSArray *symbols=@[@"list.bullet.rectangle",@"calendar",@"plus.circle.fill",@"chart.bar",@"wallet.bifold"];
+    NSArray *keys=@[@"records",@"calendar",@"compose",@"report",@"wallet"];
     LedgerTabs *root;
     if(NSClassFromString(@"UITab")){
         NSMutableArray *tabs=[NSMutableArray new];
-        for(int i=0;i<(Prominent?5:4);i++){
-            UIImage *image=symbol(symbols[i],i==4?31:21);
-            if(i==4)image=[image imageWithTintColor:barTint() renderingMode:1];
+        for(int i=0;i<RZTabCount;i++){
+            UIImage *image=i==RZAddTab?addTabIcon():symbol(symbols[i],21);
             UITab *tab=[[UITab alloc] initWithTitle:titles[i] image:image identifier:keys[i] viewControllerProvider:^UIViewController *(UITab *item){
-                return i==4?[UIViewController new]:screens[i];
+                return screens[i];
             }];
             [tabs addObject:tab];
         }
         root=[[LedgerTabs alloc]initWithTabs:tabs];
-        if(Prominent)root.prominentTabIdentifier=@"compose";
     }else{
         root=[LedgerTabs new];
-        for(int i=0;i<4;i++){
-            LedgerScreen *vc=screens[i];vc.tabBarItem=[[UITabBarItem alloc]initWithTitle:titles[i] image:symbol(symbols[i],21) tag:i];
+        for(int i=0;i<RZTabCount;i++){
+            UIViewController *vc=screens[i];
+            UIImage *image=i==RZAddTab?addTabIcon():symbol(symbols[i],21);
+            vc.tabBarItem=[[UITabBarItem alloc]initWithTitle:titles[i] image:image tag:i];
         }
         root.viewControllers=screens;
     }
     root.delegate=root;
     if(Demo){
         if([Review containsString:@"-calendar"]||[Review hasSuffix:@"-reel"])root.selectedIndex=1;
-        if([Review containsString:@"-report"])root.selectedIndex=2;
-        if([Review containsString:@"-wallet"])root.selectedIndex=3;
+        if([Review containsString:@"-report"])root.selectedIndex=RZReportTab;
+        if([Review containsString:@"-wallet"])root.selectedIndex=RZWalletTab;
     }
     return root;
 }
