@@ -108,7 +108,28 @@ static void seedInteractions(void){
 @end
 
 @implementation LedgerWallet (InteractionReview)
-- (void)reviewDrop{[self releaseCard:YES];}
+- (void)reviewDrop{if(Demo)[self releaseCard:YES];}
+- (void)reviewReverse{
+    if(!Demo||!self.view.window||held||opened||expanded)return;
+    pull=(RZWalletPull){front,-.68};grabbed=front;
+    [self focusAccount:2 velocity:-610];
+}
+- (void)reviewDraw{
+    if(!Demo||!self.view.window||held||opened||expanded)return;
+    pull=(RZWalletPull){front,.7};grabbed=front;
+    [self focusAccount:3 velocity:715];
+    [self performSelector:@selector(reviewReverse) withObject:nil afterDelay:1.05];
+}
+- (void)reviewFoldedHold{
+    if(!Demo||!self.view.window||held||opened||expanded||passes.count<4)return;
+    RZPass *b=passes[front];
+    [self liftCard:b at:b.center];
+    if(held!=b)return;
+    finger=[Review hasSuffix:@"-walletremove"]?trashCenter:
+        (CGPoint){width*.5,stack.top+stack.card+(front-stackOrigin(stack,front)+.5)*stack.band};
+    [self moveHeld];
+    [self performSelector:@selector(reviewDrop) withObject:nil afterDelay:.27];
+}
 - (void)reviewDrag{
     RZPass *b=passes[0];
     [self liftCard:b at:walletSlot(grid,0)];finger=walletSlot(grid,3);[self moveHeld];
@@ -117,6 +138,18 @@ static void seedInteractions(void){
 - (void)reviewOpen{[self tapped:passes[0]];}
 - (void)reviewDeck{
     if(!Demo||passes.count<3||[Review hasSuffix:@"-wallet"])return;
+    if(passes.count>3){
+        if([Review hasSuffix:@"-walletthird"]||[Review hasSuffix:@"-wallethalf"]||[Review hasSuffix:@"-walletpull"]){
+            pull=(RZWalletPull){2,.7};[self paintDeck:[Review hasSuffix:@"-wallethalf"]?2.5:2];
+            if([Review hasSuffix:@"-walletpull"])[self performSelector:@selector(reviewDraw) withObject:nil afterDelay:.65];
+            return;
+        }
+        if([Review hasSuffix:@"-walletreorder"]||[Review hasSuffix:@"-walletremove"]){
+            [self paintDeck:1];
+            [self performSelector:@selector(reviewFoldedHold) withObject:nil afterDelay:.55];
+            return;
+        }
+    }
     [fold sendActionsForControlEvents:tapEvent];
     if([Review hasSuffix:@"-walletcard"])[self performSelector:@selector(reviewOpen) withObject:nil afterDelay:.56];
     if([Review hasSuffix:@"-walletlift"]||[Review hasSuffix:@"-walletmove"])

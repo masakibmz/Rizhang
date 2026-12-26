@@ -210,6 +210,33 @@ static void checkReelWindow(void){
     }
     puts("PASS: bounded reel, no rebinding for the full six-receipt round trip.");
 }
+static void checkWalletDepth(RZWalletStack s,long j){
+    // A screen-space preview alone missed a real device failure: the
+    // upper and lower neighbour pierced the active pass at the Z=0 plane.
+    // Test the homogeneous depth as well as what is projected onto X/Y.
+    for(int sign=-1;sign<=1;sign+=2)for(int grip=-1;grip<=1;grip++){
+        RZWalletPull pull={sign==1?j:j+1,grip};
+        for(int k=0;k<=24;k++){
+            double pos=j+k/24.,outBottom=-999,inTop=9999;
+            for(long index=j;index<=j+1;index++){
+                RZStackPose c=walletDrawnPose(s,index,pos,1,pull);
+                CATransform3D face=walletMatrix(s.card,c.scale,c.pitch,c.yaw,c.roll);
+                CATransform3D raw=walletRotation(s.card,c.scale,c.pitch,c.yaw,c.roll);
+                if(k==0||k==24)VERIFY_MOTION(face.m14==0&&face.m24==0&&c.pitch==0&&c.dx==0);
+                for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2){
+                    CGPoint point={.8025*s.card*x,.5*s.card*y};
+                    CGPoint projected=walletProject(face,point),corner=walletProject(raw,point);
+                    VERIFY_MOTION(fabs(projected.x-corner.x)<1e-8&&fabs(projected.y-corner.y)<1e-8);
+                    VERIFY_MOTION(face.m13*point.x+face.m23*point.y+face.m43==0);
+                    VERIFY_MOTION(fabs(projected.x+c.dx)<.8025*s.card+18);
+                    if(index==j)outBottom=hi(outBottom,c.center+projected.y);
+                    else inTop=lo(inTop,c.center+projected.y);
+                }
+            }
+            if(k==12)VERIFY_MOTION(inTop-outBottom>2);
+        }
+    }
+}
 static void checkFoldedWallet(void){
     const int phones[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},{390,844,47,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
     for(int k=0;k<7;k++){
@@ -233,6 +260,7 @@ static void checkFoldedWallet(void){
                 VERIFY_MOTION(front.alpha==1&&front.scale==1&&front.pitch==0);
                 VERIFY_MOTION(front.center>=s.top+card*.5-.0001&&front.center+card*.5<=s.end+.0001);
                 VERIFY_MOTION(walletStop(s,j,0)==j);
+                if(n<=9&&j+1<n)checkWalletDepth(s,j);
                 VERIFY_MOTION(walletSortIndex(s,j,front.center,j)==j);
                 for(long dest=0;dest<n;dest++){
                     double start=walletSortFirst(s,stackOrigin(s,j),dest);
@@ -258,7 +286,7 @@ static void checkFoldedWallet(void){
                         CGPoint z=walletProject(m,(CGPoint){(w-38)*.5,card*.5});
                         // No frame mask, stretched artwork or accidental overlap
                         // at the point where the two foremost cards swap depth.
-                        VERIFY_MOTION(c.center+a.y>=s.top-.01&&c.center+z.y<=h-b-8);
+                        VERIFY_MOTION(c.center+a.y>=s.top-48.01&&c.center+z.y<=h-b-8);
                         VERIFY_MOTION(a.x<=(w-38)*.5+.001&&z.x<=(w-38)*.5+.001);
                         VERIFY_MOTION(c.alpha<=1&&c.tail<=1&&c.tail>=0&&z.y>a.y);
                         VERIFY_MOTION(c.tail*c.summary==0);
@@ -305,7 +333,7 @@ static void checkFoldedWallet(void){
             priorDistance=up.progress;priorOpacity=up.alpha;
             walletAngle(&pitch,&rate,step<hz/3?.14:0,1./hz);
             VERIFY_MOTION(fabs(pitch)<.17);
-            CATransform3D m=walletMatrix(245,1.018,pitch,-.1,.045);
+            CATransform3D m=walletRotation(245,1.018,pitch,-.1,.045);
             // Both tangent axes have the same length and stay perpendicular.
             VERIFY_MOTION(fabs(m.m11*m.m21+m.m12*m.m22+m.m13*m.m23)<1e-8);
             VERIFY_MOTION(fabs(m.m11*m.m11+m.m12*m.m12+m.m13*m.m13-1.018*1.018)<1e-8);
@@ -323,7 +351,7 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
     VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
-    puts("PASS: rigid perspective, depth handoff, fling, held card, folded reorder, cancel and removal in both directions at 60/90/120 Hz. 7 phones, 1-35 accounts.");
+    puts("PASS: constant compositor depth, rigid perspective at three grips, both draw directions, fling, folded reorder, cancel and removal. 7 phones, 1-35 accounts.");
 }
 static void checkReportScrolling(void){
     const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},

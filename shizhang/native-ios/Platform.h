@@ -499,10 +499,12 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion;
 @end
 @interface UITabBarItem:NSObject
+@property(copy) NSString *accessibilityLabel;
 @property(strong) UIImage *image;
 - (instancetype)initWithTitle:(NSString *)s image:(UIImage *)image tag:(NSInteger)tag;
 @end
 @interface UITab:NSObject
+@property(copy) NSString *accessibilityLabel;
 - (instancetype)initWithTitle:(NSString *)s image:(UIImage *)image identifier:(NSString *)i viewControllerProvider:(UIViewController *(^)(UITab *))block;
 @property(readonly) NSString *identifier;
 @end

@@ -275,7 +275,7 @@ static UIBarButtonItem *navButton(NSString *icon,id target,SEL action){
     return [[UIBarButtonItem alloc]initWithImage:symbol(icon,17) style:0 target:target action:action];
 }
 static UIImage *addTabIcon(void){
-    return [symbol(@"plus.circle.fill",29) imageWithTintColor:ORANGE renderingMode:1];
+    return [symbol(@"plus.circle.fill",27) imageWithTintColor:ORANGE renderingMode:1];
 }
 static void applyMode(void){
     AppWindow.tintColor=ORANGE;Tabs.tabBar.tintColor=ORANGE;Tabs.view.tintColor=ORANGE;

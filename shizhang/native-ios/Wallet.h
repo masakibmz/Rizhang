@@ -42,10 +42,11 @@
     UIView *insertion;
     CADisplayLink *edgeClock;
     RZWalletStack stack;
+    RZWalletPull pull;
     RZDeckMotion deckMotion;
     CADisplayLink *deckClock;
     double deckPosition,deckStart,touchY,deckTime;
-    long front;
+    long front,grabbed;
     BOOL deckMoving,interrupted,overTrash,dragFolded,visitedTrash;
     UILabel *pageIndex,*trashTitle;
     UIView *trash;
@@ -294,15 +295,15 @@
     back.accessibilityLabel=@"返回全部账户";
 }
 - (void)stackPass:(RZPass *)b slot:(long)slot position:(double)position{
-    RZStackPose pose=walletPose(stack,slot,position,easeOn());
-    b.center=(CGPoint){width*.5,pose.center};
-    b.transform3D=walletMatrix(cardH,pose.scale,pose.pitch,0,0);
+    RZStackPose pose=walletDrawnPose(stack,slot,position,easeOn(),pull);
+    b.center=(CGPoint){width*.5+pose.dx,pose.center};
+    b.transform3D=walletMatrix(cardH,pose.scale,pose.pitch,pose.yaw,pose.roll);
     b.alpha=pose.alpha;
     b.header.alpha=pose.header;b.summary.alpha=pose.summary;b.tail.alpha=pose.tail;
     double raised=1/(1+pose.depth*2);
-    b.shadow.layer.shadowRadius=5+9*raised;
-    b.shadow.layer.shadowOpacity=.115+.14*raised;
-    b.shadow.layer.shadowOffset=(CGSize){0,2+4*raised};
+    b.shadow.layer.shadowRadius=5+8*raised+12*pose.lift;
+    b.shadow.layer.shadowOpacity=.10+.13*raised+.12*pose.lift;
+    b.shadow.layer.shadowOffset=(CGSize){-pose.dx*.7,2+4*raised+pose.lift*9};
 }
 - (void)updateIndex{
     pageIndex.hidden=expanded||opened||names.count<2||W(fold)<190;
@@ -342,7 +343,10 @@
     double dt=clock.targetTimestamp-deckTime;deckTime=clock.targetTimestamp;
     BOOL finished=!easeOn()||walletStep(&deckMotion,dt);
     [self paintDeck:finished?deckMotion.goal:deckMotion.position];
-    if(finished)[self stopDeck];
+    if(finished){
+        [self stopDeck];
+        if(!Demo&&front!=grabbed)feedback();
+    }
 }
 - (void)focusAccount:(long)index velocity:(double)speed{
     [self stopDeck];interrupted=NO;
@@ -373,7 +377,7 @@
     BOOL foldMotion=!on&&panel.hidden&&animate;
     long last=(long)hi(0,(long)names.count-1);
     if(focused&&[names containsObject:focused])front=(long)[names indexOfObject:focused];
-    deckPosition=front;[self updateIndex];
+    deckPosition=front;pull=(RZWalletPull){front,0};[self updateIndex];
     double end=deck?walletSlot(grid,last).y+grid.h*.5:stack.end;
     double oldY=scroll.contentOffset.y;
     hasFooter=deck&&end+bottom+16>height;
@@ -432,7 +436,12 @@
     if(held||settling)return NO;
     if([g isKindOfClass:[UIPanGestureRecognizer class]]&&!expanded&&!opened&&passes.count>1){
         interrupted=deckClock!=nil;[self stopDeck];
-        touchY=[touch locationInView:self.view].y;deckStart=deckPosition;
+        CGPoint down=[touch locationInView:self.view];
+        touchY=down.y;deckStart=deckPosition;grabbed=front;
+        // A catch partway through a throw must preserve its current
+        // inclination. A new draw tilts toward the side of the grip.
+        if(fabs(deckPosition-front)<.002)
+            pull=(RZWalletPull){front,(down.x-width*.5)/((width-38)*.5)};
     }
     return YES;
 }
@@ -570,8 +579,8 @@
     pitchRate=rollRate=yawRate=roll=yaw=0;
     dragBegan=NO;sortFirst=stackOrigin(stack,front);
     if(dragFolded){
-        RZStackPose pose=walletPose(stack,b.tag,deckPosition,easeOn());
-        pitch=pose.pitch;gripScale=pose.scale;
+        RZStackPose pose=walletDrawnPose(stack,b.tag,deckPosition,easeOn(),pull);
+        pitch=pose.pitch;yaw=pose.yaw;roll=pose.roll;gripScale=pose.scale;
         insertion=block(scroll,box(0,0,width,8),CLEAR,0);insertion.userInteractionEnabled=NO;insertion.alpha=0;
         block(insertion,box(4,2,11,4),ORANGE,2);
         block(insertion,box(width-15,2,11,4),ORANGE,2);
