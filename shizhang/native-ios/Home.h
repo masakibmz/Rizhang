@@ -5,7 +5,7 @@
 // Fixed viewport and a bounded window of prebound tickets.
 @interface RZPaper:UIButton
 @property NSInteger slot;
-@property(strong) UILabel *ordinal,*account,*time;
+@property(strong) UILabel *ordinal,*account,*time,*kind;
 @property(strong) UIImageView *accountIcon,*categoryIcon;
 @property(strong) UIView *paper;
 @property(strong) UILabel *caption;
@@ -13,6 +13,27 @@
 @property(strong) UIView *badge;
 @end
 @implementation RZPaper @end
+// Reuse the same outline for the paper mask and its shadow. A perforated
+// stub, two scoops and a torn bottom edge remain fixed as the reel moves.
+static UIBezierPath *receiptOutline(double w,double h){
+    double y=h*.705,r=lo(8,h*.059),corner=5;
+    UIBezierPath *path=[UIBezierPath bezierPath];
+    [path moveToPoint:(CGPoint){corner,0}];[path addLineToPoint:(CGPoint){w-corner,0}];
+    [path addQuadCurveToPoint:(CGPoint){w,corner} controlPoint:(CGPoint){w,0}];
+    [path addLineToPoint:(CGPoint){w,y-r}];
+    [path addArcWithCenter:(CGPoint){w,y} radius:r startAngle:-1.57079632679 endAngle:-4.71238898038 clockwise:NO];
+    [path addLineToPoint:(CGPoint){w,h-3}];
+    long teeth=(long)round(w/8.5);double step=w/teeth;
+    for(long i=0;i<teeth;i++){
+        [path addLineToPoint:(CGPoint){w-(i+.5)*step,h-6.5}];
+        [path addLineToPoint:(CGPoint){w-(i+1)*step,h-3}];
+    }
+    [path addLineToPoint:(CGPoint){0,y+r}];
+    [path addArcWithCenter:(CGPoint){0,y} radius:r startAngle:1.57079632679 endAngle:-1.57079632679 clockwise:NO];
+    [path addLineToPoint:(CGPoint){0,corner}];
+    [path addQuadCurveToPoint:(CGPoint){corner,0} controlPoint:(CGPoint){0,0}];
+    [path closePath];return path;
+}
 // A contact anywhere on a receipt, including its printed margins, belongs
 // to the same surface. The buttons remain available to accessibility.
 @protocol RZReelInput
@@ -126,18 +147,18 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 - (void)draw{
  building=YES;wheel.owner=nil;currentMark=nil;
  [reelClock invalidate];reelClock=nil;trackingReel=NO;trace=nil;
- self.view.backgroundColor=plain();
+ self.view.backgroundColor=pageTint();
  UIView *wash=block(scroll,box(0,0,width,top+335),CLEAR,0);
- gradient(wash,alpha(ORANGE,dark?.17:.085),alpha(ORANGE,0),0);
+ gradient(wash,alpha(ORANGE,dark?.095:.05),alpha(ORANGE,0),0);
  NSString *ym=prefix(Day,7);
  NSString *title=month?F(@"%@年%ld月",prefix(Day,4),N(piece(Day,5,2))):F(@"%ld月%ld日",N(piece(Day,5,2)),N(piece(Day,8,2)));
  BOOL showToday=!month&&!EQ(Day,today()),showWeek=!month&&(!showToday||width>=355);
  double weekSpace=showWeek?36:0;
  double t=month?167:lo(131,width-119-22-weekSpace-(showToday?70:0)-2);
- [dateTitle(scroll,box(22,top+4,t,48),NO,self,@selector(pickDay)) displayDate:title];
- if(showWeek)label(scroll,box(t+23,top+16,34,24),weekday(Day),14,.16,MUTED,0);
- addGlassActions(scroll,width-119,top+5,self,@selector(search),@selector(settings));
- if(showToday)button(scroll,box(t+22+weekSpace,top+6,70,44),@"回到今天",ORANGE,14,self,@selector(move:),0);
+ [dateTitle(scroll,box(RZPageInset,top+RZTopCenter-24,t,48),NO,self,@selector(pickDay)) displayDate:title];
+ if(showWeek)label(scroll,box(t+22,top+RZTopCenter-11,34,24),weekday(Day),14,.16,MUTED,0);
+ pageActions(scroll,top,width,self);
+ if(showToday)button(scroll,box(t+22+weekSpace,top+RZTopCenter-22,70,44),@"回到今天",ORANGE,14,self,@selector(move:),0);
  if(Demo&&!month&&[Review hasSuffix:@"-reelinput"]){
     trace=[RZReelTrace new];
     trace->label=label(scroll,box(12,top+2,width-136,50),@"上下滑动测试票据",14,.32,INK,1);
@@ -151,7 +172,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     for(NSDictionary *r in records)if(EQ(type,@"待报销")?pendingReimbursement(r):EQ(r[@"type"],type))[filtered addObject:r];
     displayed=filtered;
  }
- double y=top+54;
+ double y=top+RZPageTop;
  drumHeight=lo(256,hi(184,lo(width*.61,height*.295)));step=drumHeight*.407;
  wheel=[[RZReelView alloc]initWithFrame:box(0,y,width,drumHeight)];
  wheel.clipsToBounds=YES;wheel.multipleTouchEnabled=YES;
@@ -190,33 +211,47 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    label(scroll,box(x+(k?34:53),y,w-(k?34:53),40),money(k?t0.in:t0.out),15,.43,receiptTint(k),0);
  }
  UIButton *eye=tap(scroll,box(width-58,y-2,44,44),@"金额显隐",self,@selector(privacy),0);
- glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",16,MUTED);y+=44;separator(scroll,22,y);
+ glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",16,MUTED);y+=46;
  double available=height-y-hi(bottom,80);
  list=[[RZButtonScroll alloc]initWithFrame:box(0,y+1,width,hi(110,available))];
- boundScroll(list);[scroll addSubview:list];
+ boundScroll(list);list.backgroundColor=plain();roundView(list,25);list.layer.maskedCorners=3;
+ [scroll addSubview:list];
  if(month)[self calendar];else [self timeline];
  scroll.contentSize=(CGSize){width,height};building=NO;
 }
 - (void)startImport{openImport(self);}
 - (void)makePaper:(RZPaper *)b{
- double w=width-34,h=drumHeight*.618;
- UIView *leaf=block(b,box(0,(step-h)/2,w,h),CLEAR,18);b.paper=leaf;
- roundedShadow(leaf,18,9,4,.13);leaf.userInteractionEnabled=NO;
+ double w=width-34,h=drumHeight*.649;
+ UIView *leaf=block(b,box(0,(step-h)/2,w,h),CLEAR,0);b.paper=leaf;
+ UIBezierPath *outline=receiptOutline(w,h);
+ shade(leaf,8,4,dark?.27:.14);leaf.layer.shadowPath=outline.CGPath;leaf.userInteractionEnabled=NO;
  // Only this static paper backing is cached. The amount, icon and name
  // continue to transform independently and are not snapshots.
  leaf.layer.rasterizationScale=[UIScreen mainScreen].scale;
  leaf.layer.shouldRasterize=YES;
- UIView *p=block(leaf,leaf.bounds,rgb(dark?0x212636:0xFFFEFB),18);p.clipsToBounds=YES;
- UIImageView *grain=picture(p,p.bounds,[UIImage imageNamed:@"grain"],0);grain.alpha=dark?.09:.14;
- glyph(p,box(18,7,23,h*.21),@"sunrise.fill",16,ORANGE);
- label(p,box(46,6,w-145,h*.22),appDisplayName(),14,.48,ORANGE,0);
- b.ordinal=label(p,box(w-114,6,94,h*.22),@"",13,.19,MUTED,2);
- UIBezierPath *line=[UIBezierPath bezierPath];[line moveToPoint:(CGPoint){20,h*.71}];[line addLineToPoint:(CGPoint){w-20,h*.71}];
+ UIView *p=block(leaf,leaf.bounds,rgb(dark?0x242836:0xFFFEF9),0);
+ CAShapeLayer *mask=[CAShapeLayer layer];mask.frame=p.bounds;mask.path=outline.CGPath;
+ mask.fillColor=[UIColor blackColor].CGColor;p.layer.mask=mask;
+ block(p,box(0,h*.705,w,h*.295),alpha(ORANGE,dark?.072:.042),0);
+ UIImageView *grain=picture(p,p.bounds,[UIImage imageNamed:@"grain"],0);grain.alpha=dark?.13:.22;
+ glyph(p,box(18,6,21,h*.2),@"sunrise.fill",15,ORANGE);
+ label(p,box(44,6,37,h*.2),appDisplayName(),14,.50,ORANGE,0);
+ block(p,box(83,h*.1,1,12),alpha(MUTED,.26),0);
+ b.kind=label(p,box(93,6,w-239,h*.2),@"",12,.21,MUTED,0);
+ int weights[]={2,1,1,3,1,2,1,1,2,3,1,2,1,1,3,1,2,1};
+ double x=w-137;
+ for(int i=0;i<18;i++){
+    block(p,box(x,h*.1-2,weights[i],16),alpha(MUTED,.63),0);x+=weights[i]+1.5;
+ }
+ b.ordinal=label(p,box(w-80,6,61,h*.2),@"",12,.28,MUTED,2);
+ b.ordinal.font=[UIFont monospacedDigitSystemFontOfSize:12 weight:.32];
+ UIBezierPath *line=[UIBezierPath bezierPath];[line moveToPoint:(CGPoint){13,h*.705}];[line addLineToPoint:(CGPoint){w-13,h*.705}];
  CAShapeLayer *dash=[CAShapeLayer layer];dash.frame=p.bounds;dash.path=line.CGPath;
- dash.strokeColor=alpha(MUTED,.37).CGColor;dash.lineWidth=.8;dash.lineDashPattern=@[@3.7,@2.3];[p.layer addSublayer:dash];
- b.accountIcon=picture(block(p,box(20,h*.855-9,18,18),CLEAR,5),box(0,0,18,18),nil,0);
- b.account=label(p,box(45,h*.855-11,w-191,22),@"",14,.12,MUTED,0);
- b.time=label(p,box(w-148,h*.855-11,128,22),@"",13,.14,MUTED,2);
+ dash.strokeColor=alpha(MUTED,.46).CGColor;dash.lineWidth=.9;dash.lineDashPattern=@[@4,@3];[p.layer addSublayer:dash];
+ b.accountIcon=picture(block(p,box(20,h*.84-9,18,18),CLEAR,5),box(0,0,18,18),nil,0);
+ b.account=label(p,box(45,h*.84-11,w-179,22),@"",14,.15,MUTED,0);
+ b.time=label(p,box(w-134,h*.84-11,114,22),@"",13,.14,MUTED,2);
+ b.time.font=[UIFont monospacedDigitSystemFontOfSize:13 weight:.2];
  b.badge=block(b,box(20,(step-36)/2-3,36,36),CLEAR,11);b.badge.userInteractionEnabled=NO;
  b.categoryIcon=picture(b.badge,b.badge.bounds,nil,0);
  double edge=hi(128,w*.46);
@@ -247,9 +282,10 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  NSString *v=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
  b.caption.text=title;b.amount.text=v;b.amount.textColor=rowColor(r);
  b.accessibilityLabel=F(@"%@ %@ %@",title,v,metadata);
+ b.kind.text=F(@"%@凭证",r[@"type"]);
  b.ordinal.text=F(@"%02ld  /  %02ld",i+1,(long)displayed.count);
  b.account.text=metadata;
- b.time.text=month?F(@"%@月%@日 · %@",piece(r[@"date"],5,2),piece(r[@"date"],8,2),piece(r[@"date"],11,5)):piece(r[@"date"],11,5);
+ b.time.text=F(@"%@  %@",piece(r[@"date"],5,5),piece(r[@"date"],11,5));
  [self bindIcon:b.accountIcon name:badgeName(account)];
  [self bindIcon:b.categoryIcon name:categoryOf(r)];
 }

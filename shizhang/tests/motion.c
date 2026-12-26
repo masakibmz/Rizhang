@@ -250,7 +250,7 @@ static void checkFoldedWallet(void){
         double w=phones[k][0],h=phones[k][1]-phones[k][2],b=phones[k][3];
         double card=(w-38)/1.605,extra=savingsSpace(h,b,card);
         for(long n=1;n<=35;n++){
-            RZWalletStack s=walletStack(188+extra,card,h,b,n);
+            RZWalletStack s=walletStack(RZPageTop+128+extra,card,h,b,n);
             VERIFY_MOTION(s.peers>=0&&s.peers<n&&s.end<=h-b-8);
             VERIFY_MOTION(s.stride>125&&(!s.peers||(s.band>=40&&s.band<=74)));
             VERIFY_MOTION(fabs(walletEdge(s,walletDrag(s,0,500)))<14);
@@ -281,6 +281,7 @@ static void checkFoldedWallet(void){
                     VERIFY_MOTION(fabs(walletDrag(s,j+1,s.stride*(1-t))-p)<1e-6);
                     for(long i=(long)hi(0,j-5);i<n&&i<=j+6;i++){
                         RZStackPose c=walletPose(s,i,p,1);
+                        if(f==60)VERIFY_MOTION(c.alpha==0||c.alpha==1);
                         if(c.alpha<.00001)continue;
                         VERIFY_MOTION(c.alpha<=1&&c.face<=1&&c.face>=0);
                         VERIFY_MOTION(isfinite(c.dx)&&isfinite(c.center)&&c.scale>0);
@@ -344,6 +345,31 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
     puts("PASS: landscape passes, constant aspect ratio and depth at three grips, two directions, fling, sorting and removal. 7 phones, 1-35 accounts.");
 }
+static void checkSheetMotion(void){
+    for(double width=320;width<=440;width++){
+        RZMonthTools layout=monthTools(width);
+        VERIFY_MOTION(layout.actions==pageActionsX(width)&&layout.actions+100==width-RZPageInset);
+        VERIFY_MOTION(RZTopCenter*2==RZPageTop&&layout.next-layout.arrow-layout.margin>=65);
+        for(int direction=-1;direction<=1;direction++){
+            double length=direction?width:width*1.91;
+            double dark=1,scale=0;
+            for(int i=0;i<=100;i++){
+                double t=i/100.,p=sheetTravel(1,t*length,length);
+                RZPageDepth pose=pageDepth(p,width,direction,1);
+                VERIFY_MOTION(fabs(p-1+t)<1e-6&&pose.darkness<=dark&&pose.scale>=scale);
+                VERIFY_MOTION(pose.scale<=1&&pose.darkness>=0&&fabs(pose.offset)<=54);
+                VERIFY_MOTION(fabs(sheetTravel(p,-t*length,length)-1)<1.e-6);
+                RZPageDepth quiet=pageDepth(p,width,direction,0);
+                VERIFY_MOTION(quiet.offset==0&&quiet.scale==1&&quiet.darkness==pose.darkness);
+                dark=pose.darkness;scale=pose.scale;
+            }
+            VERIFY_MOTION(dark==0&&scale==1);
+            VERIFY_MOTION(!sheetShouldClose(.85,120,length)&&sheetShouldClose(.85,920,length));
+            VERIFY_MOTION(!sheetShouldClose(.25,-570,length)&&sheetShouldClose(.25,0,length));
+        }
+    }
+    puts("PASS: header alignment, continuous sheet dimming and reverse travel, both horizontal directions, down drag and reduced motion.");
+}
 static void checkReportScrolling(void){
     const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},
                                 {393,852,59,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
@@ -372,8 +398,8 @@ static void checkReportScrolling(void){
                 last=screenY;
             }
         }
-        RZWalletGrid g=walletGrid(w,top+188);
-        RZWalletGrid v=walletGrid(w,188);
+        RZWalletGrid g=walletGrid(w,top+RZPageTop+128);
+        RZWalletGrid v=walletGrid(w,RZPageTop+128);
         for(int j=0;j<15;j++){
             CGPoint a=walletSlot(g,j),b=walletSlot(v,j);
             VERIFY_MOTION(fabs(a.y-b.y-page.y)<.001&&fabs(a.x-b.x)<.001);
@@ -459,6 +485,7 @@ static void checkChartGeometry(double width){
 }
 int main(void){
     checkCelebration();
+    checkSheetMotion();
     checkFoldedWallet();
     checkReportScrolling();checkChartTiming();
     checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
@@ -484,7 +511,7 @@ int main(void){
     for(int p=0;p<6;p++){
         double width=phones[p][0],height=phones[p][1],top=phones[p][2],bottom=phones[p][3];
         for(int n=2;n<=31;n++){
-            RZWalletGrid g=walletGrid(width,top+188+savingsSpace(height-top,bottom,(width-38)/1.605));
+            RZWalletGrid g=walletGrid(width,top+RZPageTop+128+savingsSpace(height-top,bottom,(width-38)/1.605));
             VERIFY_MOTION(g.h>=84 && g.w>130);
             VERIFY_MOTION(fabs(g.w/g.h-1.605)<.00001);
             VERIFY_MOTION(fabs(walletSlot(g,0).x-g.w*.5-19)<.001);

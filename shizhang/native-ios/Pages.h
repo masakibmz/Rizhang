@@ -1,8 +1,8 @@
 #pragma once
 #import "Entry.h"
 static void pageHeading(LedgerScreen *vc,NSString *name){
-    label(vc->scroll,box(21,vc->top+13,vc->width-160,49),name,26,.58,INK,0);
-    addGlassActions(vc->scroll,vc->width-121,vc->top+14,vc,@selector(search),@selector(settings));
+    label(vc->scroll,box(RZPageInset,vc->top+RZTopCenter-24,vc->width-160,48),name,25,.60,INK,0);
+    pageActions(vc->scroll,vc->top,vc->width,vc);
 }
 #import "Report.h"
 #import "Wallet.h"
@@ -192,15 +192,15 @@ static void budgetPrompt(UIViewController *vc){
         }
         y+=87;
     }
-    UIView *toggles=block(scroll,box(18,y,w,230),PAPER,21);
-    for(int i=0;i<4;i++){
-       double ty=54*i+(i==3?14:0);
+    UIView *toggles=block(scroll,box(18,y,w,284),PAPER,21);
+    for(int i=0;i<5;i++){
+       double ty=54*i+(i>=3?14:0);
        if(i)separator(toggles,16,ty);
-       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振"])[i];
+       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振",@"操作音效"])[i];
        label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
        if(i==2)label(toggles,box(16,141,w-98,25),@"记账庆祝、存钱进度和触感",13,.06,MUTED,0);
        UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
-       sw.on=i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
+       sw.on=i==4?!N(Book[@"muteEffects"]):i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
     y+=H(toggles)+19;
@@ -220,10 +220,10 @@ static void budgetPrompt(UIViewController *vc){
 - (void)swap:(UIButton *)b{[self update:@{@"greenOut":@(b.tag)}];}
 - (void)hue:(UISlider *)b{[self update:@{@"hue":@((long)round(b.value*360))}];}
 - (void)toggle:(UISwitch *)b{
-    if(b.tag==2||b.tag==3){
-        NSString *key=b.tag==3?@"muteKeys":@"muteSaveFeedback";
+    if(b.tag==2||b.tag==3||b.tag==4){
+        NSString *key=b.tag==4?@"muteEffects":b.tag==3?@"muteKeys":@"muteSaveFeedback";
         if(!commit(@{key:@(!b.on)})){b.on=!N(Book[key]);notice(self,@"没有保存",ReadError);}
-        else generation=Generation;
+        else {generation=Generation;if(b.tag==4&&b.on)soundCue(RZCardLanded);}
     }
     else if(b.tag==1){Hidden=b.on;[self update:@{@"maskAmounts":@(Hidden)}];}
     else [self update:@{@"fixedOrder":@(!b.on)}];

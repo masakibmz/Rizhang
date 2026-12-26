@@ -1,6 +1,7 @@
 #pragma once
 #import "Ledger.h"
 #import "RZData.h"
+#import "Sounds.h"
 #define INK [UIColor labelColor]
 #define MUTED [UIColor secondaryLabelColor]
 #define WHITE [UIColor whiteColor]
@@ -48,6 +49,14 @@ static UIColor *receiptTint(BOOL plus){
 }
 static UIColor *rowColor(NSDictionary *r){return moveRow(r)?INK:receiptTint(plusRow(r));}
 static UIColor *plain(void){return rgb(isNight()?0x10121b:0xffffff);}
+static UIColor *pageTint(void){
+    double r=.42,g=.34,b=.81,a=1;
+    [ORANGE getRed:&r green:&g blue:&b alpha:&a];
+    BOOL night=isNight();double mix=night?.095:.062;
+    return [UIColor colorWithRed:(night?.057:.986)*(1-mix)+mix*r
+                           green:(night?.065:.989)*(1-mix)+mix*g
+                            blue:(night?.089:.996)*(1-mix)+mix*b alpha:1];
+}
 static void roundView(UIView *v,double radius){v.layer.cornerCurve=@"continuous";v.layer.cornerRadius=radius;}
 static void appear(UIView *v,double y){
     if(!easeOn())return;
@@ -266,8 +275,9 @@ static void notice(UIViewController *vc,NSString *title,NSString *message){
     [a addAction:[UIAlertAction actionWithTitle:@"好" style:1 handler:nil]];
     [vc presentViewController:a animated:YES completion:nil];
 }
+#import "SheetDepth.h"
 static void showSheet(UIViewController *vc,UIViewController *content){
-    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:content];
+    UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:content];
     nav.modalPresentationStyle=1;nav.view.tintColor=ORANGE;
     [vc presentViewController:nav animated:YES completion:nil];
 }
@@ -308,6 +318,9 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
     glassButton(region,box(0,0,44,44),@"magnifyingglass",@"搜索",target,search,NO);
     glassButton(region,box(55,0,44,44),@"gearshape",@"设置",target,settings,NO);
 }
+static void pageActions(UIView *host,double top,double width,id owner){
+    addGlassActions(host,pageActionsX(width),top+RZTopCenter-23,owner,@selector(search),@selector(settings));
+}
 @class RZReturnHandler;
 enum { RZHorizontalSurface=739010 };
 @interface LedgerScreen:UIViewController {
@@ -320,6 +333,7 @@ enum { RZHorizontalSurface=739010 };
     RZReturnHandler *returnHandler;
 }
 - (BOOL)canSwipeBack;
+- (BOOL)closesSheetOnBack;
 - (void)installReturnPan;
 - (void)swipeBack;
 - (void)draw;
@@ -338,6 +352,7 @@ enum { RZHorizontalSurface=739010 };
 #import "ReturnGesture.h"
 @implementation LedgerScreen
 - (BOOL)canSwipeBack{return self.navigationController!=nil;}
+- (BOOL)closesSheetOnBack{return self.navigationController!=nil;}
 - (void)swipeBack{[self close];}
 - (void)installReturnPan{
     if(returnHandler)return;

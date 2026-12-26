@@ -5,6 +5,7 @@
  @public UIPanGestureRecognizer *pan;
  @private BOOL reserved,edge,trackingBack;
     double sign;
+    RZSideReturn *reveal;
 }
 @property(weak) LedgerScreen *page;
 - (void)attach:(LedgerScreen *)screen;
@@ -42,10 +43,25 @@
 }
 - (void)move:(UIPanGestureRecognizer *)g{
     LedgerScreen *p=self.page;if(!p)return;
-    if(g.state==1)trackingBack=YES;
+    if(g.state==1){
+        trackingBack=YES;
+        if([p closesSheetOnBack]&&[p.navigationController isKindOfClass:[RZPageSheet class]]){
+            RZSideReturn *candidate=[RZSideReturn new];
+            if([candidate begin:(RZPageSheet *)p.navigationController direction:sign])reveal=candidate;
+        }
+    }
     if(!trackingBack)return;
     UIView *v=p.view;
     double w=W(v),x=hi(0,sign*[g translationInView:AppWindow].x);
+    if(reveal){
+        [reveal move:x/hi(1,w)];
+        if(g.state<=2)return;
+        trackingBack=NO;
+        double speed=sign*[g velocityInView:AppWindow].x;
+        BOOL close=g.state==3&&[self available]&&speed> -360&&backComplete(x,speed,w);
+        if(close)feedback();
+        [reveal end:(RZPageSheet *)p.navigationController close:close speed:speed];reveal=nil;return;
+    }
     if(g.state<=2){
         if(easeOn()){
             double u=x/(x+105);

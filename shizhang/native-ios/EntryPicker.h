@@ -43,7 +43,7 @@
 @end
 static void entryPicker(UIViewController *vc,NSString *current,BOOL timeOnly,Choice accept){
     RZEntryPicker *p=[RZEntryPicker new];p->initial=current;p->timeOnly=timeOnly;p->accept=[accept copy];
-    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:p];
+    UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:p];
     nav.modalPresentationStyle=1;nav.view.tintColor=ORANGE;
     UISheetPresentationController *sheet=nav.sheetPresentationController;
     double wanted=timeOnly?344:504;

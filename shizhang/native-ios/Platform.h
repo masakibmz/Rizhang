@@ -390,6 +390,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (instancetype)colorWithAlphaComponent:(CGFloat)a;
 @end
 @interface CALayer (Style)
+@property CATransform3D sublayerTransform;
 + (instancetype)layer;
 @property CGRect frame;
 @property CGColorRef borderColor;
@@ -493,7 +494,15 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property(weak) id delegate;
 - (void)setContentOffset:(CGPoint)point animated:(BOOL)animated;
 @end
+@protocol UIViewControllerTransitionCoordinatorContext <NSObject>
+@property(readonly,getter=isCancelled) BOOL cancelled;
+@end
+@protocol UIViewControllerTransitionCoordinator <UIViewControllerTransitionCoordinatorContext>
+- (BOOL)animateAlongsideTransition:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))animations completion:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))completion;
+@end
 @interface UIViewController (Lifecycle)
+@property(readonly) id<UIViewControllerTransitionCoordinator> transitionCoordinator;
+@property(readonly,getter=isBeingDismissed) BOOL beingDismissed;
 @property(strong) UITabBarItem *tabBarItem;
 @property(readonly) UITabBarController *tabBarController;
 @property(readonly) UINavigationController *navigationController;
@@ -506,6 +515,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property NSInteger overrideUserInterfaceStyle;
 @property(readonly) UITraitCollection *traitCollection;
 - (void)viewWillAppear:(BOOL)flag;
+- (void)viewWillDisappear:(BOOL)flag;
 - (void)viewDidAppear:(BOOL)flag;
 - (void)traitCollectionDidChange:(UITraitCollection *)prev;
 - (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion;
@@ -713,6 +723,7 @@ extern BOOL UIAccessibilityIsReduceMotionEnabled(void);
 @property BOOL clipsToBounds;
 @end
 @interface CAShapeLayer (Drawing)
+@property CGColorRef fillColor;
 @property CGColorRef strokeColor;
 @property CGFloat lineWidth;
 @property(copy) NSArray *lineDashPattern;

@@ -374,10 +374,10 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:account?@"新建账户":parent.length?@"添加细项":@"添加分类" style:0 target:self action:@selector(createOption)];
  }
  if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
- tileMode=parent.length>0||(!account&&names==RZLibrary[@"gameLibrary"]);
+ tileMode=parent.length>0||EQ(categoryKind,@"支出")||(!account&&names==RZLibrary[@"gameLibrary"]);
  if(tileMode){
     table.tag=RZHorizontalSurface;
-    search.placeholder=parent.length?@"搜索细项或品牌 · 长按管理":@"搜索游戏";
+    search.placeholder=parent.length?@"搜索细项或品牌 · 长按管理":categoryKind?@"搜索分类 · 长按管理":@"搜索游戏";
     table.delaysContentTouches=YES;
  }else if(categoryKind){
     table.tag=RZHorizontalSurface;
@@ -425,7 +425,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     [self dismissViewControllerAnimated:YES completion:^{f(s);}];
 }
 - (BOOL)manageTile:(NSString *)key removing:(BOOL)remove{
-    if(!parent.length||!key.length||![filtered containsObject:key]||[key hasPrefix:@"＋ "])return NO;
+    if(!categoryKind||!updated||!key.length||![filtered containsObject:key]||[key hasPrefix:@"＋ "])return NO;
     if(!remove){
         renameCategory(self,categoryKind,parent,key,^{
             self->chosen=self->updated(RZCatRename,key);
@@ -447,7 +447,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self display:key] message:nil preferredStyle:0];
     [menu addAction:[UIAlertAction actionWithTitle:@"改名" style:0 handler:^(UIAlertAction *a){[self manageTile:key removing:NO];}]];
     if(!defaultCategoryKey(categoryKind,parent,key))
-        [menu addAction:[UIAlertAction actionWithTitle:@"删除细项" style:2 handler:^(UIAlertAction *a){[self manageTile:key removing:YES];}]];
+        [menu addAction:[UIAlertAction actionWithTitle:parent.length?@"删除细项":@"删除分类" style:2 handler:^(UIAlertAction *a){[self manageTile:key removing:YES];}]];
     [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
     [self presentViewController:menu animated:YES completion:nil];
 }
@@ -459,7 +459,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     for(int c=0;c<subGrid.cols;c++){
         long ix=p.row*subGrid.cols+c;if(ix>=filtered.count)break;
         NSString *key=filtered[ix],*title=[self display:key];
-        BOOL checked=parent.length&&EQ(chosen,key),add=[key hasPrefix:@"＋ "];
+        BOOL checked=categoryKind&&EQ(chosen,key),add=[key hasPrefix:@"＋ "];
         UIButton *b=tap(content,box(8+c*subGrid.cell,3,w,h),checked?F(@"%@，已选中",title):title,self,@selector(chooseTile:),ix);
         if(checked){roundView(b,17);b.backgroundColor=alpha(ORANGE,isNight()?.2:.1);}
         CGRect mark=box((w-side)*.5,9,side,side);
@@ -470,7 +470,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
         if(checked)glyph(b,box(w-19,3,17,18),@"checkmark.circle.fill",14,ORANGE);
         UILabel *caption=label(b,box(2,12+side,w-4,h-side-15),title,w<74?13:14,checked?.43:.21,checked||add?ORANGE:INK,1);
         caption.numberOfLines=2;caption.minimumScaleFactor=.82;
-        if(!parent.length||add||!key.length)continue;
+        if(!categoryKind||!updated||add||!key.length)continue;
         UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(holdTile:)];
         hold.minimumPressDuration=.38;hold.allowableMovement=10;[b addGestureRecognizer:hold];
         __weak RZChooser *owner=self;

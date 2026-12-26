@@ -8,12 +8,14 @@ static RZViewport rzViewport(double height,double top,int belowStatusBar){
     return (RZViewport){y,hi(0,height-y),top-y};
 }
 
-enum { RZReportHeading=0, RZReportTools=66 };
+// The four tabs share the same 66pt header below the status bar.
+enum { RZPageTop=66, RZTopCenter=33, RZPageInset=20, RZReportHeading=0, RZReportTools=RZPageTop };
+static double pageActionsX(double width){return width-100-RZPageInset;}
 typedef struct {double margin,arrow,next,chartX,chartWidth,actions;} RZMonthTools;
 static RZMonthTools monthTools(double w){
-    double margin=w>=400?8:4,arrow=w>=400?42:w>=360?36:31;
-    double actions=w-(w>=400?119:109),chartWidth=w>=400?92:w>=360?80:66;
-    double chartX=actions-chartWidth-(w>=400?15:8);
+    double margin=5,arrow=w>=400?40:w>=360?35:30;
+    double actions=pageActionsX(w),chartWidth=w>=400?90:w>=360?78:61;
+    double chartX=actions-chartWidth-(w>=400?14:5);
     return (RZMonthTools){margin,arrow,lo(181,chartX-4-arrow),chartX,chartWidth,actions};
 }
 static double reportToolsY(double offset){return hi(RZReportHeading,offset);}
@@ -30,4 +32,18 @@ static int backIntent(CGPoint velocity,int reserved,int edge){
 }
 static int backComplete(double dx,double vx,double width){
     return dx>hi(64,width*.22)||(dx>18&&vx>680);
+}
+typedef struct {double darkness,scale,offset;} RZPageDepth;
+static RZPageDepth pageDepth(double covered,double w,double direction,int motion){
+    double p=hi(0,lo(1,covered));
+    double amount=motion?p:0;
+    return (RZPageDepth){.30*p,1-.041*amount,-direction*lo(54,w*.14)*amount};
+}
+static double sheetTravel(double grip,double drag,double length){
+    return hi(0,lo(1,grip-drag/hi(1,length)));
+}
+static int sheetShouldClose(double covered,double velocity,double size){
+    double offset=(1-covered)*size;
+    if(velocity< -360)return 0;
+    return covered<.62||(offset>20&&velocity>630);
 }

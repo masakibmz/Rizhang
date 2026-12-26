@@ -42,9 +42,11 @@ static UIColor *barTint(void){return ORANGE;}
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
+    if(!Demo&&!cues[RZRecorded]&&!N(Book[@"muteEffects"]))[self performSelector:@selector(warmSounds) withObject:nil afterDelay:.65];
     if(self.selectedIndex==0&&easeOn())[self performSelector:@selector(warmCalendar) withObject:nil afterDelay:1.05];
     if(Demo&&!reviewing){reviewing=YES;[self performSelector:@selector(review) withObject:nil afterDelay:.28];}
 }
+- (void)warmSounds{prepareCues();}
 - (void)warmCalendar{
     LedgerHome *home=screens[0],*month=screens[1];
     if(dayFlight||self.presentedViewController||self.selectedIndex!=0||!home->list.window||month->list||!easeOn())return;

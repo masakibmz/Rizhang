@@ -161,6 +161,7 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
     motion->initial=before;motion->final=after;[motion start];
 }
 - (void)close{if(selectedGoal)[self go:nil];else [super close];}
+- (BOOL)closesSheetOnBack{return !selectedGoal;}
 - (void)add{goalForm(self,nil,nil);}
 - (void)edit{goalForm(self,selectedGoal,nil);}
 - (void)open:(UIButton *)b{

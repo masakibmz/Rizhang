@@ -122,7 +122,7 @@
     scroll.userInteractionEnabled=YES;
     [self stopDeck];[trash removeFromSuperview];trash=nil;overTrash=NO;interrupted=NO;
     [edgeClock invalidate];edgeClock=nil;held=nil;settling=NO;insertion=nil;
-    self.view.backgroundColor=plain();
+    self.view.backgroundColor=pageTint();
     pageHeading(self,@"钱包");names=accounts();passes=[NSMutableArray new];
     if(opened&&![names containsObject:opened])opened=nil;
     if(added)expanded=YES;
@@ -130,7 +130,7 @@
     RZWalletTotals totals=walletTotals(names);
     cardH=w/1.605;
     double extra=savingsSpace(height,bottom,cardH);
-    firstY=top+188+extra;
+    firstY=top+RZPageTop+128+extra;
     grid=walletGrid(width,firstY);
     stack=walletStack(firstY,cardH,height,bottom,(long)names.count);
     if(![names containsObject:focused?:@""])focused=names.firstObject;
@@ -140,7 +140,7 @@
         NSDictionary *bill=creditStatement(name);
         if(text(bill[@"due"]).length&&civilDay(bill[@"due"])-civilDay(todayDate)<=3&&outstandingCredit(name,bill)>0)urgent++;
     }
-    worth=block(scroll,box(19,top+60,w,128+extra),CLEAR,0);
+    worth=block(scroll,box(19,top+RZPageTop,w,128+extra),CLEAR,0);
     double column=w*.5-12;
     block(worth,box(floor(w*.5),12,.5,58),[UIColor separatorColor],0);
     for(int i=0;i<2;i++){
@@ -162,7 +162,7 @@
     if(extra){
         double h=hi(44,extra-6);
         UIButton *strip=tap(worth,box(0,79,w,h),@"存钱目标",self,@selector(goals),0);
-        strip.backgroundColor=alpha(ORANGE,dark?.15:.075);roundView(strip,16);
+        strip.backgroundColor=PAPER;roundView(strip,16);roundedShadow(strip,16,8,3,.055);
         glyph(strip,box(11,0,27,h),@"target",20,ORANGE);
         label(strip,box(44,0,40,h),@"存钱",16,.39,INK,0);
         NSString *saved=money(totalInGoals());
@@ -182,7 +182,7 @@
     chevron=glyph(fold,box(actionX+41,11,20,20),@"chevron.down",12,ORANGE);
     pageIndex=label(fold,box(143,0,hi(1,W(fold)-145),42),@"",13,.14,MUTED,0);
     fold.userInteractionEnabled=names.count>1;chevron.hidden=names.count<2;
-    panel=block(scroll,box(0,0,width,1),plain(),0);panel.hidden=YES;panel.alpha=0;
+    panel=block(scroll,box(0,0,width,1),pageTint(),0);panel.hidden=YES;panel.alpha=0;
     pile=[[RZCardPlane alloc]initWithFrame:scroll.bounds];
     [scroll addSubview:pile];pile.clipsToBounds=NO;
     for(long i=0;i<names.count;i++){
@@ -382,14 +382,18 @@
     [self paintDeck:finished?deckMotion.goal:deckMotion.position];
     if(finished){
         [self stopDeck];
-        if(!Demo&&front!=grabbed)feedback();
+        if(!Demo&&front!=grabbed){feedback();soundCue(RZCardLanded);}
     }
 }
 - (void)focusAccount:(long)index velocity:(double)speed{
     [self stopDeck];interrupted=NO;
     if(!passes.count||opened||expanded)return;
     index=(long)hi(0,lo(stack.count-1,index));
-    if(!easeOn()||fabs(index-deckPosition)<.002){[self paintDeck:index];return;}
+    if(!easeOn()||fabs(index-deckPosition)<.002){
+        [self paintDeck:index];
+        if(!Demo&&front!=grabbed){feedback();soundCue(RZCardLanded);}
+        return;
+    }
     if((deckPosition<=0&&speed<0)||(deckPosition>=stack.count-1&&speed>0))speed=0;
     deckMotion=(RZDeckMotion){deckPosition,hi(-8,lo(8,speed/stack.stride)),index};
     deckTime=CACurrentMediaTime();
@@ -645,7 +649,7 @@
     [removalClock invalidate];removalClock=nil;
     if(!departing)return;
     [departing removeFromSuperview];departing=nil;
-    if(!Demo&&self.view.window)[removalImpact impactOccurred];
+    if(!Demo&&self.view.window){[removalImpact impactOccurred];soundCue(RZRemoved);}
     removalImpact=nil;
     UIView *zone=trash;trash=nil;trashTitle=nil;
     NSArray *current=passes;
@@ -771,6 +775,7 @@
        if(from!=to){
            NSMutableArray *order=[NSMutableArray new];for(RZPass *v in ordered)[order addObject:v.key];
            if(commit(@{@"cardOrder":order})){
+               soundCue(RZCardLanded);
                if(self->passes==ordered){
                    self->names=order;self->generation=Generation;
                    [self makeRail];self->rail.alpha=self->expanded?0:1;[self updateIndex];

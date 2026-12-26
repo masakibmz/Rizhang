@@ -616,6 +616,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();
     [Tabs dismissViewControllerAnimated:YES completion:^{
+        if(!previous&&Book==savedBook)soundCue(RZRecorded);
         [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,nil,@"撤销上笔");
     }];
 }

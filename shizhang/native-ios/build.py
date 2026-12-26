@@ -29,6 +29,7 @@ syslibs={
     'QuartzCore':('', '_CACurrentMediaTime', 'CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
     'UniformTypeIdentifiers':('', '', 'UTType'),
     'PhotosUI':('', '', 'PHPickerFilter PHPickerViewController PHPickerConfiguration'),
+    'AudioToolbox':('', '_AudioServicesCreateSystemSoundID _AudioServicesPlaySystemSound',''),
     'UserNotifications':('', '', 'UNUserNotificationCenter UNMutableNotificationContent UNNotificationRequest UNNotificationSound UNCalendarNotificationTrigger')
 }
 syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults NSCache')
@@ -93,7 +94,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.15',CFBundleVersion='32',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.16',CFBundleVersion='33',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -127,6 +128,9 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     dst.mkdir(parents=True)
     for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
         shutil.copyfile(app/f,dst/f)
+    cue_files=['rz-01-record.wav','rz-02-save.wav','rz-03-card.wav','rz-04-remove.wav']
+    for fname in cue_files:
+        shutil.copyfile(root/'native-ios'/'sounds'/fname,dst/fname)
     library=json.loads((art/'RZLibrary.json').read_bytes())
     for variants in library['bankCards'].values():
         for design in variants:
@@ -142,7 +146,7 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
         for f in dst.rglob('*'):
             if not f.is_file():continue
-            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','') or (f.name.startswith('rzbank-') and f.suffix=='.jpg')
+            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','') or f.name in cue_files or (f.name.startswith('rzbank-') and f.suffix=='.jpg')
             entry=zipfile.ZipInfo(f.relative_to(build).as_posix(),(2026,1,1,0,0,0))
             entry.create_system=3
             entry.external_attr=(stat.S_IFREG | (0o755 if f.name=='Shizhang' else 0o644))<<16

@@ -5,13 +5,15 @@
 // Keep UIKit's navigation bar, scroll view and edit/refund controllers.
 @interface RZRecordFlight:UIViewController<RZRecordClosing,UIGestureRecognizerDelegate>{
  @public Detail *detail;
+    __weak UIView *backPage;
     UIView *source[3];
     double sheetTop;
  @private UINavigationController *nav;
     UIView *dimmer,*moving[3],*originalAmount;
     CGPoint start[3],end[3];
     double ratio[3],sourceAlpha[3],progress,initial,goal,began,duration,grip;
-    BOOL ready,down,interactive,exiting,offscreen;
+    BOOL ready,down,interactive,exiting,offscreen,returning;
+    CATransform3D idleDepth;
     double horizontalSign;
     CADisplayLink *clock;
 }
@@ -40,6 +42,7 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 @implementation RZRecordFlight
 - (void)viewDidLoad{
     [super viewDidLoad];
+    idleDepth=backPage.layer.sublayerTransform;
     self.view.backgroundColor=CLEAR;self.view.tintColor=ORANGE;
     dimmer=block(self.view,self.view.bounds,[UIColor blackColor],0);dimmer.alpha=0;
     detail.flightOwner=self;
@@ -56,10 +59,14 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
     double y=sheetTop>0?sheetTop:self.view.safeAreaInsets.top+8;
-    dimmer.frame=self.view.bounds;nav.view.frame=box(0,y,W(self.view),H(self.view)-y);
+    dimmer.frame=self.view.bounds;
+    nav.view.bounds=box(0,0,W(self.view),H(self.view)-y);
+    nav.view.center=(CGPoint){W(self.view)*.5,y+H(nav.view)*.5};
+    if(returning)[self paint:progress];
 }
 - (UIView *)target:(long)i{return i==0?detail->mark:i==1?detail->nameLabel:detail->priceLabel;}
 - (void)measure{
+    backPage.layer.sublayerTransform=idleDepth;
     [self.view layoutIfNeeded];[nav.view layoutIfNeeded];[detail.view layoutIfNeeded];
     for(int i=0;i<3;i++){
         UIView *a=source[i],*b=[self target:i];double sourceSize=1,endSize=1;
@@ -90,7 +97,19 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 }
 - (void)paint:(double)p{
     progress=recordClamp(p);double t=progress;
-    dimmer.alpha=.23*t;nav.view.alpha=recordClamp(t*1.82);
+    double w=W(self.view),h=H(nav.view);
+    double y=H(self.view)-h;
+    RZPageDepth depth=pageDepth(t,w,returning&&!down?horizontalSign:0,easeOn());
+    dimmer.alpha=depth.darkness;
+    double x=depth.offset*(1-t);
+    backPage.layer.sublayerTransform=(CATransform3D){depth.scale,0,0,0,0,depth.scale,0,0,0,0,1,0,x,6*t,0,1};
+    if(returning){
+        nav.view.alpha=1;
+        nav.view.center=(CGPoint){w*.5+(down?0:horizontalSign*w*(1-t)),y+h*.5+(down?h*(1-t):0)};
+        return;
+    }
+    nav.view.alpha=recordClamp(t*1.82);
+    nav.view.center=(CGPoint){w*.5,y+h*.5+26*(1-t)*(1-t)};
     double f=recordClamp((t-.23)/.77),u=1-f;
     detail->metaPanel.alpha=f;
     detail->metaPanel.transform=(CGAffineTransform){1,0,0,1,0,35*u*u};
@@ -113,8 +132,10 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 }
 - (void)complete{
     [clock invalidate];clock=nil;
-    [self paint:goal];[self reveal];
+    [self paint:goal];if(moving[0])[self reveal];
+    returning=NO;
     if(goal<.5){
+        backPage.layer.sublayerTransform=idleDepth;
         exiting=YES;
         [self dismissViewControllerAnimated:NO completion:nil];
     }else{
@@ -129,9 +150,10 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 }
 - (void)driveTo:(double)to{
     if(exiting)return;
-    if(!moving[0])[self measure];
+    if(!returning&&!moving[0])[self measure];
     initial=progress;goal=to;began=CACurrentMediaTime();
     duration=recordDuration(initial,goal);
+    if(returning)duration=hi(.14,.35*fabs(initial-goal));
     nav.view.userInteractionEnabled=NO;
     if(!easeOn()||fabs(initial-to)<.001){[self complete];return;}
     [self paint:initial];
@@ -146,12 +168,15 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 - (void)viewDidDisappear:(BOOL)animated{
     [super viewDidDisappear:animated];
     if(clock||moving[0]){
-        [clock invalidate];clock=nil;[self paint:1];[self reveal];nav.view.userInteractionEnabled=YES;
+        [clock invalidate];clock=nil;[self paint:1];if(moving[0])[self reveal];nav.view.userInteractionEnabled=YES;
     }
+    returning=interactive=NO;
+    backPage.layer.sublayerTransform=idleDepth;
 }
 - (void)returnFromDetail{[self driveTo:0];}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{
-    if(!ready||exiting||self.presentedViewController||detail.presentedViewController)return NO;
+    if(!ready||exiting||self.presentedViewController||detail.presentedViewController||(!returning&&clock))return NO;
+    if(returning)return YES;
     CGPoint v=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];
     double y=[gesture locationInView:self.view].y;
     down=v.y>fabs(v.x)&&(y<nav.view.frame.origin.y+78||detail->scroll.contentOffset.y<.5);
@@ -161,16 +186,16 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 - (void)returnPan:(UIPanGestureRecognizer *)pan{
     if(pan.state==1){
         [clock invalidate];clock=nil;
-        if(!moving[0])[self measure];
-        grip=progress;interactive=YES;
+        grip=progress;interactive=returning=YES;
     }
     if(!interactive)return;
     CGPoint delta=[pan translationInView:self.view];
-    [self paint:grip-(down?delta.y/236:horizontalSign*delta.x/249)];
+    double length=down?H(nav.view):W(nav.view);
+    [self paint:sheetTravel(grip,down?delta.y:horizontalSign*delta.x,length)];
     if(pan.state<3)return;
     interactive=NO;
     CGPoint velocity=[pan velocityInView:self.view];
-    BOOL back=pan.state==3&&(progress<.68||(down?velocity.y:horizontalSign*velocity.x)>650);
+    BOOL back=pan.state==3&&sheetShouldClose(progress,down?velocity.y:horizontalSign*velocity.x,length);
     if(back)feedback();
     [self driveTo:back?0:1];
 }
@@ -179,6 +204,7 @@ static void openDetailFrom(UIViewController *vc,NSDictionary *record,UIView *ico
     if(vc.presentedViewController)return;
     if(!icon.window||!title.window||!amount.window||!easeOn()){openDetail(vc,record);return;}
     RZRecordFlight *flight=[RZRecordFlight new];
+    flight->backPage=vc.view;
     flight->detail=[Detail new];flight->detail->record=record;
     if([vc isKindOfClass:[LedgerScreen class]])flight->detail.originPage=(LedgerScreen *)vc;
     flight->source[0]=icon;flight->source[1]=title;flight->source[2]=amount;

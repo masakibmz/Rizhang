@@ -28,14 +28,17 @@ static NSString *savingsCaption(long amount,long target){
     double t=clock.targetTimestamp-began;
     if(t>=.48||Hidden||!easeOn()||!saveFeedbackEnabled()){
         [clock invalidate];[self paint:final];
+        if(final>initial)soundCue(RZStashed);
         if(!Demo&&saveFeedbackEnabled())impact();
         return;
     }
     [self paint:savingsAmountAt(initial,final,t)];
 }
 - (void)start{
-    if(!saveFeedbackEnabled())return;
-    if(Hidden||!easeOn()||!value.window||initial==final){if(!Demo)impact();return;}
+    if(!saveFeedbackEnabled()||Hidden||!easeOn()||!value.window||initial==final){
+        if(final>initial)soundCue(RZStashed);
+        if(!Demo&&saveFeedbackEnabled())impact();return;
+    }
     [self paint:initial];began=CACurrentMediaTime();
     motionClock(self,@selector(tick:));
 }

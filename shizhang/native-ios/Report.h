@@ -43,16 +43,16 @@
     if(rule.hidden!=hide)rule.hidden=hide;
 }
 - (void)draw{
-    self.view.backgroundColor=plain();
+    self.view.backgroundColor=pageTint();
     if(!period||!EQ(monthAnchor,Day)){period=prefix(Day,7);months=nil;focus=nil;}
     monthAnchor=Day;window=nil;details=leaving=nil;
     RZMonthTools layout=monthTools(width);
-    tools=block(scroll,box(0,RZReportHeading,width,RZReportTools),plain(),0);
+    tools=block(scroll,box(0,RZReportHeading,width,RZReportTools),pageTint(),0);
     double dateX=layout.margin+layout.arrow;
     monthArrow(tools,box(layout.margin,11,layout.arrow,44),self,@selector(prev:),-1);
     heading=dateTitle(tools,box(dateX,11,layout.next-dateX,44),YES,self,@selector(pickDay));
     monthArrow(tools,box(layout.next,11,layout.arrow,44),self,@selector(prev:),1);
-    addGlassActions(tools,layout.actions,10,self,@selector(search),@selector(settings));
+    pageActions(tools,0,width,self);
     chartChoice=[[UISegmentedControl alloc] initWithItems:@[symbol(@"chart.pie",16),symbol(@"chart.bar",16)]];
     chartChoice.frame=box(layout.chartX,15,layout.chartWidth,36);chartChoice.selectedSegmentIndex=bars?1:0;
     [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[tools addSubview:chartChoice];
@@ -75,7 +75,7 @@
     UITapGestureRecognizer *click=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(point:)];
     click.delegate=self;[click requireGestureRecognizerToFail:press];[graph addGestureRecognizer:click];
     y+=h+11;
-    UIView *strip=block(scroll,box(18,y,width-36,75),alpha(ORANGE,.07),22);
+    UIView *strip=block(scroll,box(18,y,width-36,75),alpha(ORANGE,dark?.14:.095),22);
     metrics=[NSMutableArray new];double w=(width-46)/3;
     for(int i=0;i<3;i++){
        UIButton *b=tap(strip,box(5+i*w,5,w,65),(@[@"支出",@"收入",@"结余"])[i],self,@selector(selectKind:),i);
@@ -87,7 +87,7 @@
     start=y+88;budgetCaption=budgetValue=nil;budgetTrack=budgetBar=nil;
     if(N(Book[@"budget"])>0){
         UIView *budget=tap(scroll,box(18,start,width-36,64),@"查看月度预算",self,@selector(budget),0);
-        budget.backgroundColor=BG;roundView(budget,18);
+        budget.backgroundColor=PAPER;roundView(budget,18);
         budgetCaption=label(budget,box(14,6,W(budget)*.4,31),@"",14,.25,MUTED,0);
         budgetValue=label(budget,box(W(budget)*.41,5,W(budget)*.59-14,32),@"",18,.48,INK,2);
         budgetTrack=block(budget,box(14,44,W(budget)-28,6),alpha(MUTED,.14),3);

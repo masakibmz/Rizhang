@@ -1,7 +1,7 @@
 #pragma once
 typedef struct {double x,y,w,h,gap;} RZWalletGrid;
 static double savingsSpace(double height,double bottom,double card){
-    return hi(46,lo(60,height-bottom-188-card-50-14));
+    return hi(46,lo(60,height-bottom-194-card-50-14));
 }
 // Match the savings row margins. More accounts add rows, never shrink cards.
 static RZWalletGrid walletGrid(double width,double first){
@@ -92,7 +92,13 @@ static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,in
     long rankA=walletRank(s,index,a),rankB=walletRank(s,index,b);
     double from=lo(s.peers,rankA),to=lo(s.peers,rankB);
     double depth=from+(to-from)*blend;
-    double visible=(rankA<=s.peers?1-blend:0)+(rankB<=s.peers?blend:0);
+    double visible=rankA<=s.peers&&rankB<=s.peers?1:0;
+    // Keep the rear ink opaque against the moving cards. At the
+    // half-way frame a fading duplicate must not show through a balance.
+    if(!visible){
+        double phase=rankA<=s.peers?t:rankB<=s.peers?1-t:1;
+        visible=1-walletEase((phase-.08)/.26);
+    }
     double angleA=rankA==1?.045:rankA==2?-.047:0;
     double angleB=rankB==1?.045:rankB==2?-.047:0;
     double theta=motion?angleA+(angleB-angleA)*blend:0;
@@ -108,7 +114,10 @@ static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,in
         y+=(base-y-9)*lift;
         theta+=(side*.095-.023*hi(-1,lo(1,pull.grip))-theta)*lift;
         face=hi(face,walletEase((lift-.08)/.6));
-        visible=hi(visible,walletEase(lift*3));
+        // A pass entering a one-header deck is revealed from underneath
+        // the foreground card. It is opaque before the hand-off.
+        if(rankA<=s.peers&&rankB<=s.peers)visible=1;
+        else visible=walletEase((rankA<=s.peers?1-t:t)*6);
     }
     return (RZStackPose){dx+walletEdge(s,position),y,scale,0,0,theta,visible,depth,face,lift};
 }
