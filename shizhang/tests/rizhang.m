@@ -346,6 +346,91 @@ static int checkRepayment(void){
   puts("PASS: repayment shortcuts, eligible accounts, isolated drafts, fees and reversal.");
   return 0;
 }
+static int checkLookupIndexes(void){
+    Book=blankBook();
+    NSMutableArray *rows=[NSMutableArray new];
+    NSArray *dates=@[@"2026-11-01 00:00:00",@"2026-11-01 00:00:00",@"2026-12-01 00:00:00",
+                     @"2026-12-03 23:59:59",@"2027-01-01 11:12:13",@"2026-12-01 00:00:00"];
+    for(int j=0;j<96;j++){
+        NSMutableDictionary *r=newRow();
+        r[@"date"]=dates[j%6];r[@"from"]=j%2?@"现金":@"卡";r[@"amount"]=@(100+j);
+        if(j%4==1){r[@"type"]=@"转账";r[@"to"]=@"卡";r[@"fee"]=@2;}
+        if(j%4==2){r[@"type"]=@"还款";r[@"to"]=@"卡";}
+        if(j%4==3)r[@"type"]=@"收入";
+        [rows addObject:r];
+    }
+    for(int ordered=0;ordered<2;ordered++){
+        TEST(commit(@{@"rows":ordered?sortedRows(rows):[rows copy]}));
+        TEST(descendingDates(ROWS)==ordered);
+        for(NSString *match in @[@"2026-10",@"2026-11",@"2026-11-01",@"2026-11-30",@"2026-12",@"2026-12-01",
+                                  @"2026-12-03",@"2026-12-04",@"2027-01-01",@"2027-01",@"2027-02",@"2027"]){
+            NSMutableArray *slow=[NSMutableArray new];
+            for(NSDictionary *r in ROWS)if([r[@"date"] hasPrefix:match])[slow addObject:r];
+            TEST([slow isEqual:rowsFor(match)]);
+        }
+        for(NSString *name in @[@"卡",@"现金",@"空账户"]){
+            NSMutableArray *slow=[NSMutableArray new];
+            for(NSDictionary *r in ROWS)if(EQ(r[@"from"],name)||EQ(r[@"to"],name))[slow addObject:r];
+            TEST([slow isEqual:rowsForAccount(name)]);
+        }
+        TEST([catalog()[@"names"] isEqual:accountIndex()[@"names"]]);
+        TEST([catalog()[@"flows"] isEqual:accountIndex()[@"flows"]]);
+        NSArray *a=monthWindow(@[@"2026-11",@"2026-12"],NO);
+        NSArray *b=monthWindow(@[@"2026-12",@"2027-01"],NO);
+        TEST(a[1]==b[0]&&[a[0] isEqual:reportData(rowsFor(@"2026-11"),NO)]);
+        NSArray *income=monthWindow(@[@"2026-12"],YES);
+        TEST([income[0] isEqual:reportData(rowsFor(@"2026-12"),YES)]);
+    }
+    NSDictionary *before=Book;
+    NSMutableDictionary *add=newRow();add[@"date"]=@"2027-03-09 18:00:00";add[@"from"]=@"新账户";add[@"amount"]=@123;
+    TEST(!rowsFor(@"2027-03").count&&!rowsForAccount(@"新账户").count);
+    TEST(saveRow(add,NO)&&rowsFor(@"2027-03-09").count==1&&rowsForAccount(@"新账户").count==1);
+    TEST(N(monthWindow(@[@"2027-03"],NO)[0][@"net"])==123);
+    TEST(undoSavedEntry(before,Book)&&!rowsFor(@"2027-03").count&&!rowsForAccount(@"新账户").count);
+    TEST(!N(monthWindow(@[@"2027-03"],NO)[0][@"net"]));
+    Hidden=NO;
+    TEST(EQ(calendarFigure(2650,NO),@"−26.50")&&EQ(calendarFigure(1900,YES),@"+19"));
+    TEST(EQ(calendarFigure(-300,NO),@"退3")&&EQ(calendarFigure(1230000,YES),@"+1.2万"));
+    Hidden=YES;TEST(EQ(calendarFigure(9900,YES),@"•••")&&EQ(calendarFigure(123,NO),@"•••"));Hidden=NO;
+    puts("PASS: sorted and legacy date lookups, equal times, refunds, overlapping months, account history, cache invalidation and privacy.");
+    return 0;
+}
+static int checkDueDay(void){
+    Book=blankBook();
+    NSString *day=@"2026-12-19",*now=@"2026-12-19 08:23:11",*card=@"信用测试",*other=@"测试白条",*payer=@"可用卡";
+    NSDictionary *bill=@{@"due":day,@"amount":@26000,@"id":@"cycle-A",@"since":@"2026-12-02",@"notify":@NO};
+    NSDictionary *first=@{@"type":@2,@"statement":bill};
+    NSDictionary *second=@{@"type":@4,@"statement":@{@"due":day}};
+    TEST(configureAccount(card,first,@"430")&&configureAccount(other,second,@"25"));
+    TEST(configureAccount(payer,@{@"type":@1},@"300")&&configureAccount(@"小额",@{@"type":@1},@"8"));
+    TEST(configureAccount(@"未填",@{@"type":@1},@""));
+    TEST(todayCreditKeys(day).count==2&&shouldPresentCredit(day,0));
+    TEST(!shouldPresentCredit(day,civilDay(day))&&!shouldPresentCredit(@"2026-12-18",0));
+    TEST(!shouldPresentCredit(@"2026-12-27",0)&&!shouldPresentCredit(@"2027-01-19",0));
+    TEST(setAccountRemoved(other,YES)&&todayCreditKeys(day).count==1&&setAccountRemoved(other,NO));
+    NSDictionary *baseline=Book;
+    TEST(postDuePayment(Book,day,card,@"小额",26000,now,NULL)&&postDuePayment(Book,day,card,@"未填",100,now,NULL));
+    TEST(postDuePayment(Book,day,card,payer,26001,now,NULL)&&postDuePayment(Book,day,card,other,100,now,NULL));
+    TEST(postDuePayment(Book,day,card,payer,100,@"2026-12-20 00:00:00",NULL)&&postDuePayment(Book,day,other,payer,0,now,NULL));
+    TEST(baseline==Book&&!ROWS.count&&currentFunds(payer)==30000);
+    NSString *posted=nil;
+    TEST(!postDuePayment(baseline,day,card,payer,6000,now,&posted)&&EQ(posted,ROWS.firstObject[@"id"]));
+    TEST(EQ(ROWS.firstObject[@"date"],now)&&EQ(ROWS.firstObject[@"statementID"],bill[@"id"]));
+    TEST(creditDueOn(card,day)&&outstandingCredit(card,bill)==20000);
+    TEST(postDuePayment(baseline,day,card,payer,6000,now,NULL)&&ROWS.count==1);
+    TEST(!postDuePayment(Book,day,card,payer,20000,now,NULL));
+    TEST(!creditDueOn(card,day)&&currentFunds(payer)==4000&&currentFunds(card)==-17000);
+    TEST(!outstandingCredit(card,bill)&&cardPayments(card).count==2&&todayCreditKeys(day).count==1);
+    TEST(!sum(ROWS,nil).out&&!sum(ROWS,nil).in&&!budgetSpent(ROWS));
+    TEST(postDuePayment(Book,day,card,payer,1,now,NULL)&&ROWS.count==2);
+    NSDictionary *prior=Book;
+    TEST(!postDuePayment(prior,day,other,payer,2500,now,NULL)&&currentFunds(payer)==1500);
+    TEST(!todayCreditKeys(day).count&&paymentOnDay(other,day));
+    TEST(undoSavedEntry(prior,Book)&&creditDueOn(other,day)&&currentFunds(payer)==4000);
+    TEST(currentFunds(card)==-17000&&cardPayments(card).count==2);
+    puts("PASS: due-day only, once per day, multi-card, unknown amount, insufficient funds, partial and full repayment, duplicate/stale protection, undo.");
+    return 0;
+}
 static int checkDrafts(void){
   NSString *browse=Day;
   for(NSString *past in @[@"2001-12-26",@"1998-02-01",@"2099-10-31"]){
@@ -719,6 +804,8 @@ int main(int argc,char **argv){
   TEST(checkGoalPlans()==0);
   TEST(checkSavingsLimits()==0);
   TEST(checkRepayment()==0);
+  TEST(checkLookupIndexes()==0);
+  TEST(checkDueDay()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
   TEST(checkEffects()==0);

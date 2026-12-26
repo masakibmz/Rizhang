@@ -45,6 +45,19 @@ static RZMonthTools monthTools(double w){
     return (RZMonthTools){RZPageInset,RZPageInset+2*RZAction,w-RZPageInset-chartWidth,chartWidth};
 }
 static double reportToolsY(double offset){return RZReportHeading+offset;}
+enum { RZCalendarBoth,RZCalendarOut,RZCalendarIn };
+typedef struct {double height,side,iconY,amountY,line,number,content;int scroll;} RZCalendarRows;
+static RZCalendarRows calendarRows(double viewport,double cell,long weeks,int both){
+    // Allocate the exact available height before enabling scrolling. When
+    // every week fits there must be no tiny draggable remainder.
+    double fit=(viewport-4)/weeks;
+    int scroll=fit<(both?58:52);
+    double h=scroll?(both?70:64):lo(96,fit);
+    double number=h>=65?18:16,line=both?(h>=67?14:12):16;
+    double amountY=h-3-line*(both?2:1);
+    double side=lo(23,lo((cell-4)*.5,amountY-number-1));
+    return (RZCalendarRows){h,side,(number+amountY-side)*.5,amountY,line,number,scroll?h*weeks+4:viewport,scroll};
+}
 static double reportDetailsOffset(double start){return hi(0,start-RZReportHeading-RZReportTools-6);}
 
 // Decide once when the pan starts. Diagonal and vertical drags belong to

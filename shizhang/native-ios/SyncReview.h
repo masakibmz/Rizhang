@@ -71,15 +71,15 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         y=noteLine(scroll,y,width,F(@"有 %ld 笔由旧版导入。会补齐原始字段，金额和笔数不变。",N(plan[@"hydrate"])),NO);
     if(ok&&(updates.count||conflicts.count)){
         if(updates.count){
-            button(scroll,box(18,y,w,39),F(@"查看 %lu 笔钱迹变更  ›",updates.count),ORANGE,15,self,@selector(diff:),0);
-            y+=42;
+            chevronButton(scroll,box(18,y,w,44),F(@"查看 %lu 笔钱迹变更",updates.count),@"chevron.right",ORANGE,15,self,@selector(diff:),0);
+            y+=47;
             UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:@[@"只补新增",@"同步钱迹变更"]];
             seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=changed?1:0;
             [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=43;
         }
         if(conflicts.count){
-            button(scroll,box(18,y,w,39),F(@"查看 %lu 笔本机冲突  ›",conflicts.count),ORANGE,15,self,@selector(diff:),1);
-            y+=42;
+            chevronButton(scroll,box(18,y,w,44),F(@"查看 %lu 笔本机冲突",conflicts.count),@"chevron.right",ORANGE,15,self,@selector(diff:),1);
+            y+=47;
             UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:@[@"保留本机修改",@"用文件覆盖"]];
             seg.tag=1;seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=overwrite?1:0;
             [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=43;
@@ -89,7 +89,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
     if(ok&&[plan[@"candidates"] count]){
         NSUInteger n=[plan[@"candidates"] count];
         y=noteLine(scroll,y,width,F(@"%lu 笔和已标记回导的本机账单完全匹配。有关联时会沿用钱迹 ID，避免金额重复累计。",n),NO);
-        button(scroll,box(18,y,w,37),@"核对可能回导的账单  ›",ORANGE,15,self,@selector(diff:),2);y+=40;
+        chevronButton(scroll,box(18,y,w,44),@"核对可能回导的账单",@"chevron.right",ORANGE,15,self,@selector(diff:),2);y+=47;
         UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:@[@"视为不同账单",@"关联已回导账单"]];
         seg.tag=2;seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=linkReturns?1:0;
         [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=45;

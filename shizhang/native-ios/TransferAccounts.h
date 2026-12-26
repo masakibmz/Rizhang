@@ -4,7 +4,8 @@
 @interface RZTransferAccounts:UIView{
     UIButton *rows[2],*swap,*savingsChoice;
     UILabel *roles[2],*values[2];
-    UIImageView *arrow;
+    UIImageView *arrow,*methodCaret;
+    UILabel *methodTitle;
     CADisplayLink *clock;
     double progress,start,targetPosition,began,duration;
 }
@@ -51,8 +52,10 @@
     swap.accessibilityLabel=F(@"切换转账方向，当前从%@转到%@",values[upward?1:0].text,values[upward?0:1].text);
     NSInteger mode=savingsFlow(draft,self.physical);
     NSString *title=mode>0?@"原账户留存":mode<0?@"释放留存":@"实际转账";
-    [savingsChoice setTitle:F(@"%@ ⌄",title) forState:0];
-    savingsChoice.accessibilityLabel=F(@"存款方式，%@",title);
+    if(savingsChoice){
+        methodTitle.text=title;fitChevron(methodTitle,methodCaret);
+        savingsChoice.accessibilityLabel=F(@"存款方式，%@",title);
+    }
 }
 - (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner{
     double w=W(self),h=H(self),side=transferIconSide(h);
@@ -78,7 +81,9 @@
         arrow=glyph(disc,disc.bounds,@"arrow.down",face*.53,ORANGE);
         if(savingsDirection(draft)){
             double span=lo(121,(w-hit)*.5-12);
-            savingsChoice=button(self,box(8,h*.5-21,span,42),@"",ORANGE,13,owner,@selector(savingsMethod),0);
+            savingsChoice=tap(self,box(8,h*.5-22,span,44),@"",owner,@selector(savingsMethod),0);
+            methodTitle=label(savingsChoice,savingsChoice.bounds,@"",13,.26,ORANGE,1);
+            methodCaret=glyph(savingsChoice,savingsChoice.bounds,@"chevron.down",10,ORANGE);
             savingsChoice.backgroundColor=PAPER;roundView(savingsChoice,16);
         }
     }else{

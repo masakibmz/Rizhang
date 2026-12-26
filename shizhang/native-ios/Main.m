@@ -4,6 +4,7 @@
 #import "Transfer.h"
 #import "CreditReminders.h"
 #import "PersonalBalances.h"
+#import "CreditDueSheet.h"
 
 // UIKit owns selection, the liquid indicator, tab gestures and accessibility.
 // No overlay is placed on the system tab bar.
@@ -140,13 +141,31 @@ static LedgerTabs *makeTabs(void){
 @implementation LedgerDelegate @end
 @interface LedgerSceneDelegate : UIResponder <UIWindowSceneDelegate>{
     long activity;
+    NSString *checkedDay;
 }
 @property(strong) UIWindow *window;
 @end
 @implementation LedgerSceneDelegate
+- (void)checkCredit:(NSNumber *)token{
+    if(N(token)!=activity||Demo||ReadError)return;
+    NSString *day=today();
+    NSInteger seen=[[NSUserDefaults standardUserDefaults] integerForKey:duePromptPreference];
+    if(!shouldPresentCredit(day,seen))return;
+    // Do not displace launch warnings, an existing editor, an interactive
+    // transition, or the opportunity to undo a transaction.
+    if(!Tabs.view.window||Tabs.presentedViewController||dayFlight||saveConfirmation){
+        [self performSelector:@selector(checkCredit:) withObject:token afterDelay:1.5];return;
+    }
+    RZTodayCredit *prompt=[RZTodayCredit new];prompt->day=day;
+    showSheet(Tabs,prompt);
+}
 - (void)runPlans:(NSNumber *)token{
     if(N(token)!=activity||Demo)return;
     NSString *now=stamp([NSDate date]);
+    if(!EQ(checkedDay,prefix(now,10))){
+        checkedDay=prefix(now,10);
+        [self performSelector:@selector(checkCredit:) withObject:token afterDelay:.45];
+    }
     double delay=hi(1,60-N(piece(now,17,2)));
     if(saveConfirmation)delay=6;
     else if(savingPlans().count){
@@ -166,7 +185,7 @@ static LedgerTabs *makeTabs(void){
     [self performSelector:@selector(runPlans:) withObject:token afterDelay:delay];
 }
 - (void)sceneDidBecomeActive:(id)scene{
-    activity++;[self runPlans:@(activity)];setCueForeground(YES);
+    activity++;checkedDay=nil;[self runPlans:@(activity)];setCueForeground(YES);
 }
 - (void)sceneWillResignActive:(id)scene{activity++;setCueForeground(NO);}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{

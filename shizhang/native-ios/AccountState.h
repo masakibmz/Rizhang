@@ -51,7 +51,7 @@ static NSDictionary *creditStatement(NSString *key){
 static long outstandingCredit(NSString *key,NSDictionary *bill){
     long value=N(bill[@"amount"]);NSString *cycle=text(bill[@"id"]);
     if(!cycle.length||!value)return value;
-    for(NSDictionary *r in ROWS)if(EQ(r[@"type"],@"还款")&&EQ(r[@"to"],key)&&EQ(r[@"statementID"],cycle)){
+    for(NSDictionary *r in rowsForAccount(key))if(EQ(r[@"type"],@"还款")&&EQ(r[@"to"],key)&&EQ(r[@"statementID"],cycle)){
         value-=balanceChange(r,key);
         if(value<=0)return 0;
     }

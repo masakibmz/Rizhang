@@ -37,7 +37,7 @@ syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',sysl
 for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
-syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UIGraphicsImageRenderer')
+syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UIGraphicsImageRenderer UIAction UIMenu')
 # Text-based API interfaces for the linker only. No framework code is redistributed.
 for name,(path,func,classes) in syslibs.items():
     path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
@@ -94,7 +94,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.20',CFBundleVersion='37',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.21',CFBundleVersion='38',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={

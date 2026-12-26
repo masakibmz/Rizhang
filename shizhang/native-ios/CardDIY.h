@@ -4,15 +4,13 @@
 static NSString *passCount(NSString *key){
     NSDictionary *bill=creditStatement(key);
     if(text(bill[@"due"]).length&&outstandingCredit(key,bill)>0)return creditDueCaption(bill,today());
-    return F(@"%ld 笔",N(catalog()[@"names"][key]));
+    return F(@"%lu 笔",rowsForAccount(key).count);
 }
-static void passBrand(UIView *host,NSDictionary *spec,NSString *name,double x,double y,double side,UIColor *ink){
+static UIView *passBrand(UIView *host,NSDictionary *spec,NSString *name,double x,double y,double side,UIColor *ink){
     NSString *badge=cardIssuer(spec,name);
-    if(RZLibrary[@"logos"][badge])tile(host,x,y,side,badge);
-    else{
-        long kind=N(spec[@"type"]);
-        glyph(host,box(x,y,side,side),kind==3?@"banknote":kind==1?@"building.columns":@"creditcard",side*.70,ink);
-    }
+    if(RZLibrary[@"logos"][badge])return tile(host,x,y,side,badge);
+    long kind=N(spec[@"type"]);
+    return glyph(host,box(x,y,side,side),kind==3?@"banknote":kind==1?@"building.columns":@"creditcard",side*.70,ink);
 }
 static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSString *account,NSString *name,
                             NSString *unit,NSString *value,NSString *count,BOOL known,UIColor *ink){
@@ -20,7 +18,6 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
     NSString *title=kindTitle(kind),*caption=creditType(kind)||savingsType(kind)?fundName(kind):@"可支配余额";
     double w=W(face),h=H(face);
     UIColor *muted=alpha(ink,.85);
-    passBrand(identity,spec,account,20,14,32,ink);
     UILabel *owner=label(identity,box(62,9,w*.44-34,41),name,19,.56,ink,0);
     owner.minimumScaleFactor=.56;
     if(!EQ(name,title))label(face,box(w-117,12,63,36),title,13,.27,muted,2);
@@ -76,6 +73,7 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
     UIView *last=preview.subviews.lastObject;
     UIImage *image=coverImage(selection);
     UIView *paper=passArtwork(preview,preview.bounds,spec,account,image);
+    passBrand(paper,spec,account,20,14,32,passInk(spec,account,image));
     printPass(paper,paper,spec,account,name,spec[@"displayCurrency"],value,count,known,passInk(spec,account,image));
     if(!last)return;
     if(!easeOn()){[last removeFromSuperview];return;}

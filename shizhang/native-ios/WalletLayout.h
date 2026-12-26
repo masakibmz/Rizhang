@@ -61,27 +61,73 @@ static CGPoint walletProject(CATransform3D m,CGPoint p){
 typedef struct {
     long count,peers;
     double top,card,span,band,stride,end,width;
+    double tilt,heading,logo;
 } RZWalletStack;
 typedef struct {double grip;} RZWalletPull;
 typedef struct {double dx,center,scale,pitch,yaw,roll,alpha,depth,face,lift;} RZStackPose;
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
     double width=h*1.605+38,end=height-bottom-16,room=hi(0,end-top);
     double minH=width*.74/1.605;
+    // Keep the original front card size. Use the spare space above and
+    // below the deck for the additional named row before tightening gaps.
     long peers=count<=1?0:count>2&&room-minH>=129?2:1;
     double span=peers?lo(width*.858,hi(width*.74,(room-20-55*peers)*1.605)):width-38;
     double cardHeight=span/1.605;
     double band=peers?hi(42,lo(width*.166,(room-cardHeight-20)/peers)):0;
     double inset=hi(9,lo(peers==2?24:42,(room-cardHeight-peers*band)*.32));
-    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(135,span*.78),end,width};
+    double tilt=1,heading=30,logo=32;
+    double scale=span/(width-38);
+    double minimum=.043*cardHeight*.5+23*scale;
+    if(count>=4&&room-cardHeight>=3*minimum+4){
+        peers=3;
+        double extra=room-cardHeight;
+        band=hi(minimum,lo(58,extra*.29));
+        inset=lo(22,(extra-3*band)*.42);
+        tilt=walletClamp((band-27)/37);
+        double available=(band-.043*cardHeight*.5)/scale;
+        heading=lo(26,hi(11.5,available*.49));
+        logo=lo(32,hi(18,available*.68));
+    }
+    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(135,span*.78),end,width,tilt,heading,logo};
 }
 static double walletEdge(RZWalletStack s,double p){
     return s.count>=3?0:(hi(0,lo(s.count-1,p))-p)*s.stride;
 }
 static long walletWrap(long i,long n){return n>0?(i%n+n)%n:0;}
+// Keep both directions adjacent to the current card. The third header
+// shows the next-but-one account. Never repeat one to fill a short deck.
+static long walletSeat(RZWalletStack s,long front,long depth){
+    return walletWrap(front+(depth==2?-1:depth==3?2:depth),s.count);
+}
+static int walletNearDeck(RZWalletStack s,long index,long front){
+    long ahead=walletWrap(index-front,s.count);
+    return ahead<=4||ahead>=s.count-3;
+}
 static long walletRank(RZWalletStack s,long index,long focus){
-    if(index==walletWrap(focus,s.count))return 0;
-    if(index==walletWrap(focus+1,s.count))return 1;
-    return index==walletWrap(focus-1,s.count)?2:3;
+    long offset=walletWrap(index-focus,s.count);
+    if(offset<=1)return offset;
+    if(offset==s.count-1)return 2;
+    return offset==2?3:4;
+}
+static double walletRestRoll(RZWalletStack s,long rank){
+    return s.tilt*(rank==1?.045:rank==2?-.047:rank==3?.017:0);
+}
+// During a drag the two adjacent resting stacks cover at most five
+// distinct slots. Include the previous window to hide departed views
+// even after a dropped frame or a jump across the wrap-around.
+enum { RZDealWindow=5, RZDealLimit=2*RZDealWindow };
+static int walletDealIndices(RZWalletStack s,double before,double after,long *slots){
+    long a=(long)floor(before)-1,b=(long)floor(after)-1;
+    int n=0;
+    for(int window=0;window<(a==b?1:2);window++){
+        long first=window?b:a;
+        for(int k=0;k<RZDealWindow&&n<s.count;k++){
+            long i=walletWrap(first+k,s.count);int j=0;
+            while(j<n&&slots[j]!=i)j++;
+            if(j==n)slots[n++]=i;
+        }
+    }
+    return n;
 }
 static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,int motion,RZWalletPull pull){
     if(s.count<=1)return (RZStackPose){0,s.top+s.card*.5,1,0,0,0,1,0,1,0};
@@ -99,8 +145,11 @@ static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,in
         double phase=rankA<=s.peers?t:rankB<=s.peers?1-t:1;
         visible=1-walletEase((phase-.08)/.26);
     }
-    double angleA=rankA==1?.045:rankA==2?-.047:0;
-    double angleB=rankB==1?.045:rankB==2?-.047:0;
+    // With exactly four accounts the departing third card is also the
+    // incoming fourth. Cross its depth boundary with no overlapping text.
+    if(s.count==4&&s.peers==3&&rankA==2&&rankB==3)
+        visible=1-walletEase(((t<.5?t:1-t)-.08)/.26);
+    double angleA=walletRestRoll(s,rankA),angleB=walletRestRoll(s,rankB);
     double theta=motion?angleA+(angleB-angleA)*blend:0;
     double base=s.top+s.peers*s.band+s.span/3.21;
     double dx=s.span*.54*sin(theta),y=base-depth*s.band;
@@ -155,7 +204,7 @@ static RZStackPose walletMiniPose(RZWalletGrid g,long index,double width){
 static double walletRange(double x,double a,double b){return walletEase((x-a)/(b-a));}
 static double walletMix(double a,double b,double t){return a+(b-a)*t;}
 static const double walletInsertSeconds=.56;
-// New pass enters on the near side of the stack. The two old passes
+// New pass enters on the near side of the stack. The existing passes
 // separate a fraction earlier, then bear its weight as it lands.
 static RZStackPose walletInsertAt(RZWalletStack s,long index,long front,double time){
     RZStackPose p=walletPose(s,index,front,1);
@@ -172,11 +221,12 @@ static RZStackPose walletInsertAt(RZWalletStack s,long index,long front,double t
         p.scale*=1-.072*air+.027*sin(3.141592653589793*walletRange(t,.1,.75));
         p.lift=air*.86;
     }else{
-        double wait=1-walletRange(t,p.depth==1?.08:0,p.depth==1?.69:.58);
+        double wait=1-walletRange(t,p.depth==1?.08:0,p.depth==1?.69:p.depth==2?.58:.51);
         p.center+=wait*s.band+seat*(p.depth==1?2.7:1.4);
-        p.dx*=1-wait;
-        p.scale*=1+.044*wait;
-        p.roll=walletMix(p.roll,p.depth==1?0:.045,wait);
+        double prior=walletRestRoll(s,(long)p.depth-1);
+        p.dx=walletMix(p.dx,s.span*.54*sin(prior),wait);
+        p.scale+=s.span/(s.card*1.605)*.043*wait;
+        p.roll=walletMix(p.roll,prior,wait);
         if(p.depth==1)p.face=wait;
     }
     return p;

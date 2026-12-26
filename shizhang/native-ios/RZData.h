@@ -127,7 +127,7 @@ static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);ret
 static BOOL creditType(long n){return n==2||n==4;}
 static BOOL savingsType(long n){return n==5;}
 static NSString *fundName(long n){return creditType(n)?@"总待还":savingsType(n)?@"存款余额":@"当前余额";}
-static long netFor(NSString *a){return N(catalog()[@"flows"][a]);}
+static long netFor(NSString *a){return N(accountIndex()[@"flows"][a]);}
 // b24 stored available limits in balances. They cannot tell us how much
 // was borrowed. Keep that field intact and use a separate signed baseline.
 static id baseForAccount(NSString *a){

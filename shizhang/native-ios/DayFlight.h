@@ -51,9 +51,10 @@ static RZDayFlight *dayFlight;
     grid.frame=self.bounds;lines.frame=self.bounds;
     UIButton *cell=month->page.cells[targetDate];
     double cy=cell.center.y;
-    if(cy<grid.contentOffset.y+H(cell)*.5)placeScroll(grid,cy-H(cell)*.5-6);
-    else if(cy>grid.contentOffset.y+H(grid)-H(cell)*.5)placeScroll(grid,cy+H(cell)*.5+6-H(grid));
-    anchor=[cell convertPoint:(CGPoint){W(cell)*.5,H(cell)*.5+1} toView:self];
+    UIScrollView *dates=month->page.calendarGrid;
+    if(cy<dates.contentOffset.y+H(cell)*.5)placeScroll(dates,cy-H(cell)*.5-2);
+    else if(cy>dates.contentOffset.y+H(dates)-H(cell)*.5)placeScroll(dates,cy+H(cell)*.5+2-H(dates));
+    anchor=[cell convertPoint:(CGPoint){W(cell)*.5,month->page.calendarIconY} toView:self];
     icons=[NSMutableArray new];
     for(UIView *icon in daily->page.rowIcons){
         double top=icon.superview.frame.origin.y-lines.contentOffset.y;
@@ -162,7 +163,7 @@ static void pinchLedger(UIPinchGestureRecognizer *g,BOOL month){
     if(g.state==1){
         pinchDate=Day;
         if(month){
-           LedgerHome *calendar=screens[1];CGPoint pt=[g locationInView:calendar->page.list];
+           LedgerHome *calendar=screens[1];CGPoint pt=[g locationInView:calendar->page.calendarGrid];
            double nearest=1e12;
            for(NSString *date in calendar->page.cells){
                UIButton *cell=calendar->page.cells[date];

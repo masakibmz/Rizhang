@@ -275,7 +275,7 @@ static char volumeObservation;
         UIView *ico=block(card,box(15,13+i*58,32,32),i==0?GREEN:i==1?ORANGE:rgb(0x4C8EED),10);
         glyph(ico,ico.bounds,(@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill"])[i],16,WHITE);
         label(card,box(59,i*58,109,58),names[i],16,.2,INK,0);
-        label(card,box(170,i*58,w-188,58),F(@"%@  ›",values[i]),15,.07,MUTED,2);
+        trailingValue(card,box(170,i*58,w-188,58),values[i],15,.07,MUTED);
         tap(card,box(0,i*58,w,58),names[i],self,@selector(setting:),i);
     }
     y+=192;
@@ -284,7 +284,7 @@ static char volumeObservation;
         removed.backgroundColor=PAPER;roundView(removed,18);
         glyph(removed,box(14,0,34,56),@"arrow.uturn.backward.circle",21,ORANGE);
         label(removed,box(59,0,w-158,56),@"已删除账户",16,.2,INK,0);
-        label(removed,box(w-93,0,77,56),F(@"%lu 个  ›",removedAccounts().count),15,.15,MUTED,2);
+        trailingValue(removed,box(w-93,0,77,56),F(@"%lu 个",removedAccounts().count),15,.15,MUTED);
         y+=70;
     }
     UIView *style=block(scroll,box(18,y,w,71),PAPER,20);

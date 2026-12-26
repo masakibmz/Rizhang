@@ -97,7 +97,7 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
                 tile(card,14,p+10,34,key);
                 NSString *title=categoryTitle(type,nil,key);
                 label(card,box(59,p,w-174,54),title,16,.29,INK,0);
-                label(card,box(w-112,p,96,54),F(@"%ld 笔   ›",N(stats[@"byCategory"][type][key])),14,.15,MUTED,2);
+                trailingValue(card,box(w-112,p,96,54),F(@"%ld 笔",N(stats[@"byCategory"][type][key])),14,.15,MUTED);
                 tap(card,box(0,p,w,54),title,self,@selector(category:),links.count);[links addObject:@[type,key]];
             }
             y+=H(card)+14;
@@ -109,7 +109,7 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
             NSString *key=months[j];NSDictionary *record=stats[@"months"][key];double p=j*73;
             if(j)separator(card,15,p);
             label(card,box(15,p+8,w*.60,25),key,17,.43,INK,0);
-            label(card,box(w-120,p+8,104,25),F(@"%ld 笔   ›",N(record[@"count"])),14,.17,MUTED,2);
+            trailingValue(card,box(w-120,p+8,104,25),F(@"%ld 笔",N(record[@"count"])),14,.17,MUTED);
             label(card,box(15,p+36,w-28,25),F(@"收入 %@    支出 %@",money(N(record[@"income"])),money(N(record[@"expense"]))),14,.16,MUTED,0);
             tap(card,box(0,p,w,73),key,self,@selector(month:),j);
         }
@@ -121,7 +121,7 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
             UIView *v=block(scroll,box(18,y,w,68),PAPER,17);
             label(v,box(15,9,w*.47,23),name,16,.36,INK,0);
             label(v,box(15,33,w*.47,23),F(@"%ld 笔流水",N(stats[@"names"][name])),13,.1,MUTED,0);
-            label(v,box(w*.49,12,w*.51-15,43),F(@"%@   ›",money(N(stats[@"flows"][name]))),17,.35,INK,2);
+            trailingValue(v,box(w*.49,12,w*.51-15,43),money(N(stats[@"flows"][name])),17,.35,INK);
             tap(v,v.bounds,name,self,@selector(account:),0);y+=78;
         }
         if(N(stats[@"noAccount"])){
@@ -163,9 +163,8 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
 }
 - (void)month:(UIButton *)sender{openList(self,rowsFor(sender.accessibilityLabel),sender.accessibilityLabel);}
 - (void)account:(UIButton *)sender{
-    NSMutableArray *list=[NSMutableArray new];NSString *name=sender.accessibilityLabel;
-    for(NSDictionary *r in ROWS)if(EQ(r[@"from"],name)||EQ(r[@"to"],name))[list addObject:r];
-    openList(self,list,name);
+    NSString *name=sender.accessibilityLabel;
+    openList(self,rowsForAccount(name),name);
 }
 @end
 static void openProfile(UIViewController *vc){showSheet(vc,[BookOverview new]);}

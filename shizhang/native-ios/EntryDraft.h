@@ -36,6 +36,7 @@ static void prepareRepayment(NSMutableDictionary *item,NSString *recipient,NSStr
     item[@"type"]=@"还款";item[@"from"]=from;item[@"to"]=to;
     item[@"category"]=@"";item[@"sub"]=@"";
 }
+#import "CreditDue.h"
 static NSString *entryTimestamp(NSString *prior,NSString *picked,BOOL timeOnly){
     // Preserve the imported seconds when the user only changes the day.
     if(!timeOnly)return F(@"%@ %@",prefix(picked,10),piece(prior,11,8));

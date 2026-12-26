@@ -55,7 +55,7 @@ static RZSaveBanner *saveConfirmation;
 static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,LedgerScreen *page,NSString *action){
     [saveConfirmation expire];
     if(saved!=Book||!Tabs.view.window||Tabs.presentedViewController!=page.navigationController||page.presentedViewController||
-        (Tabs.selectedIndex!=RZDayTab&&Tabs.selectedIndex!=RZWalletTab))return;
+        (!page&&Tabs.selectedIndex!=RZDayTab&&Tabs.selectedIndex!=RZWalletTab))return;
     UIView *host=page?page.view:Tabs.view;
     double bottom=page?H(host)-hi(8,host.safeAreaInsets.bottom):[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
     if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
@@ -706,8 +706,8 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     NSDictionary *original=catalog()[@"byId"][record[@"ref"]];
     NSArray *links=original?@[original]:catalog()[@"refunded"][record[@"id"]];
     for(NSDictionary *r in links){
-        NSString *caption=F(@"%@   %@   %@   ›",original?@"查看原支出":@"关联退款",prefix(r[@"date"],10),money(CENTS(r)));
-        UIButton *link=button(metaPanel,box(17,y,width-34,51),caption,INK,15,self,@selector(linked:),0);
+        NSString *caption=F(@"%@   %@   %@",original?@"查看原支出":@"关联退款",prefix(r[@"date"],10),money(CENTS(r)));
+        UIButton *link=chevronButton(metaPanel,box(17,y,width-34,51),caption,@"chevron.right",INK,15,self,@selector(linked:),0);
         link.accessibilityLabel=r[@"id"];link.backgroundColor=PAPER;roundView(link,16);y+=61;
     }
     UIButton *b=button(metaPanel,box(17,y,width-34,52),@"删除账单",[UIColor systemRedColor],17,self,@selector(askDelete),0);b.backgroundColor=PAPER;roundView(b,18);

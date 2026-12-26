@@ -92,7 +92,7 @@ static NSString *savingsCaption(long amount,long target){
     NSString *help=physical?@"适用于已经实际划转的资金。日账只记账，不会发起银行转账。":withdrawal?@"释放各账户的留存，增加可支配余额，实际余额不变。":@"资金仍在原账户。已存部分从可支配余额中扣除，只在存款里统计一次。";
     UILabel *tip=label(scroll,box(22,y,w-8,41),help,13,.06,MUTED,0);tip.numberOfLines=2;y+=51;
     label(scroll,box(20,y,w*.51,36),withdrawal?@"取回到哪些账户":@"从哪些账户存入",16,.43,INK,0);
-    button(scroll,box(width-150,y,132,36),F(@"%@  ›",prefix(date,10)),ORANGE,14,self,@selector(changeDate),0);y+=41;
+    chevronButton(scroll,box(width-150,y-4,132,44),prefix(date,10),@"chevron.right",ORANGE,14,self,@selector(changeDate),0);y+=41;
     NSMutableArray *list=[NSMutableArray new];
     for(NSString *a in (goalID?goalSources(goalID,withdrawal):savingsOptions(NO))){
         if(!goalID&&withdrawal&&!physical&&savedPair(a,target)<=0)continue;

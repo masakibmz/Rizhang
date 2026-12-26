@@ -160,6 +160,25 @@ static UIButton *button(UIView *v,CGRect frame,NSString *title,UIColor *color,do
     UIButton *b=tap(v,frame,title,target,action,tag);b.titleLabel.font=[UIFont systemFontOfSize:size weight:.26];
     [b setTitleColor:color forState:0];[b setTitle:title forState:0];return b;
 }
+// Symbols have their own bounds. Both centres stay on the touch target's
+// midline, independent of the baseline of the current language or font.
+static void fitChevron(UILabel *textView,UIImageView *icon){
+    UIView *host=textView.superview;
+    double width=lo(W(host)-22,[textView sizeThatFits:(CGSize){900,H(host)}].width+1);
+    double x=(W(host)-width-19)*.5;
+    textView.frame=box(x,0,width,H(host));icon.frame=box(x+width+5,0,14,H(host));
+}
+static UIButton *chevronButton(UIView *host,CGRect frame,NSString *caption,NSString *icon,UIColor *ink,double size,id target,SEL action,long tag){
+    UIButton *b=tap(host,frame,caption,target,action,tag);
+    UILabel *title=label(b,b.bounds,caption,size,.26,ink,1);
+    fitChevron(title,glyph(b,b.bounds,icon,size-3,ink));
+    return b;
+}
+static void trailingValue(UIView *host,CGRect frame,NSString *value,double size,double weight,UIColor *ink){
+    double x=frame.origin.x,y=frame.origin.y,w=frame.size.width,h=frame.size.height;
+    label(host,box(x,y,w-19,h),value,size,weight,ink,2);
+    glyph(host,box(x+w-13,y,13,h),@"chevron.right",12,MUTED);
+}
 static UIColor *selectionTint(void){return alpha(ORANGE,isNight()?.19:.10);}
 static UILabel *sectionTitle(UIView *host,double x,double y,double w,NSString *name){
     return label(host,box(x,y,w,RZAction),name,19,.5,INK,0);

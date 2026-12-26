@@ -301,7 +301,7 @@ static void checkWalletDeal(RZWalletStack s,long from){
                 visible+=pose.alpha>.001;
                 VERIFY_MOTION(isfinite(pose.center)&&pose.scale>0&&fabs(pose.roll)<.13);
             }
-            VERIFY_MOTION(visible<=3);
+            VERIFY_MOTION(visible<=4);
         }
     }
 }
@@ -375,8 +375,12 @@ static void checkFoldedWallet(void){
         VERIFY_MOTION(layout.actions>=layout.summary&&layout.actions+44<=top-RZPageTop);
         for(long n=0;n<=35;n++){
             RZWalletStack s=walletStack(top,card,h,b,n);
-            VERIFY_MOTION(s.peers<=hi(0,lo(n-1,2))&&s.end==h-b-16);
-            VERIFY_MOTION(s.stride>125&&(!s.peers||(s.band>=40&&s.band<=74)));
+            VERIFY_MOTION(s.peers<=hi(0,lo(n-1,3))&&s.end==h-b-16);
+            VERIFY_MOTION(s.stride>125&&(!s.peers||(s.band>=20&&s.band<=74)));
+            if(n>=4){
+                VERIFY_MOTION(s.peers==3);
+                VERIFY_MOTION(s.span==walletStack(top,card,h,b,3).span);
+            }
             if(n<2)VERIFY_MOTION(walletStop(s,0,301,0)==0);
             if(n==2){
                 double edge=walletDrag(s,0,130);
@@ -387,9 +391,10 @@ static void checkFoldedWallet(void){
                 checkAccountTurn(s,walletPose(s,0,0,1));
                 checkAccountTurn(s,walletPose(s,1,0,1));
                 checkAccountTurn(s,walletPose(s,6,0,1));
+                checkAccountTurn(s,walletPose(s,2,0,1));
                 RZStackPose mini=walletMiniPose(walletGrid(w,top),5,w);
                 mini.center-=97;checkAccountTurn(s,mini);
-                if(w>=390)VERIFY_MOTION(fabs(s.span/w-.858)<1e-6&&s.peers==2);
+                if(w>=390)VERIFY_MOTION(fabs(s.span/w-.858)<1e-6&&s.peers==3);
             }
             for(long j=0;j<n;j++){
                 RZStackPose front=walletPose(s,j,j,1);
@@ -398,32 +403,48 @@ static void checkFoldedWallet(void){
                 VERIFY_MOTION(landing.center==front.center&&landing.scale==front.scale&&landing.roll==front.roll);
                 VERIFY_MOTION(front.alpha==1&&front.face==1&&front.pitch==0&&front.roll==0);
                 VERIFY_MOTION(front.center>=s.top+s.span/3.21-.001&&front.center+s.span/3.21<=s.end+.001);
-                int visible=0;
+                int visible=0,ready=0;
+                long slots[RZDealLimit];
+                double before=j-3.83,after=j+.77;
+                int nr=walletDealIndices(s,before,after,slots);
+                VERIFY_MOTION(nr<=RZDealLimit&&nr<=n);
                 for(long i=0;i<n;i++){
+                    if(walletNearDeck(s,i,j))ready++;
+                    if(walletPose(s,i,before,1).alpha||walletPose(s,i,after,1).alpha){
+                        int hits=0;
+                        for(int x=0;x<nr;x++)hits+=slots[x]==i;
+                        VERIFY_MOTION(hits==1);
+                    }
                     RZStackPose p=walletPose(s,i,j,1),q=walletPose(s,i,j,0);
                     VERIFY_MOTION(!q.roll&&!q.pitch&&!q.yaw&&p.alpha==q.alpha);
                     if(!p.alpha)continue;
                     visible++;checkRigidFace(s,p);
+                    VERIFY_MOTION(walletSeat(s,j,(long)p.depth)==i&&walletNearDeck(s,i,j));
+                    VERIFY_MOTION(p.depth==0||(p.face==0&&p.alpha==1));
+                    RZStackPose inserted=walletInsertAt(s,i,j,walletInsertSeconds);
+                    VERIFY_MOTION(inserted.center==p.center&&inserted.face==p.face&&inserted.roll==p.roll);
                     double ex=card*p.scale*(1.605*cos(p.roll)+fabs(sin(p.roll)))*.5;
                     double ey=card*p.scale*(cos(p.roll)+1.605*fabs(sin(p.roll)))*.5;
                     VERIFY_MOTION(fabs(p.dx)+ex<=w*.5&&p.center-ey>=top&&p.center+ey<=s.end+.001);
                     if(i!=j){
                         // Both ends of the printed rear heading must clear
                         // the actual rotated upper edge of its neighbour.
-                        long nearer=p.depth==1?j:walletWrap(j+1,n);
+                        long nearer=walletSeat(s,j,(long)p.depth-1);
                         RZStackPose ahead=walletPose(s,nearer,j,1);
                         for(int side=-1;side<=1;side+=2){
-                            double x=side*(card*.8025-20),y=46-card*.5;
+                            double x=side*(card*.8025-20),y=s.heading+hi(10,s.logo*.5)-card*.5;
                             double dx=p.dx-ahead.dx+p.scale*(x*cos(p.roll)-y*sin(p.roll));
                             double dy=p.center-ahead.center+p.scale*(x*sin(p.roll)+y*cos(p.roll));
-                            VERIFY_MOTION((-dx*sin(ahead.roll)+dy*cos(ahead.roll))/ahead.scale<=-card*.5);
+                            double clearance=-card*.5-(-dx*sin(ahead.roll)+dy*cos(ahead.roll))/ahead.scale;
+                            if(clearance<0)fprintf(stderr,"width %.0f depth %.0f clearance %g side %d count %ld\n",w,p.depth,clearance,side,n);
+                            VERIFY_MOTION(clearance>=0);
                         }
                     }
                 }
-                VERIFY_MOTION(visible==s.peers+1&&walletStop(s,j,0,j)==j);
+                VERIFY_MOTION(visible==s.peers+1&&walletStop(s,j,0,j)==j&&ready<=8);
                 VERIFY_MOTION(walletSortIndex(s,j+.4,j)==j);
                 for(long dest=0;dest<n;dest++)VERIFY_MOTION(walletSortIndex(s,dest,j)==dest);
-                if(n==2||n==3||n==7||n==10)checkWalletDeal(s,j);
+                if(n==2||n==3||n==4||n==5||n==7||n==10)checkWalletDeal(s,j);
             }
         }
     }
@@ -457,7 +478,7 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
     VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
-    puts("PASS: staggered cards, two readable rear headings, grip, reversal, 360-degree detail, vertical-only return, sorting and removal. 7 phones, 0-35 accounts.");
+    puts("PASS: four cards, three readable rear amounts, bounded warm area, skipped frames, opening, return, sorting and removal. 7 phones, 0-35 accounts.");
 }
 static void checkSheetMotion(void){
     for(double width=320;width<=440;width++){
@@ -579,6 +600,18 @@ static void checkTimelineSelection(void){
     puts("PASS: day selection centered with symmetric margins, unclipped at either scroll edge, empty/filter/80-row limits.");
 }
 static void checkReportScrolling(void){
+    for(long w=320;w<=440;w++)for(long weeks=4;weeks<=6;weeks++)for(int both=0;both<2;both++){
+        double cell=(w-38)/7.-3;
+        for(int h=160;h<=540;h++){
+            RZCalendarRows r=calendarRows(h,cell,weeks,both);
+            VERIFY_MOTION(r.content>=h&&r.height*weeks<=r.content+.0001);
+            VERIFY_MOTION(r.scroll?r.content-h>=40:r.content==h);
+            VERIFY_MOTION(r.side>=14&&2*r.side+2<=cell&&r.iconY>=r.number);
+            VERIFY_MOTION(r.iconY+r.side<r.amountY&&r.amountY+r.line*(1+both)<=r.height-2);
+            if(h>=352)VERIFY_MOTION(!r.scroll);
+        }
+    }
+    puts("PASS: four to six calendar weeks, single/dual figures, fixed headings and no tiny scrolling remainder at 121 widths.");
     const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},
                                 {393,852,59,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
     for(int i=0;i<7;i++){

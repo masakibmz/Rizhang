@@ -55,6 +55,12 @@ static NSString *decimal(NSInteger n){
     long long a=n<0?-n:n;
     return F(@"%@%lld.%02lld",n<0?@"-":@"",a/100,a%100);
 }
+static NSString *calendarFigure(long amount,BOOL income){
+    if(Hidden)return @"•••";
+    long n=amount<0?-amount:amount;
+    NSString *value=n>=1000000?F(@"%.1f万",n/1000000.):n%100?decimal(n):F(@"%ld",n/100);
+    return F(@"%@%@",income?@"+":amount<0?@"退":@"−",value);
+}
 static NSString *money(NSInteger n){
     if(Hidden)return @"¥ ••••";
     long long a=n<0?-n:n;
@@ -102,9 +108,42 @@ static NSArray *sortedRows(NSArray *rows){
     // Stable sort keeps both distinct IDs and their original order when seconds coincide.
     return [rows sortedArrayWithOptions:16 usingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [b[@"date"] compare:a[@"date"]];}];
 }
+// Published rows are immutable. Check the ordering once per snapshot,
+// including after an undo, restore or import. Older unsorted books keep
+// their original order and take the linear path.
+static BOOL descendingDates(NSArray *rows){
+    static __weak NSArray *source;
+    static BOOL ordered;
+    if(source==rows)return ordered;
+    NSString *last=nil;
+    ordered=YES;
+    for(NSDictionary *r in rows){
+        NSString *date=r[@"date"];
+        if(last&&[last compare:date]<0){ordered=NO;break;}
+        last=date;
+    }
+    source=rows;return ordered;
+}
+static NSUInteger periodBound(NSArray *rows,NSString *match,NSUInteger low,BOOL after){
+    NSUInteger high=rows.count;
+    while(low<high){
+        NSUInteger mid=low+(high-low)/2;
+        NSString *date=rows[mid][@"date"];
+        if([date hasPrefix:match]?after:[date compare:match]>0)low=mid+1;
+        else high=mid;
+    }
+    return low;
+}
 static NSArray *rowsFor(NSString *match){
+    NSArray *rows=ROWS;
+    if((match.length==10||match.length==7)&&descendingDates(rows)){
+        NSUInteger start=periodBound(rows,match,0,NO);
+        if(start==rows.count||![rows[start][@"date"] hasPrefix:match])return [NSArray array];
+        NSUInteger end=periodBound(rows,match,start+1,YES);
+        return [rows subarrayWithRange:(NSRange){start,end-start}];
+    }
     NSMutableArray *selected=[NSMutableArray new];
-    for(NSDictionary *r in ROWS)if([r[@"date"] hasPrefix:match])[selected addObject:r];
+    for(NSDictionary *r in rows)if([r[@"date"] hasPrefix:match])[selected addObject:r];
     return selected;
 }
 static NSDictionary *blankBook(void){

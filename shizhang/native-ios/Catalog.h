@@ -21,6 +21,14 @@ static NSInteger civilDay(NSString *date){
     BOOL leap=(y%4==0&&y%100!=0)||y%400==0;
     y--;return y*365+y/4-y/100+y/400+offset[m-1]+d+(m>2&&leap);
 }
+// Keep references to the original rows in their existing order. Only the
+// live catalogue needs this index, never an import preview or a backup.
+static void indexAccount(NSMutableDictionary *groups,NSString *key,NSDictionary *row){
+    if(!key.length)return;
+    NSMutableArray *list=groups[key];
+    if(!list){list=[NSMutableArray new];groups[key]=list;}
+    [list addObject:row];
+}
 static NSDictionary *profileRows(NSArray *rows){
     NSMutableDictionary *names=[NSMutableDictionary new],*months=[NSMutableDictionary new],*days=[NSMutableDictionary new];
     NSMutableDictionary *byType=[NSMutableDictionary new],*byCategory=[NSMutableDictionary new],*nested=[NSMutableDictionary new];
@@ -87,8 +95,38 @@ static NSDictionary *profileRows(NSArray *rows){
 static NSDictionary *catalog(void){
     static NSDictionary *cached;
     static NSArray *forRows;
-    if(!cached||forRows!=ROWS){forRows=ROWS;cached=profileRows(ROWS);}
+    if(!cached||forRows!=ROWS){forRows=ROWS;cached=profileRows(forRows);}
     return cached;
+}
+// The wallet needs balances and ordered histories, not category rankings,
+// monthly aggregates or the complete refund graph. Construct those only
+// in catalog() when a caller actually needs them.
+static NSDictionary *accountIndex(void){
+    static __weak NSArray *source;
+    static NSDictionary *result;
+    NSArray *rows=ROWS;
+    if(result&&rows&&source==rows)return result;
+    NSMutableDictionary *groups=[NSMutableDictionary new],*flows=[NSMutableDictionary new],*names=[NSMutableDictionary new];
+    BOOL imported=NO;
+    for(NSDictionary *r in rows){
+        NSString *a=r[@"from"],*b=r[@"to"];
+        if(!imported&&EQ(r[@"origin"],@"qianji"))imported=YES;
+        if(a.length){
+            indexAccount(groups,a,r);
+            addCount(flows,a,balanceChange(r,a));
+        }
+        if(b.length&&!EQ(a,b)){
+            indexAccount(groups,b,r);
+            addCount(flows,b,balanceChange(r,b));
+        }
+    }
+    for(NSString *key in groups)names[key]=@([(NSArray *)groups[key] count]);
+    result=@{@"groups":groups,@"names":names,@"flows":flows,@"imported":@(imported)};
+    source=rows;return result;
+}
+static NSArray *rowsForAccount(NSString *key){
+    if(!key.length)return [NSArray array];
+    return accountIndex()[@"groups"][key]?:[NSArray array];
 }
 static NSArray *removedAccounts(void){
     return [Book[@"removedAccounts"] isKindOfClass:[NSArray class]]?Book[@"removedAccounts"]:[NSArray array];
@@ -96,16 +134,17 @@ static NSArray *removedAccounts(void){
 static BOOL accountRemoved(NSString *name){
     return name.length&&[removedAccounts() containsObject:name];
 }
-static NSArray *allAccountKeys(void){
-    NSMutableArray *names=[rankedNames(catalog()[@"names"]) mutableCopy];
-    if(!names.count||!N(catalog()[@"imported"])){
+static NSArray *orderedAccountKeys(void){
+    NSDictionary *index=accountIndex();
+    NSMutableArray *names=[rankedNames(index[@"names"]) mutableCopy];
+    if(!names.count||!N(index[@"imported"])){
         for(NSString *a in @[@"微信支付",@"支付宝",@"招商银行",@"现金"])if(![names containsObject:a])[names addObject:a];
     }
     if([Book[@"wallet"] isKindOfClass:[NSDictionary class]])for(NSString *n in Book[@"wallet"])if(text(n).length&&![names containsObject:n])[names addObject:n];
     NSString *preferred=text(Book[@"account"]);
     if(!preferred.length)for(NSDictionary *r in ROWS)if(text(r[@"from"]).length&&!accountRemoved(r[@"from"])){preferred=r[@"from"];break;}
     for(NSString *key in removedAccounts())if(text(key).length&&![names containsObject:key])[names addObject:key];
-    if(preferred.length&&([names containsObject:preferred]||!N(catalog()[@"imported"]))){[names removeObject:preferred];[names insertObject:preferred atIndex:0];}
+    if(preferred.length&&([names containsObject:preferred]||!N(index[@"imported"]))){[names removeObject:preferred];[names insertObject:preferred atIndex:0];}
     if([Book[@"cardOrder"] isKindOfClass:[NSArray class]]){
         NSMutableArray *p=[NSMutableArray new];
         for(NSString *n in Book[@"cardOrder"])if([names containsObject:n]&&![p containsObject:n])[p addObject:n];
@@ -114,13 +153,24 @@ static NSArray *allAccountKeys(void){
     }
     return names;
 }
-static NSArray *accounts(void){
-    NSArray *all=allAccountKeys();
-    if(!removedAccounts().count)return all;
-    NSMutableArray *active=[NSMutableArray new];
-    for(NSString *key in all)if(!accountRemoved(key))[active addObject:key];
-    return active;
+static NSArray *accountList(BOOL includeRemoved){
+    // Unlike the row index, account order and visibility can change on a
+    // preferences-only write. Key the two lists to the entire book.
+    static __weak NSDictionary *source;
+    static NSArray *all,*active;
+    if(!all||source!=Book||!Book){
+        all=[orderedAccountKeys() copy];active=all;
+        if(removedAccounts().count){
+            NSMutableArray *kept=[NSMutableArray new];
+            for(NSString *key in all)if(!accountRemoved(key))[kept addObject:key];
+            active=[kept copy];
+        }
+        source=Book;
+    }
+    return includeRemoved?all:active;
 }
+static NSArray *allAccountKeys(void){return accountList(YES);}
+static NSArray *accounts(void){return accountList(NO);}
 static NSArray *categoriesFor(NSString *kind){
     return rankedNames(catalog()[@"byCategory"][kind]?:[NSDictionary new]);
 }

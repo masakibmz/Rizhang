@@ -201,6 +201,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (instancetype)initWithFrame:(CGRect)rect;
 - (void)addSubview:(UIView *)v;
 + (void)animateWithDuration:(double)d animations:(void (^)(void))block;
++ (void)performWithoutAnimation:(void (^)(void))changes;
 @end
 @interface UIViewController : UIResponder
 @property(strong) UIView *view;
@@ -239,7 +240,16 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (void)sendActionsForControlEvents:(NSUInteger)events;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
 @end
+@interface UIAction : NSObject
++ (instancetype)actionWithTitle:(NSString *)title image:(UIImage *)image identifier:(NSString *)identifier handler:(void (^)(UIAction *))handler;
+@property NSInteger state;
+@end
+@interface UIMenu : NSObject
++ (instancetype)menuWithTitle:(NSString *)title children:(NSArray *)children;
+@end
 @interface UIButton : UIControl
+@property(strong) UIMenu *menu;
+@property BOOL showsMenuAsPrimaryAction;
 + (instancetype)buttonWithType:(NSInteger)type;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
 @end

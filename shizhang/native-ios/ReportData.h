@@ -54,10 +54,19 @@ static NSArray *reportSlices(NSDictionary *data,NSString *focus){
     }];
 }
 static NSArray *monthWindow(NSArray *months,BOOL income){
-    NSMutableDictionary *buckets=[NSMutableDictionary new];
-    for(NSString *m in months)buckets[m]=[NSMutableArray new];
-    for(NSDictionary *r in ROWS)[buckets[prefix(r[@"date"],7)] addObject:r];
+    // Retain only the last window. Moving one month commonly reuses five
+    // aggregates, and a new row snapshot or income mode invalidates them.
+    static __weak NSArray *source;
+    static BOOL priorIncome;
+    static NSDictionary *prior;
+    NSArray *rows=ROWS;
+    if(!rows||source!=rows||income!=priorIncome)prior=nil;
+    NSMutableDictionary *next=[NSMutableDictionary new];
     NSMutableArray *window=[NSMutableArray new];
-    for(NSString *m in months)[window addObject:reportData(buckets[m],income)];
+    for(NSString *m in months){
+        NSDictionary *month=prior[m]?:reportData(rowsFor(m),income);
+        next[m]=month;[window addObject:month];
+    }
+    source=rows;priorIncome=income;prior=next;
     return window;
 }

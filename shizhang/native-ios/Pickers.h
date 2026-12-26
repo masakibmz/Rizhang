@@ -274,7 +274,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
    if(i==kind){b.layer.borderColor=ORANGE.CGColor;b.layer.borderWidth=1.2;}
  }
  if(types.count>5&&kind<5){
-   button(scroll,box(18+shown%3*(cw+7),y+shown/3*49,cw,42),expanded?@"收起  ⌃":@"更多类型  ⌄",ORANGE,14,self,@selector(toggleTypes),0);
+   chevronButton(scroll,box(18+shown%3*(cw+7),y+shown/3*49-1,cw,44),expanded?@"收起":@"更多类型",
+       expanded?@"chevron.up":@"chevron.down",ORANGE,14,self,@selector(toggleTypes),0);
    shown++;
  }
  y+=((shown+2)/3)*49+5;
