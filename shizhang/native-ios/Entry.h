@@ -1,5 +1,6 @@
 #pragma once
 #import "Kit.h"
+#import "Celebration.h"
 typedef void (^Choice)(NSString *);
 static void choose(UIViewController *vc,NSString *title,NSArray *options,Choice action){
     UIAlertController *picker=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:0];
@@ -11,6 +12,7 @@ static void inputText(UIViewController *vc,NSString *title,NSString *old,BOOL nu
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:1];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.text=old;f.keyboardType=number?8:0;}];
     UITextField *input=a.textFields.firstObject;
+    if(number)[input addTarget:[RZAmountTick class] action:@selector(changed:) forControlEvents:1<<17];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
     [a addAction:[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *x){save(input.text?:@"");}]];
     [vc presentViewController:a animated:YES completion:nil];
@@ -19,43 +21,62 @@ static void dismissToRoot(void){
     [Tabs dismissViewControllerAnimated:YES completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];refreshPage();}];
     refreshPage();
 }
-// This view is transient and does not receive touches. Do not include the
-// amount, account or category, even when the ledger is unmasked.
-static UIView *saveConfirmation;
-static void showSaveConfirmation(NSString *title){
-    if(!title.length||!Tabs.view.window||Tabs.presentedViewController||Tabs.selectedIndex!=0)return;
-    [saveConfirmation removeFromSuperview];
+// Keep the exact pre-save ledger for a single, short-lived undo. Subsequent
+// transactions or settings writes invalidate it instead of losing new work.
+@interface RZSaveBanner:UIView{
+ @public NSDictionary *before,*after;
+    NSString *previousDay;
+    RZCelebration *celebration;
+    double deadline;
+}
+- (void)expire;
+@end
+static RZSaveBanner *saveConfirmation;
+@implementation RZSaveBanner
+- (void)expire{
+    if(saveConfirmation!=self)return;
+    saveConfirmation=nil;before=after=nil;self.userInteractionEnabled=NO;
+    [celebration stop];celebration=nil;
+    [UIView animateWithDuration:easeOn()?.18:0 animations:^{self.alpha=0;} completion:^(BOOL ok){[self removeFromSuperview];}];
+}
+- (void)undo{
+    if(saveConfirmation!=self||!before)return;
+    if(CACurrentMediaTime()>deadline||after!=Book||Tabs.presentedViewController){
+        [self expire];return;
+    }
+    if(!undoSavedEntry(before,after)){notice(Tabs,@"未能撤销",ReadError?:@"原记录仍已保存。");return;}
+    Day=previousDay;lastSavedRecord=nil;
+    [self expire];refreshPage();if(saveFeedbackEnabled())feedback();
+}
+@end
+static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,BOOL deposit,BOOL reached){
+    [saveConfirmation expire];
+    if(saved!=Book||!Tabs.view.window||Tabs.presentedViewController||
+        (Tabs.selectedIndex!=0&&Tabs.selectedIndex!=3))return;
     UIView *host=Tabs.view;
     double bottom=[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
     if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
-    double w=72+title.length*16;
-    UIView *pill=block(host,box((W(host)-w)*.5,bottom-59,w,44),rgb(isNight()?0xECF1FB:0x20283A),22);
-    saveConfirmation=pill;pill.userInteractionEnabled=NO;
-    roundedShadow(pill,22,11,4,.18);
-    UIView *mark=block(pill,box(13,10,24,24),rgb(isNight()?0x087955:0x6AE0B5),12);
-    glyph(mark,mark.bounds,@"checkmark",14,isNight()?WHITE:rgb(0x15372D));
-    label(pill,box(46,0,w-59,44),title,16,.41,isNight()?rgb(0x142038):WHITE,1);
-    BOOL motion=easeOn();
-    pill.alpha=0;
-    if(motion){pill.transform=transform(0,.90,0,13);mark.transform=transform(-14,.45,0,0);}
-    [UIView animateWithDuration:motion?.33:.13 delay:0 usingSpringWithDamping:.82 initialSpringVelocity:0 options:6 animations:^{
-        pill.transform=transform(0,1,0,0);pill.alpha=1;
-    } completion:^(BOOL done){
-        if(pill!=saveConfirmation)return;
-        [UIView animateWithDuration:.21 delay:.86 usingSpringWithDamping:1 initialSpringVelocity:0 options:6 animations:^{
-            pill.alpha=0;if(motion)pill.transform=transform(0,.97,0,5);
-        } completion:^(BOOL finished){
-            [pill removeFromSuperview];if(pill==saveConfirmation)saveConfirmation=nil;
-        }];
-    }];
-    if(motion)[UIView animateWithDuration:.34 delay:.06 usingSpringWithDamping:.61 initialSpringVelocity:0 options:6 animations:^{
-        mark.transform=transform(0,1,0,0);
-    } completion:nil];
+    double w=118;
+    RZSaveBanner *pill=[[RZSaveBanner alloc]initWithFrame:box((W(host)-w)*.5,bottom-61,w,44)];
+    saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;
+    pill->deadline=CACurrentMediaTime()+5;
+    pill.backgroundColor=rgb(isNight()?0xECF1FB:0x20283A);roundView(pill,22);
+    roundedShadow(pill,22,10,4,.15);[host addSubview:pill];
+    UIColor *ink=isNight()?rgb(0x142038):WHITE;
+    glyph(pill,box(9,0,25,44),@"arrow.uturn.backward",14,ink);
+    NSString *action=Tabs.selectedIndex==3?(deposit?@"撤销存入":@"撤销取回"):@"撤销上笔";
+    UIButton *b=tap(pill,pill.bounds,action,pill,@selector(undo),0);
+    label(b,box(32,0,w-40,44),action,15,.34,ink,1);
+    [pill performSelector:@selector(expire) withObject:nil afterDelay:5];
+    if(!title.length)return;
+    RZCelebration *effect=[[RZCelebration alloc]initWithFrame:host.bounds];
+    pill->celebration=effect;[host addSubview:effect];
+    [effect start:EQ(title,@"已记一笔")?@"又记了一笔！":title saving:deposit achieved:reached];
 }
-#import "Pickers.h"
 #import "EntryLayout.h"
 #import "EntryDraft.h"
 #import "EntryPicker.h"
+#import "Pickers.h"
 #import "TransferAccounts.h"
 
 static void entryArrival(UIView *view,double dx){
@@ -94,7 +115,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     UILabel *amount;
 @private
     NSMutableDictionary *drafts;
-    BOOL committed,transferUpward;
+    BOOL committed,transferUpward,savingsPhysical;
     RZEntryLayout layout;
     RZCategoryGrid grid;
     UIButton *caption;
@@ -114,10 +135,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     if(!item){
         item=newRow();item[@"category"]=defaultCategory(NO);
         item[@"date"]=F(@"%@ %@",Day,piece(stamp([NSDate date]),11,8));
-        item[@"from"]=accounts().firstObject;
+        item[@"from"]=accounts().firstObject?:@"";
     }
     drafts=[NSMutableDictionary new];
     accountPicked=editing&&moveRow(item);
+    savingsPhysical=editing&&savingsDirection(item)&&!reserveChange(item);
     [self suggestAccount];
     originalTime=item[@"date"];
     digits=(editing||CENTS(item)>0)?decimal(CENTS(item)):[Review hasSuffix:@"-entry"]?@"26.80":@"";
@@ -204,6 +226,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     title.minimumScaleFactor=.8;
 }
 - (void)drawCategories{
+    // Keep the quick grid tap-only. Its left swipes must not dismiss Entry.
+    body.tag=RZHorizontalSurface;
     allNames=categories(EQ(item[@"type"],@"收入"));
     NSString *value=item[@"category"];
     if(categoryRemoved(rowCategoryKind(item),nil,value))value=@"";
@@ -216,11 +240,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
         NSString *c=last?@"全部分类":quickNames[j];
         double x=entryCellX(grid,j),y=grid.inset+j/grid.cols*grid.cellH;
         UIButton *b=tap(body,box(x,y,grid.cellW,grid.cellH),c,self,@selector(category:),last?-1:j);
-        if(!last){
-            [quickButtons addObject:b];
-            UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc]initWithTarget:self action:@selector(manageCategory:)];
-            swipe.direction=2;[b addGestureRecognizer:swipe];
-        }
+        if(!last)[quickButtons addObject:b];
         [self paintCategory:b name:c selected:!last&&EQ(value,c) all:last];
     }
 }
@@ -241,6 +261,16 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     activeCategory=item[@"category"];quickNames=next;
     [self updateTools];
 }
+- (void)savingsMethod{
+    NSInteger dir=savingsDirection(item);if(!dir)return;
+    NSString *reserveOption=dir>0?@"留在原账户，仅扣减可支配余额":@"释放留存，恢复原账户可支配余额";
+    if(dir<0&&savedPair(item[@"to"],item[@"from"])<=0&&reserveChange(item)>=0){
+        notice(self,@"没有可释放的留存",@"如果钱已从存款账户实际转出，请直接记录转账。");return;
+    }
+    choose(self,@"存款方式",@[reserveOption,@"已实际转账，更新两边的实际余额"],^(NSString *s){
+        self->savingsPhysical=!EQ(s,reserveOption);[self drawBody];
+    });
+}
 - (void)reverseTransfer:(UIButton *)sender{
     if(![body isKindOfClass:[RZTransferAccounts class]]||sender.superview!=body)return;
     if(!entryReverseTransfer(item,&transferUpward)){
@@ -257,6 +287,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     CGRect frame=box(layout.pad,top+layout.head,w,h);
     if(moveRow(item)){
         RZTransferAccounts *accountsView=[[RZTransferAccounts alloc]initWithFrame:frame];
+        accountsView.physical=savingsPhysical;
         accountsView.backgroundColor=PAPER;roundView(accountsView,lo(24,w*.062));
         [scroll addSubview:accountsView];body=accountsView;
         [accountsView configure:item upward:transferUpward target:self];return;
@@ -391,25 +422,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
         return draft[field];
     };
 }
-- (void)manageCategory:(UISwipeGestureRecognizer *)swipe{
-    NSInteger ix=swipe.view.tag;
-    if(ix<0||ix>=quickNames.count||self.presentedViewController)return;
-    [self endNote];
-    NSString *key=quickNames[ix],*kind=rowCategoryKind(item);
-    BOOL fixed=defaultCategoryKey(kind,nil,key);
-    NSString *message=fixed?@"内置分类可修改显示名称":@"删除后，历史账单仍会保留。";
-    UIAlertController *menu=[UIAlertController alertControllerWithTitle:categoryTitle(kind,nil,key) message:message preferredStyle:0];
-    [menu addAction:[UIAlertAction actionWithTitle:@"改名" style:0 handler:^(UIAlertAction *action){
-        renameCategory(self,kind,nil,key,^{[self categoriesChanged];refreshPage();});
-    }]];
-    if(!fixed)[menu addAction:[UIAlertAction actionWithTitle:@"删除分类" style:2 handler:^(UIAlertAction *action){
-        NSString *why=nil;
-        if(!changeCategory(kind,nil,key,nil,RZCatDelete,&why)){notice(self,@"未能删除",why);return;}
-        [self categoriesChanged];feedback();
-    }]];
-    [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-    [self presentViewController:menu animated:YES completion:nil];
-}
+
 - (void)addCategory:(NSString *)parent apply:(Choice)apply{
     NSString *kind=rowCategoryKind(item);
     inputText(self,parent.length?@"自定义细项":@"自定义分类",@"",NO,^(NSString *value){
@@ -489,7 +502,10 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     long n=parseAmount(digits.length?digits:@"0");
     return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
 }
-- (void)key:(UIButton *)b{if(easeOn())pop(b);[self pressKey:b.accessibilityLabel];}
+- (void)key:(UIButton *)b{
+    if(!EQ(b.accessibilityLabel,@"完成"))[RZAmountTick changed:b];
+    if(easeOn())pop(b);[self pressKey:b.accessibilityLabel];
+}
 - (void)pressKey:(NSString *)k{
     [note resignFirstResponder];
     if(EQ(k,@"完成")){[self save];return;}
@@ -535,6 +551,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     item[@"amount"]=@(n);item[@"note"]=note.text?:@"";
     NSDictionary *previous=editing?catalog()[@"byId"][item[@"id"]]:nil;
     if(editing&&!previous){notice(self,@"账单已变动",@"请返回后重新打开这笔账单。");return;}
+    NSInteger modeForSavings=savingsFlow(item,savingsPhysical);
+    if(modeForSavings)item[@"savingsFlow"]=@(modeForSavings);
+    else [item removeObjectForKey:@"savingsFlow"];
+    NSString *problem=savingsConflict(previous,item);
+    if(problem){notice(self,@"请核对存款",problem);return;}
     // A round trip through the segments must not mark an import as edited,
     // reorder records with equal timestamps or initialize a recipient balance.
     if(previous&&[item isEqual:previous]){
@@ -549,24 +570,29 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
         return;
     }
     NSMutableDictionary *saving=[item mutableCopy];
+    linkPayment(saving,previous);
     if(editing&&(EQ(item[@"origin"],@"qianji")||item[@"sent"]))saving[@"edited"]=@YES;
     if(!previous||!EQ(previous[@"category"],item[@"category"])||!EQ(previous[@"sub"],item[@"sub"])||!EQ(previous[@"from"],item[@"from"])||!EQ(previous[@"type"],item[@"type"]))saving[@"accountUse"]=@(N(Book[@"revision"])+1);
+    NSDictionary *priorBook=Book;
+    NSString *undoDay=previous?prefix(previous[@"date"],10):Day;
     if(!saveRow(saving,NO)){notice(self,@"未保存",ReadError?:@"请检查本机存储空间。");return;}
+    NSDictionary *savedBook=Book;
     committed=YES;
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
-    if(message)impact();
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();
     [Tabs dismissViewControllerAnimated:YES completion:^{
-        [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message);
+        [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,NO,NO);
     }];
 }
 @end
 static void openEntry(UIViewController *vc,NSDictionary *record){
+    [saveConfirmation expire];
     Entry *entry=[Entry new];entry->item=[record mutableCopy];entry->editing=record!=nil;
     showSheet(vc,entry);
 }
 static void openRepayment(UIViewController *vc,NSString *recipient){
+    [saveConfirmation expire];
     Entry *entry=[Entry new];
     entry->item=newRow();
     prepareRepayment(entry->item,recipient,@"");
@@ -583,6 +609,7 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
 @property(weak) id<RZRecordClosing> flightOwner;
 @end
 @implementation Detail
+- (BOOL)canSwipeBack{return !self.flightOwner&&[super canSwipeBack];}
 - (void)viewDidLoad{
     [super viewDidLoad];self.title=@"账单详情";
     if(self.flightOwner)self.navigationItem.leftBarButtonItem=navButton(@"chevron.left",self,@selector(close));
@@ -605,6 +632,7 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     NSMutableArray *values=[NSMutableArray array];
     [values addObject:@[@"时间",record[@"date"]]];
     [values addObject:@[@"类型",record[@"type"]]];
+    if(reserveChange(record))[values addObject:@[@"存款方式",reserveChange(record)>0?@"原账户留存":@"释放留存"]];
     if(text(record[@"category"]).length)[values addObject:@[@"一级分类",rowCategoryTitle(record,NO)]];
     if(text(record[@"sub"]).length)[values addObject:@[@"二级分类",rowCategoryTitle(record,YES)]];
     BOOL repay=EQ(record[@"type"],@"还款");
@@ -668,10 +696,13 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     Entry *e=[Entry new];NSMutableDictionary *r=newRow();
     r[@"type"]=@"退款";r[@"ref"]=record[@"id"];r[@"amount"]=@(CENTS(record)-refundedAmount(record));
     for(NSString *k in @[@"category",@"sub",@"from",@"flag"])r[k]=record[k];
+    if(accountRemoved(r[@"from"]))r[@"from"]=@"";
     e->item=r;showSheet(self,e);
 }
 - (void)edit{openEntry(self,record);}
 - (void)askDelete{
+    NSString *error=savingsConflict(record,nil);
+    if(error){notice(self,@"不能删除",error);return;}
     for(NSDictionary *other in ROWS)if(EQ(other[@"ref"],record[@"id"])){notice(self,@"有退款关联",@"请先核对关联退款。");return;}
     UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"删除这笔账单？" message:@"仅删除本机记录。" preferredStyle:0];
     [ask addAction:[UIAlertAction actionWithTitle:@"确认删除" style:2 handler:^(UIAlertAction *a){

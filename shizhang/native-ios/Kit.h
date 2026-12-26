@@ -95,11 +95,34 @@ static CGAffineTransform transform(double angle,double scale,double x,double y){
 }
 static void empty(UIView *v){for(UIView *child in v.subviews)[child removeFromSuperview];}
 static void pop(UIView *v){
+    if(!easeOn())return;
     v.transform=transform(0,.94,0,2);
     [UIView animateWithDuration:.28 delay:0 usingSpringWithDamping:.68 initialSpringVelocity:0 options:6 animations:^{v.transform=transform(0,1,0,0);} completion:nil];
 }
-static void feedback(void){[[UISelectionFeedbackGenerator new] selectionChanged];}
-static void impact(void){[[[UIImpactFeedbackGenerator alloc] initWithStyle:0] impactOccurred];}
+static void feedback(void){
+    static UISelectionFeedbackGenerator *tick;
+    static double previous;
+    double now=CACurrentMediaTime();if(now-previous<.045)return;previous=now;
+    if(!tick)tick=[UISelectionFeedbackGenerator new];
+    [tick selectionChanged];[tick prepare];
+}
+static void impact(void){
+    static UIImpactFeedbackGenerator *saved;
+    if(!saved)saved=[[UIImpactFeedbackGenerator alloc] initWithStyle:0];
+    [saved impactOccurred];
+}
+// Key presses have their own generator and are not coalesced with navigation.
+@interface RZAmountTick:NSObject
++ (void)changed:(id)sender;
+@end
+@implementation RZAmountTick
++ (void)changed:(id)sender{
+    if(Demo||N(Book[@"muteKeys"]))return;
+    static UISelectionFeedbackGenerator *key;
+    if(!key)key=[UISelectionFeedbackGenerator new];
+    [key selectionChanged];[key prepare];
+}
+@end
 static UIView *block(UIView *host,CGRect frame,UIColor *bg,double radius){
     UIView *v=[[UIView alloc]initWithFrame:frame];v.backgroundColor=bg;roundView(v,radius);[host addSubview:v];return v;
 }
@@ -277,6 +300,8 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
     glassButton(region,box(0,0,44,44),@"magnifyingglass",@"搜索",target,search,NO);
     glassButton(region,box(55,0,44,44),@"gearshape",@"设置",target,settings,NO);
 }
+@class RZReturnHandler;
+enum { RZHorizontalSurface=739010 };
 @interface LedgerScreen:UIViewController {
 @public
     UIScrollView *scroll;
@@ -284,7 +309,11 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
     BOOL dark;
     long generation;
     NSString *lastDay;
+    RZReturnHandler *returnHandler;
 }
+- (BOOL)canSwipeBack;
+- (void)installReturnPan;
+- (void)swipeBack;
 - (void)draw;
 - (void)reload;
 - (void)finish:(double)y;
@@ -297,7 +326,14 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
 @property(strong) UILabel *nameLabel,*priceLabel;
 @end
 @implementation RowButton @end
+#import "ReturnGesture.h"
 @implementation LedgerScreen
+- (BOOL)canSwipeBack{return self.navigationController!=nil;}
+- (void)swipeBack{[self close];}
+- (void)installReturnPan{
+    if(returnHandler)return;
+    returnHandler=[RZReturnHandler new];[returnHandler attach:self];
+}
 - (BOOL)scrollBelowStatusBar{return NO;}
 - (void)layoutPageForWidthChange:(BOOL)newWidth{[self reload];}
 - (void)viewDidLoad{
@@ -305,7 +341,10 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
     scroll=[self scrollBelowStatusBar]?[[RZButtonScroll alloc]initWithFrame:self.view.bounds]:[UIScrollView new];
     boundScroll(scroll);scroll.showsVerticalScrollIndicator=NO;
     [self.view addSubview:scroll];
-    if(self.navigationController)self.navigationItem.leftBarButtonItem=navButton(@"xmark",self,@selector(close));
+    if(self.navigationController){
+        self.navigationItem.leftBarButtonItem=navButton(@"xmark",self,@selector(close));
+        if([self canSwipeBack])[self installReturnPan];
+    }
 }
 - (void)viewWillAppear:(BOOL)animated{[super viewWillAppear:animated];if(width&&(!EQ(lastDay,Day)||generation!=Generation))[self reload];}
 - (void)traitCollectionDidChange:(UITraitCollection *)old{

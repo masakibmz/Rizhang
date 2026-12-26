@@ -18,3 +18,9 @@ static int reportHorizontalDrag(CGPoint delta,CGPoint velocity){
     if(fabs(delta.x)+fabs(delta.y)<1)delta=velocity;
     return fabs(delta.x)>1.3*fabs(delta.y);
 }
+static int backIntent(CGPoint velocity,int reserved,int edge){
+    return fabs(velocity.x)>1.35*fabs(velocity.y)&&(!reserved||(edge&&velocity.x>0));
+}
+static int backComplete(double dx,double vx,double width){
+    return dx>hi(64,width*.22)||(dx>18&&vx>680);
+}

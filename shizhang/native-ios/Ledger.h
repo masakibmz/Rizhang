@@ -15,6 +15,7 @@ static NSString *Day,*Review,*ReadError;
 static NSURL *LedgerDirectory;
 static BOOL Demo=NO,Hidden=NO;
 static long Generation=0;
+static void (*creditScheduleChanged)(void);
 static NSString *prefix(NSString *s,NSUInteger n){return s.length>=n?[s substringToIndex:n]:s;}
 static NSString *text(id s){return [s isKindOfClass:[NSString class]]?s:@"";}
 static NSString *piece(NSString *s,NSUInteger i,NSUInteger len){
@@ -116,6 +117,35 @@ static BOOL validBook(id b){
     if(![b isKindOfClass:[NSDictionary class]]||!EQ(text(b[@"format"]),@"shizhang-v1")||![b[@"rows"] isKindOfClass:[NSArray class]]
        ||![b[@"revision"] isKindOfClass:[NSNumber class]]||![b[@"budget"] isKindOfClass:[NSNumber class]]||![b[@"history"] isKindOfClass:[NSArray class]]
        ||![b[@"balances"] isKindOfClass:[NSDictionary class]]||![b[@"account"] isKindOfClass:[NSString class]]||![@[@"auto",@"light",@"dark"] containsObject:b[@"theme"]])return NO;
+    // These fields are absent on older builds. Validate optional state
+    // before treating an imported backup as a source of automatic plans.
+    if(b[@"debtBases"]&&![b[@"debtBases"] isKindOfClass:[NSDictionary class]])return NO;
+    for(NSString *key in b[@"debtBases"])if(!text(key).length||![b[@"debtBases"][key] isKindOfClass:[NSNumber class]])return NO;
+    for(NSString *field in @[@"removedAccounts",@"debtSeedVersions"]){
+        if(b[field]&&![b[field] isKindOfClass:[NSArray class]])return NO;
+        for(id value in b[field])if(!text(value).length)return NO;
+    }
+    for(NSString *field in @[@"savingGoals",@"savingPlans",@"savingJournal"]){
+        if(!b[field])continue;
+        if(![b[field] isKindOfClass:[NSArray class]])return NO;
+        NSMutableDictionary *seen=[NSMutableDictionary new];
+        for(NSDictionary *obj in b[field]){
+            if(![obj isKindOfClass:[NSDictionary class]]||!text(obj[@"id"]).length||seen[obj[@"id"]])return NO;
+            seen[obj[@"id"]]=@YES;
+            if(EQ(field,@"savingGoals")){
+                if(!text(obj[@"name"]).length||![obj[@"target"] isKindOfClass:[NSNumber class]]||N(obj[@"target"])<0)return NO;
+                continue;
+            }
+            if(!text(obj[@"goal"]).length||!text(obj[@"account"]).length)return NO;
+            if(EQ(field,@"savingJournal")){
+                if(![obj[@"delta"] isKindOfClass:[NSNumber class]]||text(obj[@"date"]).length!=19)return NO;
+                continue;
+            }
+            for(NSString *k in @[@"amount",@"cycle",@"enabled"])if(![obj[k] isKindOfClass:[NSNumber class]])return NO;
+            if(N(obj[@"cycle"])<0||N(obj[@"cycle"])>3||N(obj[@"amount"])<=0||N(obj[@"amount"])>999999999999L)return NO;
+            if(text(obj[@"first"]).length!=19||(N(obj[@"enabled"])&&text(obj[@"next"]).length!=19))return NO;
+        }
+    }
     NSMutableDictionary *ids=[NSMutableDictionary new];
     for(NSDictionary *r in b[@"rows"]){
         if(![r isKindOfClass:[NSDictionary class]])return NO;
@@ -213,7 +243,9 @@ static BOOL commit(NSDictionary *patch){
             }
         }
     }
-    Book=next;Generation++;return YES;
+    Book=next;Generation++;
+    if(!Demo&&creditScheduleChanged&&(patch[@"wallet"]||patch[@"rows"]||patch[@"removedAccounts"]))creditScheduleChanged();
+    return YES;
 }
 static BOOL saveRow(NSDictionary *item,BOOL remove){
     NSMutableArray *rows=[NSMutableArray new];

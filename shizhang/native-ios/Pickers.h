@@ -1,6 +1,6 @@
 #pragma once
 static NSString *badgeName(NSString *name){NSString *s=text(accountInfo(name)[@"issuer"]);return s.length?s:standardLabel(name);}
-static NSString *kindTitle(long k){return text(typeNames()[k][0]);}
+static NSString *kindTitle(long k){return savingsType(k)?@"银行存款":text(typeNames()[k][0]);}
 static UIColor *material(NSDictionary *spec,NSString *name){
    NSString *badge=text(spec[@"issuer"]);if(!badge.length)badge=standardLabel(name);
    long color=N(RZLibrary[@"tints"][badge]);
@@ -8,6 +8,7 @@ static UIColor *material(NSDictionary *spec,NSString *name){
    if(!color||[spec[@"manual"] boolValue])color=N(RZLibrary[@"paint"][idx]);
    return rgb(color?:0x224dda);
 }
+enum { RZChipTag=138825 };
 static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString *name,long number){
    long k=N(spec[@"type"]),paint=N(spec[@"paint"]);
    BOOL autoInk=!N(spec[@"manual"])&&N(RZLibrary[@"tints"][text(spec[@"issuer"])?:@""]);
@@ -15,7 +16,7 @@ static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString
    paper.clipsToBounds=YES;
    gradient(paper,alpha(WHITE,.13),alpha([UIColor blackColor],.30),paper.layer.cornerRadius);
    picture(paper,paper.bounds,[UIImage imageNamed:F(@"card-%ld",autoInk?(k==2?7L:6L):paint)],0);
-   if(k==1||k==2)picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0);
+   if(k==1||k==2)picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0).tag=RZChipTag;
    return paper;
 }
 static void editFunds(UIViewController *,NSString *,Choice);
@@ -25,7 +26,8 @@ static void editFunds(UIViewController *,NSString *,Choice);
  UITextField *nameField,*amountField;
  NSString *issuer;
  long kind,paint;
- BOOL manual,typed,saving,moreTypes;
+ BOOL manual,typed,saving,moreTypes,fundsEdited,requesting;
+ NSMutableDictionary *bill;
 }
 @end
 @implementation RZAccount
@@ -33,6 +35,7 @@ static void editFunds(UIViewController *,NSString *,Choice);
  [super viewDidLoad];self.title=original?@"编辑账户":@"新建账户";
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"保存" style:2 target:self action:@selector(save)];
  NSDictionary *spec=original?accountInfo(original):nil;
+ bill=[dictOrEmpty(spec[@"statement"]) mutableCopy];
  kind=original?accountKind(original):(initialKind?:1);paint=original?N(spec[@"paint"]):kind;manual=N(spec[@"manual"])!=0;
  if(paint<0||paint>5)paint=1;
  issuer=text(spec[@"issuer"]);
@@ -41,12 +44,102 @@ static void editFunds(UIViewController *,NSString *,Choice);
  [nameField addTarget:self action:@selector(named) forControlEvents:1<<17];
  [nameField addTarget:self action:@selector(done) forControlEvents:1<<19];
  amountField=[UITextField new];amountField.placeholder=@"未填写";amountField.textAlignment=2;amountField.keyboardType=8;amountField.font=[UIFont systemFontOfSize:21 weight:.5];
- if(original&&knownAccount(original))amountField.text=decimal(currentFunds(original));
+ [amountField addTarget:self action:@selector(amountEdited) forControlEvents:1<<17];
+ [amountField addTarget:self action:@selector(beginAmount) forControlEvents:1<<16];
+ [amountField addTarget:self action:@selector(endAmount) forControlEvents:1<<18];
+ [self loadAmount];
+}
+- (void)loadAmount{
+    fundsEdited=NO;amountField.text=@"";
+    if(original&&knownAccount(original)&&creditType(kind)==creditType(accountKind(original))){
+        long n=currentFunds(original)+savedAt(original);
+        amountField.text=decimal(creditType(kind)&&n>0?0:n);
+    }
+    amountField.placeholder=creditType(kind)?@"待填写":savingsType(kind)?@"0.00":@"未填写";
+}
+- (void)amountEdited{fundsEdited=YES;[RZAmountTick changed:amountField];}
+- (NSString *)amountInput{
+    NSString *s=text(amountField.text);
+    if(creditType(kind)&&([s hasPrefix:@"-"]||[s hasPrefix:@"−"]))s=[s substringFromIndex:1];
+    return s;
+}
+- (void)beginAmount{if(creditType(kind))amountField.text=[self amountInput];}
+- (void)endAmount{
+    if(!creditType(kind))return;
+    long n=parseAmount([self amountInput]);
+    if(n>=0)amountField.text=decimal(-n);
 }
 - (void)named{typed=!!nameField.text.length;}
 - (void)done{[self.view endEditing:YES];}
 - (NSDictionary *)spec{
- return @{@"label":text(nameField.text),@"issuer":issuer?:@"",@"type":@(kind),@"paint":@(paint),@"manual":@(manual)};
+ NSMutableDictionary *spec=[dictOrEmpty(original?accountInfo(original):nil) mutableCopy];
+ [spec addEntriesFromDictionary:@{@"label":text(nameField.text),@"issuer":issuer?:@"",@"type":@(kind),@"paint":@(paint),@"manual":@(manual)}];
+ if(creditType(kind)&&bill.count)spec[@"statement"]=[bill copy];else [spec removeObjectForKey:@"statement"];
+ return spec;
+}
+- (void)changeBill:(UIButton *)button{
+    [self done];
+    if(button.tag==1){
+        NSString *day=text(bill[@"due"]);
+        if(!day.length)day=upcomingDueDate(today(),N(bill[@"dueDay"])?:N(piece(today(),8,2)));
+        entryPicker(self,F(@"%@ 09:00:00",day),NO,^(NSString *s){
+            self->bill[@"due"]=prefix(s,10);self->bill[@"dueDay"]=@(N(piece(s,8,2)));
+            [self reload];
+        });
+        return;
+    }
+    BOOL amount=button.tag==2;
+    NSString *old=amount?(bill[@"amount"]?decimal(outstandingCredit(original,bill)):@""):(bill[@"day"]?[bill[@"day"] description]:@"");
+    inputText(self,amount?@"本期剩余应还（填正数）":@"每月账单日（1 至 31）",old,YES,^(NSString *value){
+        long number=parseAmount(value);
+        if(amount){
+            if(value.length&&number<0){notice(self,@"请检查应还金额",nil);return;}
+            if(value.length){
+                self->bill[@"amount"]=@(number);self->bill[@"since"]=today();
+                self->bill[@"id"]=[[NSUUID UUID] UUIDString];
+                if([text(self->bill[@"due"]) compare:today()]<0&&N(self->bill[@"dueDay"]))
+                    self->bill[@"due"]=upcomingDueDate(today(),N(self->bill[@"dueDay"]));
+            }else{
+                for(NSString *k in @[@"amount",@"since",@"id",@"notify"])[self->bill removeObjectForKey:k];
+            }
+        }else{
+            if(value.length&&(number<100||number>3100||number%100)){notice(self,@"账单日应为 1 至 31 的整数",nil);return;}
+            if(value.length)self->bill[@"day"]=@(number/100);else [self->bill removeObjectForKey:@"day"];
+        }
+        [self reload];
+    });
+}
+- (void)reminder:(UISwitch *)sw{
+    if(!sw.on||Demo){bill[@"notify"]=@(sw.on);return;}
+    if(!text(bill[@"due"]).length||!bill[@"amount"]){
+        sw.on=NO;notice(self,@"请先填写还款日和本期应还",nil);return;
+    }
+    requesting=YES;sw.userInteractionEnabled=NO;
+    [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:6 completionHandler:^(BOOL granted,NSError *error){
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            self->requesting=NO;self->bill[@"notify"]=@(granted);sw.on=granted;sw.userInteractionEnabled=YES;
+            if(!granted&&self.view.window)notice(self,@"未开启通知",@"可在系统设置中允许日账通知。钱包仍会显示到期提示。");
+        }];
+    }];
+}
+- (double)creditOptions:(double)y width:(double)w{
+    UIView *boxView=block(scroll,box(18,y,w,204),PAPER,18);
+    NSArray *values=@[N(bill[@"day"])?F(@"每月 %ld 日",N(bill[@"day"])):@"未设置",
+        text(bill[@"due"]).length?bill[@"due"]:@"未设置",bill[@"amount"]?money(-outstandingCredit(original,bill)):@"待填写"];
+    for(int i=0;i<3;i++){
+        NSString *title=(@[@"账单日",@"本期还款日",@"本期应还"])[i];
+        UIButton *b=tap(boxView,box(0,51*i,w,51),title,self,@selector(changeBill:),i);
+        label(b,box(15,0,102,51),title,16,.16,INK,0);
+        label(b,box(110,0,w-146,51),values[i],15,.21,i==2?receiptTint(NO):MUTED,2);
+        glyph(b,box(w-30,0,18,51),@"chevron.right",13,MUTED);separator(boxView,15,(i+1)*51);
+    }
+    label(boxView,box(15,153,w-94,51),@"到期提醒",16,.16,INK,0);
+    UISwitch *sw=[UISwitch new];sw.frame=box(w-65,163,51,31);sw.onTintColor=ORANGE;
+    sw.accessibilityLabel=@"到期提醒";sw.on=N(bill[@"notify"])!=0;
+    [sw addTarget:self action:@selector(reminder:) forControlEvents:changedEvent];[boxView addSubview:sw];
+    UILabel *tip=label(scroll,box(23,y+210,w-10,68),@"待还金额填正数。每期按账单更新应还和还款日，之后记录的还款会抵扣本期。开启后于还款日前 3 天和当天 9 点提醒。",13,.04,MUTED,0);
+    tip.numberOfLines=0;
+    return y+288;
 }
 - (void)draw{
  double w=width-36,y=top+12;
@@ -63,8 +156,13 @@ static void editFunds(UIViewController *,NSString *,Choice);
   dot.backgroundColor=rgb(N(RZLibrary[@"paint"][i]));roundView(dot,17);
  }y+=45;}
  card=block(scroll,box(18,y,w,62),PAPER,18);
- label(card,box(15,0,86,62),fundName(kind),16,.25,INK,0);
+ label(card,box(15,0,86,62),savedAt(original)>0?@"实际余额":fundName(kind),16,.25,INK,0);
  amountField.frame=box(103,2,w-119,58);[card addSubview:amountField];y+=74;
+ if(creditType(kind))y=[self creditOptions:y width:w];
+ if(savingsType(kind)||savedAt(original)>0){
+    NSString *guide=savingsType(kind)?@"用于实际银行存款。设置存钱目标请在钱包点「存钱」。":F(@"实际余额含已存 %@，可支配 %@",money(savedAt(original)),fundText(original));
+    label(scroll,box(23,y-7,w-10,26),guide,13,.06,MUTED,0);y+=27;
+ }
  label(scroll,box(22,y,w,32),@"账户类型",16,.42,INK,0);y+=37;
  NSArray *types=typeNames();
  BOOL expanded=moreTypes||kind>=5;
@@ -99,7 +197,8 @@ static void editFunds(UIViewController *,NSString *,Choice);
 - (void)toggleTypes{[self done];moreTypes=!moreTypes;[self reload];feedback();}
 - (void)color:(UIButton *)b{paint=b.tag;[self reload];}
 - (void)type:(UIButton *)b{
- [self done];if(kind==b.tag)return;kind=b.tag;issuer=@"";if(!manual)paint=N(typeNames()[kind][2]);
+ [self done];if(kind==b.tag)return;BOOL changed=creditType(kind)!=creditType(b.tag);
+ kind=b.tag;issuer=@"";if(changed)[self loadAmount];if(!manual)paint=N(typeNames()[kind][2]);
  if(!typed)nameField.text=kindTitle(kind);feedback();[self reload];
 }
 - (void)pick:(UIButton *)b{
@@ -108,14 +207,26 @@ static void editFunds(UIViewController *,NSString *,Choice);
  feedback();[self reload];
 }
 - (void)save{
- if(saving)return;
+ if(saving||requesting)return;
  NSString *name=[text(nameField.text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
  if(!name.length){notice(self,@"请输入账户名称",nil);return;}
- for(NSString *a in accounts())if(!EQ(a,original)&&(EQ(a,name)||EQ(accountDisplay(a),name))){notice(self,@"已有同名账户",nil);return;}
- if(amountField.text.length&&parseAmount(amountField.text)<0){notice(self,@"请检查金额",@"最多保留两位小数");return;}
+ for(NSString *a in allAccountKeys())if(!EQ(a,original)&&(EQ(a,name)||EQ(accountDisplay(a),name))){
+    notice(self,@"已有同名账户",accountRemoved(a)?@"可在设置的「已删除账户」中恢复。":nil);return;
+ }
+ NSString *input=[self amountInput];
+ if(fundsEdited&&amountField.text.length&&parseAmount(input)<0){notice(self,@"请检查金额",@"最多保留两位小数");return;}
+ if((savedAt(original)>0&&(creditType(kind)||savingsType(kind)))||(savedIn(original)>0&&!savingsType(kind))){
+    notice(self,@"请先取回关联的留存",@"切换账户类型前，请先在钱包中释放留存金额。");return;
+ }
+ if(fundsEdited&&input.length&&(parseAmount(input)<savedAt(original)||parseAmount(input)<savedIn(original))){
+    notice(self,@"金额低于已留存部分",@"请先在钱包中取回相应的存款。");return;
+ }
+ if(creditType(kind)&&N(bill[@"notify"])&&(!text(bill[@"due"]).length||!bill[@"amount"])){
+    notice(self,@"请先填写还款日和本期应还",nil);return;
+ }
  nameField.text=name;
  NSString *uid=original?:name;
- if(!configureAccount(uid,[self spec],text(amountField.text))){notice(self,@"未保存",ReadError);return;}
+ if(!configureAccount(uid,[self spec],fundsEdited?input:@"")){notice(self,@"未保存",ReadError);return;}
  saving=YES;impact();Choice fn=callback;
  [self dismissViewControllerAnimated:YES completion:^{if(fn)fn(uid);refreshPage();}];
 }
@@ -127,9 +238,10 @@ static void editFunds(UIViewController *vc,NSString *original,Choice cb){
  RZAccount *a=[RZAccount new];a->original=original;a->callback=[cb copy];showSheet(vc,a);
 }
 static void warnBalance(UIViewController *vc,NSDictionary *err,Choice swap,Choice edited){
- NSString *a=err[@"name"];BOOL credit=creditType(accountKind(a)),known=knownAccount(a);
- NSString *noun=credit?@"额度":@"余额";
- NSString *caption=known?F(@"本次需扣 %@，可用 %@",money(N(err[@"need"])),money(currentFunds(a))):F(@"请先填写%@",fundName(accountKind(a)));
+ NSString *a=err[@"name"];BOOL known=knownAccount(a);
+ NSString *noun=@"余额";
+ NSString *caption=known?F(@"本次需扣 %@，可用 %@",money(N(err[@"need"])),money(payableFunds(a))):F(@"请先填写%@",fundName(accountKind(a)));
+ if(savedAt(a)>0||savedIn(a)>0)caption=F(@"%@\n可用金额已扣除留存，请先在钱包取回。",caption);
  UIAlertController *alert=[UIAlertController alertControllerWithTitle:F(@"%@%@",known?@"可用":@"",known?F(@"%@不足",noun):F(@"%@未填写",noun)) message:F(@"%@\n%@",accountDisplay(a),caption) preferredStyle:1];
  if(swap)[alert addAction:[UIAlertAction actionWithTitle:@"更换账户" style:0 handler:^(UIAlertAction *x){swap(a);}]];
  [alert addAction:[UIAlertAction actionWithTitle:F(@"%@%@",known?@"修改":@"填写",noun) style:0 handler:^(UIAlertAction *x){editFunds(vc,a,edited);}]];
@@ -152,12 +264,16 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  NSString *categoryKind,*parent;
  CategorySync updated;
  @private NSString *removed,*createKey;
+ BOOL tileMode;
+ RZDetailGrid subGrid;
  UIButton *undoButton;
  RZChoiceCell *openRow;
  double startTravel;
  BOOL startedOpen,armed;
 }
 - (void)closeActions;
+- (void)offerUndo:(NSString *)key;
+- (BOOL)manageTile:(NSString *)key removing:(BOOL)remove;
 - (BOOL)manage:(RZChoiceCell *)row deleting:(BOOL)deleting;
 @end
 @implementation RZChooser
@@ -169,8 +285,15 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     names=[names subarrayWithRange:(NSRange){0,names.count-1}];filtered=names;
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:account?@"新建账户":parent.length?@"添加细项":@"添加分类" style:0 target:self action:@selector(createOption)];
  }
- if(categoryKind){
-    search.placeholder=parent.length?@"搜索细项或品牌 · 左滑管理":@"搜索分类 · 左滑管理";
+ if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
+ tileMode=parent.length>0||(!account&&names==RZLibrary[@"gameLibrary"]);
+ if(tileMode){
+    table.tag=RZHorizontalSurface;
+    search.placeholder=parent.length?@"搜索细项或品牌 · 长按管理":@"搜索游戏";
+    table.delaysContentTouches=YES;
+ }else if(categoryKind){
+    table.tag=RZHorizontalSurface;
+    search.placeholder=@"搜索分类 · 左滑管理";
     table.delegate=self;
     UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(rowPan:)];
     pan.delegate=self;pan.maximumNumberOfTouches=1;
@@ -188,9 +311,94 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     if(!key.length)return F(@"只记%@",categoryTitle(categoryKind,nil,parent));
     return categoryTitle(categoryKind,parent,key);
 }
-- (void)draw{[self closeActions];search.frame=box(8,top,width-16,54);table.frame=box(16,top+60,width-32,height-top-bottom-75);[table reloadData];}
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section{return filtered.count;}
+- (void)draw{
+    [self closeActions];search.frame=box(8,top,width-16,54);
+    table.frame=box(16,top+60,width-32,height-top-bottom-75);
+    if(tileMode){subGrid=detailGrid(W(table));table.rowHeight=subGrid.row;table.estimatedRowHeight=0;}
+    [table reloadData];
+}
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    if(!tileMode||!width)return;
+    double end=height-bottom,keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
+    if(keyboard>top+120)end=lo(end,keyboard);
+    double h=hi(60,end-top-75);
+    if(H(table)!=h)table.frame=box(16,top+60,width-32,h);
+}
+- (void)searchBarSearchButtonClicked:(UISearchBar *)bar{[bar resignFirstResponder];}
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section{
+    if(!tileMode)return filtered.count;
+    return subGrid.cols?detailBands(subGrid,filtered.count):0;
+}
+- (void)chooseTile:(UIButton *)button{
+    if(button.tag<0||button.tag>=filtered.count||self.presentedViewController)return;
+    NSString *s=filtered[button.tag];Choice f=chooseBlock;
+    feedback();
+    [self dismissViewControllerAnimated:YES completion:^{f(s);}];
+}
+- (BOOL)manageTile:(NSString *)key removing:(BOOL)remove{
+    if(!parent.length||!key.length||![filtered containsObject:key]||[key hasPrefix:@"＋ "])return NO;
+    if(!remove){
+        renameCategory(self,categoryKind,parent,key,^{
+            self->chosen=self->updated(RZCatRename,key);
+            [self searchBar:self->search textDidChange:self->search.text];
+        });
+        return YES;
+    }
+    if(defaultCategoryKey(categoryKind,parent,key))return NO;
+    NSString *why=nil;
+    if(!changeCategory(categoryKind,parent,key,nil,RZCatDelete,&why)){notice(self,@"未能删除",why);return NO;}
+    chosen=updated(RZCatDelete,key);
+    [self searchBar:search textDidChange:search.text];
+    [self offerUndo:key];return YES;
+}
+- (void)holdTile:(UILongPressGestureRecognizer *)g{
+    if(g.state!=1||self.presentedViewController)return;
+    NSInteger ix=g.view.tag;if(ix<0||ix>=filtered.count)return;
+    NSString *key=filtered[ix];[search resignFirstResponder];feedback();
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:[self display:key] message:nil preferredStyle:0];
+    [menu addAction:[UIAlertAction actionWithTitle:@"改名" style:0 handler:^(UIAlertAction *a){[self manageTile:key removing:NO];}]];
+    if(!defaultCategoryKey(categoryKind,parent,key))
+        [menu addAction:[UIAlertAction actionWithTitle:@"删除细项" style:2 handler:^(UIAlertAction *a){[self manageTile:key removing:YES];}]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [self presentViewController:menu animated:YES completion:nil];
+}
+- (UITableViewCell *)tileBand:(UITableView *)tv path:(NSIndexPath *)p{
+    UITableViewCell *cell=[tv dequeueReusableCellWithIdentifier:@"tiles"];
+    if(!cell){cell=[[UITableViewCell alloc]initWithStyle:0 reuseIdentifier:@"tiles"];cell.selectionStyle=0;cell.backgroundColor=PAPER;}
+    UIView *content=cell.contentView;empty(content);
+    double w=subGrid.cell-4,h=subGrid.row-6,side=subGrid.icon;
+    for(int c=0;c<subGrid.cols;c++){
+        long ix=p.row*subGrid.cols+c;if(ix>=filtered.count)break;
+        NSString *key=filtered[ix],*title=[self display:key];
+        BOOL checked=parent.length&&EQ(chosen,key),add=[key hasPrefix:@"＋ "];
+        UIButton *b=tap(content,box(8+c*subGrid.cell,3,w,h),checked?F(@"%@，已选中",title):title,self,@selector(chooseTile:),ix);
+        if(checked){roundView(b,17);b.backgroundColor=alpha(ORANGE,isNight()?.2:.1);}
+        CGRect mark=box((w-side)*.5,9,side,side);
+        if(add){
+            block(b,mark,alpha(ORANGE,.09),side*.32).userInteractionEnabled=NO;
+            glyph(b,mark,@"plus",21,ORANGE);
+        }else tile(b,mark.origin.x,mark.origin.y,side,key.length?key:parent);
+        if(checked)glyph(b,box(w-19,3,17,18),@"checkmark.circle.fill",14,ORANGE);
+        UILabel *caption=label(b,box(2,12+side,w-4,h-side-15),title,w<74?13:14,checked?.43:.21,checked||add?ORANGE:INK,1);
+        caption.numberOfLines=2;caption.minimumScaleFactor=.82;
+        if(!parent.length||add||!key.length)continue;
+        UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(holdTile:)];
+        hold.minimumPressDuration=.38;hold.allowableMovement=10;[b addGestureRecognizer:hold];
+        __weak RZChooser *owner=self;
+        NSMutableArray *actions=[NSMutableArray new];
+        BOOL fixed=defaultCategoryKey(categoryKind,parent,key);
+        for(int j=0;j<(fixed?1:2);j++){
+            [actions addObject:[[UIAccessibilityCustomAction alloc]initWithName:j?@"删除":@"改名" actionHandler:^BOOL(UIAccessibilityCustomAction *a){
+                return [owner manageTile:key removing:j==1];
+            }]];
+        }
+        b.accessibilityCustomActions=actions;
+    }
+    return cell;
+}
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)p{
+ if(tileMode)return [self tileBand:tv path:p];
  RZChoiceCell *cell=(RZChoiceCell *)[tv dequeueReusableCellWithIdentifier:@"choice"];
  if(!cell){cell=[[RZChoiceCell alloc]initWithStyle:0 reuseIdentifier:@"choice"];cell.selectionStyle=0;}
  if(cell==openRow)openRow=nil;
@@ -208,7 +416,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  NSString *title=[self display:s];
  cell->nameLabel=label(b,box(60,10,w-97-(account?99:0),38),title,16,.22,checked||[s hasPrefix:@"＋"]?ORANGE:INK,0);
  if(checked)cell->check=glyph(b,box(w-32,14,24,30),@"checkmark",17,ORANGE);
- if(account&&![s hasPrefix:@"＋"]&&!EQ(s,@"不指定账户")&&!EQ(s,@"最近使用"))label(b,box(w-148,10,110,38),fundText(s),14,.25,MUTED,2);
+ if(account&&![s hasPrefix:@"＋"]&&!EQ(s,@"不指定账户")&&!EQ(s,@"最近使用"))label(b,box(w-148,10,110,38),paymentText(s),14,.25,MUTED,2);
  if(categoryKind&&s.length&&![s hasPrefix:@"＋"]){
     cell->key=s;cell->rowWidth=w;cell->nameLabel.minimumScaleFactor=.86;
     BOOL fixed=defaultCategoryKey(categoryKind,parent,s);
@@ -242,6 +450,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  }
  filtered=out;
  [table reloadData];
+ if(tileMode&&q.length)placeScroll(table,0);
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)path{
     if(!categoryKind||path.row<0||path.row>=filtered.count)return;

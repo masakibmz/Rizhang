@@ -2,12 +2,13 @@
 // Keep both accounts in place. The single arrow and the role of each row
 // change together. All selection targets refer to the live draft fields.
 @interface RZTransferAccounts:UIView{
-    UIButton *rows[2],*swap;
+    UIButton *rows[2],*swap,*savingsChoice;
     UILabel *roles[2],*values[2];
     UIImageView *arrow;
     CADisplayLink *clock;
     double progress,start,targetPosition,began,duration;
 }
+@property BOOL physical;
 - (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner;
 - (void)reverseWithDraft:(NSDictionary *)draft upward:(BOOL)upward;
 @end
@@ -48,6 +49,10 @@
         else caption.text=role;
     }
     swap.accessibilityLabel=F(@"切换转账方向，当前从%@转到%@",values[upward?1:0].text,values[upward?0:1].text);
+    NSInteger mode=savingsFlow(draft,self.physical);
+    NSString *title=mode>0?@"原账户留存":mode<0?@"释放留存":@"实际转账";
+    [savingsChoice setTitle:F(@"%@ ⌄",title) forState:0];
+    savingsChoice.accessibilityLabel=F(@"存款方式，%@",title);
 }
 - (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner{
     double w=W(self),h=H(self),side=transferIconSide(h);
@@ -71,6 +76,11 @@
         UIView *disc=block(swap,box(6,6,face,face),alpha(ORANGE,isNight()?.2:.12),face*.5);
         disc.userInteractionEnabled=NO;
         arrow=glyph(disc,disc.bounds,@"arrow.down",face*.53,ORANGE);
+        if(savingsDirection(draft)){
+            double span=lo(121,(w-hit)*.5-12);
+            savingsChoice=button(self,box(8,h*.5-21,span,42),@"",ORANGE,13,owner,@selector(savingsMethod),0);
+            savingsChoice.backgroundColor=PAPER;roundView(savingsChoice,16);
+        }
     }else{
         UIView *flow=block(self,box(w*.5-78,h*.5-16,156,32),PAPER,16);flow.userInteractionEnabled=NO;
         glyph(flow,box(6,0,26,32),@"arrow.down.circle.fill",18,ORANGE);

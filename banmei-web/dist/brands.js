@@ -184,7 +184,17 @@ const brandAssets = new Map(Object.entries({
  "京东 PLUS": "logos/wprice.png",
  "京东外卖": "logos/wprice.png",
  "腾讯视频": "logos/tencentvideo.png",
- "爱奇艺": "logos/iqweb.png"
+ "爱奇艺": "logos/iqweb.png",
+ "肯德基": "logos/kfc.jpg",
+ "麦当劳": "logos/mcdonalds.jpg",
+ "汉堡王": "logos/burgerking.jpg",
+ "必胜客": "logos/pizzahut.jpg",
+ "达美乐": "logos/dominos.jpg",
+ "德克士": "logos/dicos.jpg",
+ "赛百味": "logos/subway.jpg",
+ "吉野家": "logos/yoshinoya.jpg",
+ "海底捞": "logos/haidilao.jpg",
+ "塔可钟": "logos/tacobell.jpg"
 }))
 function logoFor(name){
  const asset=brandAssets.get(name)

@@ -30,6 +30,7 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
     table.keyboardDismissMode=1;boundScroll(table);
     table.backgroundColor=PAPER;roundView(table,20);table.clipsToBounds=YES;
     table.dataSource=self;[self.view addSubview:table];scroll.hidden=YES;
+    if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
     filtered=records;
 }
 - (void)viewDidAppear:(BOOL)animated{
@@ -134,7 +135,16 @@ static void budgetPrompt(UIViewController *vc){
         label(card,box(170,i*58,w-188,58),F(@"%@  ›",values[i]),15,.07,MUTED,2);
         tap(card,box(0,i*58,w,58),names[i],self,@selector(setting:),i);
     }
-    y+=192;UIView *style=block(scroll,box(18,y,w,71),PAPER,20);
+    y+=192;
+    if(removedAccounts().count){
+        UIButton *removed=tap(scroll,box(18,y,w,56),@"已删除账户",self,@selector(recoverAccounts),0);
+        removed.backgroundColor=PAPER;roundView(removed,18);
+        glyph(removed,box(14,0,34,56),@"arrow.uturn.backward.circle",21,ORANGE);
+        label(removed,box(59,0,w-158,56),@"已删除账户",16,.2,INK,0);
+        label(removed,box(w-93,0,77,56),F(@"%lu 个  ›",removedAccounts().count),15,.15,MUTED,2);
+        y+=70;
+    }
+    UIView *style=block(scroll,box(18,y,w,71),PAPER,20);
     label(style,box(16,0,56,71),@"外观",16,.25,INK,0);
     UISegmentedControl *m=[[UISegmentedControl alloc]initWithItems:@[@"自动",@"浅色",@"深色"]];m.frame=box(83,18,w-98,35);
     m.selectedSegmentIndex=[@[@"auto",@"light",@"dark"] indexOfObject:Book[@"theme"]];
@@ -171,14 +181,15 @@ static void budgetPrompt(UIViewController *vc){
         }
         y+=87;
     }
-    UIView *toggles=block(scroll,box(18,y,w,176),PAPER,21);
-    for(int i=0;i<3;i++){
-       if(i)separator(toggles,16,54*i);
-       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈"])[i];
-       label(toggles,box(16,54*i+6,w-104,i==2?29:42),name,16,.19,INK,0);
-       if(i==2)label(toggles,box(16,141,w-98,25),@"保存后轻振并显示确认动画",13,.06,MUTED,0);
-       UISwitch *sw=[UISwitch new];sw.frame=box(w-66,54*i+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
-       sw.on=i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
+    UIView *toggles=block(scroll,box(18,y,w,230),PAPER,21);
+    for(int i=0;i<4;i++){
+       double ty=54*i+(i==3?14:0);
+       if(i)separator(toggles,16,ty);
+       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振"])[i];
+       label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
+       if(i==2)label(toggles,box(16,141,w-98,25),@"记账和存钱时播放庆祝动画",13,.06,MUTED,0);
+       UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
+       sw.on=i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
     y+=H(toggles)+19;
@@ -201,14 +212,23 @@ static void budgetPrompt(UIViewController *vc){
 - (void)swap:(UIButton *)b{[self update:@{@"greenOut":@(b.tag)}];}
 - (void)hue:(UISlider *)b{[self update:@{@"hue":@((long)round(b.value*360))}];}
 - (void)toggle:(UISwitch *)b{
-    if(b.tag==2){
-        if(!commit(@{@"muteSaveFeedback":@(!b.on)})){b.on=saveFeedbackEnabled();notice(self,@"没有保存",ReadError);}
+    if(b.tag==2||b.tag==3){
+        NSString *key=b.tag==3?@"muteKeys":@"muteSaveFeedback";
+        if(!commit(@{key:@(!b.on)})){b.on=!N(Book[key]);notice(self,@"没有保存",ReadError);}
         else generation=Generation;
     }
     else if(b.tag==1){Hidden=b.on;[self update:@{@"maskAmounts":@(Hidden)}];}
     else [self update:@{@"fixedOrder":@(!b.on)}];
 }
 - (void)profile{openProfile(self);}
+- (void)recoverAccounts{
+    choices(self,@"已删除账户",removedAccounts(),@"",YES,^(NSString *key){
+        choose(self,F(@"恢复「%@」？",accountDisplay(key)),@[@"恢复账户"],^(NSString *s){
+            if(setAccountRemoved(key,NO)){[self reload];refreshPage();feedback();}
+            else notice(self,@"未能恢复",ReadError);
+        });
+    });
+}
 - (void)appearance:(UISegmentedControl *)s{
     [self update:@{@"theme":(@[@"auto",@"light",@"dark"])[s.selectedSegmentIndex]}];
 }

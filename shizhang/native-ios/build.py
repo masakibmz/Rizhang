@@ -21,14 +21,15 @@ syslibs={
     'UIKit':('', '_UIApplicationMain _UIAccessibilityIsReduceMotionEnabled','UIActivityViewController UIButton UIColor UIFont UIImage UIImageSymbolConfiguration UIImageView UILabel UIResponder UIScreen UIView UIViewController UIVisualEffectView UIWindow UIScrollView UIControl UIGestureRecognizer UIPanGestureRecognizer UIPinchGestureRecognizer UITapGestureRecognizer UILongPressGestureRecognizer UISwitch UISlider UITab UITabBarController UITabBarItem UIBarButtonItem UINavigationController UIButtonConfiguration UIDatePicker UITextField UISegmentedControl UISearchBar UIAlertController UIAlertAction UISelectionFeedbackGenerator UIImpactFeedbackGenerator UIBezierPath UIDocumentPickerViewController UIActivityIndicatorView UITableView UITableViewCell'),
     'z':('/usr/lib/libz.1.dylib','_inflate _inflateEnd _inflateInit2_ _zlibVersion _crc32',''),
     'QuartzCore':('', '_CACurrentMediaTime', 'CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
-    'UniformTypeIdentifiers':('', '', 'UTType')
+    'UniformTypeIdentifiers':('', '', 'UTType'),
+    'UserNotifications':('', '', 'UNUserNotificationCenter UNMutableNotificationContent UNNotificationRequest UNNotificationSound UNCalendarNotificationTrigger')
 }
-syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2])
+syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents')
 # ARC cleanup for weak references captured by the native swipe actions.
 for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
-syslibs['UIKit']=('',syslibs['UIKit'][1],syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UISwipeGestureRecognizer')
+syslibs['UIKit']=('',syslibs['UIKit'][1],syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction')
 # Text-based API interfaces for the linker only. No framework code is redistributed.
 for name,(path,func,classes) in syslibs.items():
     path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
@@ -85,7 +86,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.8',CFBundleVersion='24',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.10',CFBundleVersion='27',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -96,16 +97,27 @@ info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFB
     CFBundleIcons={'CFBundlePrimaryIcon':{'CFBundleIconFiles':icons,'UIPrerenderedIcon':True}})
 (app/'Info.plist').write_bytes(plistlib.dumps(info))
 if '--compile-only' in sys.argv:sys.exit(0)
+personal=None
+if '--personal' in sys.argv:
+    # Read only from the pipe, never from the repository or the asset cache.
+    data=json.loads(sys.stdin.buffer.read().decode('utf-8-sig'))
+    if not data.get('version') or not data.get('accounts'):raise ValueError('Missing private configuration')
+    for item in data['accounts']:
+        if not (item.get('name') and item.get('issuer') and item.get('type') in (2,4)
+                and type(item.get('cents')) is int and 0<=item['cents']<=999999999999):
+            raise ValueError('Invalid private configuration')
+    personal=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
 with tempfile.TemporaryDirectory(dir=work) as build:
     dst=Path(build)/'Payload'/'Shizhang.app'
     dst.mkdir(parents=True)
     for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
         shutil.copyfile(app/f,dst/f)
     for resource in art.iterdir():
-        if resource.suffix in ('.png','.json','.txt'):shutil.copyfile(resource,dst/resource.name)
+        if resource.suffix in ('.png','.json','.txt') and resource.name!='RZPersonal.json':shutil.copyfile(resource,dst/resource.name)
     output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
     output_dir.mkdir(parents=True,exist_ok=True)
-    package=output_dir/('Rizhang-Native-'+info['CFBundleShortVersionString']+'-b'+info['CFBundleVersion']+'.ipa')
+    suffix='-Personal.ipa' if personal else '.ipa'
+    package=output_dir/('Rizhang-Native-'+info['CFBundleShortVersionString']+'-b'+info['CFBundleVersion']+suffix)
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
         for f in dst.rglob('*'):
             if not f.is_file():continue
@@ -114,5 +126,10 @@ with tempfile.TemporaryDirectory(dir=work) as build:
             entry.create_system=3
             entry.external_attr=(stat.S_IFREG | (0o755 if f.name=='Shizhang' else 0o644))<<16
             z.writestr(entry,f.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
+        if personal:
+            entry=zipfile.ZipInfo('Payload/Shizhang.app/RZPersonal.json',(2026,1,1,0,0,0))
+            entry.create_system=3
+            entry.external_attr=(stat.S_IFREG | 0o600)<<16
+            z.writestr(entry,personal,compress_type=zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(package) as z:assert z.testzip()==None
     print(package.name,package.stat().st_size)

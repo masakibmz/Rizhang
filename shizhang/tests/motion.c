@@ -14,6 +14,29 @@ static double hi(double a,double b){return a>b?a:b;}
 #include "../native-ios/RecordMotion.h"
 #include "../native-ios/EntryLayout.h"
 #include "../native-ios/ChoiceMotion.h"
+#include "../native-ios/CelebrationMotion.h"
+static void checkCelebration(void){
+    for(int hz=60;hz<=120;hz+=30){
+        int previous=0;
+        for(int k=0;k<=2*hz;k++){
+            double t=(double)k/hz;
+            int impacts=0;
+            for(int i=0;i<3;i++){
+                double progress=coinPhase(t,i);
+                VERIFY_MOTION(progress>=0&&progress<=1);
+                if(t>=coinImpact(i))impacts++;
+            }
+            VERIFY_MOTION(impacts>=previous&&impacts-previous<=1);previous=impacts;
+            for(int j=0;j<44;j++){
+                RZRibbonBit bit=confettiAt(j,t-.13,215);
+                VERIFY_MOTION(isfinite(bit.x)&&isfinite(bit.y)&&bit.scale>0&&bit.alpha>=0&&bit.alpha<=1);
+                if(t<.13||t>1.6)VERIFY_MOTION(bit.alpha==0);
+            }
+        }
+        VERIFY_MOTION(previous==3);
+    }
+    puts("PASS: celebration particle bounds and three distinct coin impacts at 60/90/120 Hz.");
+}
 static void checkChoiceActions(void){
     for(int width=288;width<=408;width++){
         for(int custom=0;custom<2;custom++){
@@ -112,6 +135,20 @@ static void checkTransferPath(void){
     puts("PASS: single direction arrow, fixed account positions and control bounds, panel heights 160-500.");
 }
 static void checkEntry(void){
+    for(long width=288;width<=408;width++){
+        RZDetailGrid items=detailGrid(width);
+        VERIFY_MOTION(items.cols>=3&&items.cols<=5&&items.cell>=70);
+        VERIFY_MOTION(items.row-6-items.icon>=48&&items.icon>=37);
+        for(int n=0;n<=400;n++){
+            long bands=detailBands(items,n);
+            VERIFY_MOTION(bands*items.cols>=n&&bands*items.cols-n<items.cols);
+            for(int c=0;c<items.cols;c++){
+                double x=8+c*items.cell;
+                VERIFY_MOTION(x>=8&&x+items.cell-4<=width-7.9999);
+            }
+        }
+    }
+    puts("PASS: detail category grid and search counts 0-400 across 121 picker widths.");
     // Measurements inside the presented sheet, excluding nav and safe areas.
     const int widths[]={320,375,390,393,402,414,430,440};
     for(int i=0;i<8;i++){
@@ -172,6 +209,60 @@ static void checkReelWindow(void){
         }
     }
     puts("PASS: bounded reel, no rebinding for the full six-receipt round trip.");
+}
+static void checkFoldedWallet(void){
+    const int phones[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},{390,844,47,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
+    for(int k=0;k<7;k++){
+        double w=phones[k][0],h=phones[k][1]-phones[k][2],b=phones[k][3];
+        for(long n=1;n<=35;n++){
+            RZWalletStack s=walletStack(188,(w-38)/1.605,h,b,n);
+            double extra=savingsSpace(h,b,s.card);
+            RZWalletStack withSavings=walletStack(188+extra,s.card,h,b,n);
+            VERIFY_MOTION(extra>=46&&extra<=60&&withSavings.end<=h-b-8);
+            VERIFY_MOTION(withSavings.top>188+extra&&w-38-178>=100);
+            VERIFY_MOTION(s.peers>=0&&s.peers<n&&s.end<=h-b-8);
+            VERIFY_MOTION(walletDrag(s,0,3000)<=0&&walletDrag(s,n-1,-3000)>=n-1);
+            VERIFY_MOTION(walletStop(s,0,-900)==0&&walletStop(s,n-1,900)==n-1);
+            for(int j=0;j<n;j++){
+                RZStackPose front=walletPose(s,j,j);
+                VERIFY_MOTION(front.alpha==1&&front.face==1&&front.h==s.card&&front.scale==1);
+                VERIFY_MOTION(walletStop(s,j,0)==j);
+                if(j+1>=n)continue;
+                VERIFY_MOTION(walletStop(s,j+.35,500)==j+1);
+                VERIFY_MOTION(walletStop(s,j+.66,-500)==j);
+                for(int f=0;f<=120;f++){
+                    double t=f/120.,p=walletDrag(s,j,-s.stride*t);
+                    VERIFY_MOTION(fabs(p-(j+t))<1e-6);
+                    double last=-999,full=0;
+                    for(long index=0;index<n;index++){
+                        RZStackPose card=walletPose(s,index,p);
+                        if(card.alpha<.00001)continue;
+                        VERIFY_MOTION(card.y>=s.top-.00001&&card.y+card.h<=s.end+.00001);
+                        VERIFY_MOTION(card.y>=last-.00001&&card.h>=49&&card.scale>=.89);
+                        VERIFY_MOTION(card.h/card.scale<=s.card+.001);
+                        double visible=card.h/card.scale;
+                        if(stackTextAlpha(visible)>0)VERIFY_MOTION(visible-81>=46);
+                        if(stackChipAlpha(visible,s.card,w-38)>0)
+                            VERIFY_MOTION(visible-81>s.card*.34+(w-38)*.077);
+                        last=card.y;full+=card.face;
+                    }
+                    VERIFY_MOTION(fabs(full-1)<.0001);
+                }
+            }
+        }
+    }
+    CGPoint target={195,43};
+    VERIFY_MOTION(walletInDrop((CGPoint){201,46},target,240)&&!walletInDrop((CGPoint){195,112},target,240));
+    for(int f=0;f<=1;f++){
+        VERIFY_MOTION(walletDropAction(1,f,1,1,1)==RZWalletAskDelete);
+        VERIFY_MOTION(walletDropAction(0,f,1,1,1)==RZWalletCancel);
+        VERIFY_MOTION(walletDropAction(1,f,0,1,1)==RZWalletCancel);
+        VERIFY_MOTION(walletDropAction(1,f,0,0,1)==(f?RZWalletCancel:RZWalletSort));
+    }
+    VERIFY_MOTION(backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
+    VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
+    VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
+    puts("PASS: folded card stack, 7 phone sizes, 1-35 accounts, both edges, cancel/drop intent and back gestures.");
 }
 static void checkReportScrolling(void){
     const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},
@@ -283,6 +374,8 @@ static void checkChartGeometry(double width){
     }
 }
 int main(void){
+    checkCelebration();
+    checkFoldedWallet();
     checkReportScrolling();checkChartTiming();
     checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
     VERIFY_MOTION(recordDuration(0,1)==.500&&recordDuration(1,0)==.420);

@@ -90,14 +90,21 @@ static NSDictionary *catalog(void){
     if(!cached||forRows!=ROWS){forRows=ROWS;cached=profileRows(ROWS);}
     return cached;
 }
-static NSArray *accounts(void){
+static NSArray *removedAccounts(void){
+    return [Book[@"removedAccounts"] isKindOfClass:[NSArray class]]?Book[@"removedAccounts"]:[NSArray array];
+}
+static BOOL accountRemoved(NSString *name){
+    return name.length&&[removedAccounts() containsObject:name];
+}
+static NSArray *allAccountKeys(void){
     NSMutableArray *names=[rankedNames(catalog()[@"names"]) mutableCopy];
     if(!names.count||!N(catalog()[@"imported"])){
         for(NSString *a in @[@"微信支付",@"支付宝",@"招商银行",@"现金"])if(![names containsObject:a])[names addObject:a];
     }
     if([Book[@"wallet"] isKindOfClass:[NSDictionary class]])for(NSString *n in Book[@"wallet"])if(text(n).length&&![names containsObject:n])[names addObject:n];
     NSString *preferred=text(Book[@"account"]);
-    if(!preferred.length)for(NSDictionary *r in ROWS)if(text(r[@"from"]).length){preferred=r[@"from"];break;}
+    if(!preferred.length)for(NSDictionary *r in ROWS)if(text(r[@"from"]).length&&!accountRemoved(r[@"from"])){preferred=r[@"from"];break;}
+    for(NSString *key in removedAccounts())if(text(key).length&&![names containsObject:key])[names addObject:key];
     if(preferred.length&&([names containsObject:preferred]||!N(catalog()[@"imported"]))){[names removeObject:preferred];[names insertObject:preferred atIndex:0];}
     if([Book[@"cardOrder"] isKindOfClass:[NSArray class]]){
         NSMutableArray *p=[NSMutableArray new];
@@ -106,6 +113,13 @@ static NSArray *accounts(void){
         return p;
     }
     return names;
+}
+static NSArray *accounts(void){
+    NSArray *all=allAccountKeys();
+    if(!removedAccounts().count)return all;
+    NSMutableArray *active=[NSMutableArray new];
+    for(NSString *key in all)if(!accountRemoved(key))[active addObject:key];
+    return active;
 }
 static NSArray *categoriesFor(NSString *kind){
     return rankedNames(catalog()[@"byCategory"][kind]?:[NSDictionary new]);

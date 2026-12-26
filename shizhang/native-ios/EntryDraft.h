@@ -22,6 +22,8 @@ static NSString *soleCreditAccount(void){
 static void prepareRepayment(NSMutableDictionary *item,NSString *recipient,NSString *payer){
     NSString *to=recipient.length?recipient:soleCreditAccount();
     NSString *from=payer.length?payer:text(Book[@"account"]);
+    if(accountRemoved(from))from=@"";
+    if(accountRemoved(to))to=@"";
     if(EQ(from,to)||(!payer.length&&creditType(accountKind(from))))from=@"";
     item[@"type"]=@"还款";item[@"from"]=from;item[@"to"]=to;
     item[@"category"]=@"";item[@"sub"]=@"";
@@ -84,7 +86,7 @@ static BOOL entrySwitch(NSMutableDictionary *item,NSMutableDictionary *drafts,
         }
         if(EQ(target,@"转账")){
             NSArray *names=accounts();
-            if(!from.length)from=names.firstObject?:@"";
+            if(!from.length||accountRemoved(from))from=names.firstObject?:@"";
             for(NSString *name in names)if(!EQ(name,from)){to=name;break;}
         }
         [item addEntriesFromDictionary:@{@"type":target,@"category":fallback?:@"",@"sub":@"",

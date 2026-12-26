@@ -21,7 +21,8 @@ static void seedInteractions(void){
             cards[name]=@{@"issuer":name,@"type":@1};
         cards[@"招行信用卡"]=@{@"issuer":@"招商银行",@"type":@2};
         cards[@"花呗"]=@{@"issuer":@"花呗",@"type":@4};
-        fixture[@"balances"]=@{@"招商银行":@3300000,@"招行信用卡":@1350025,@"花呗":@189900};
+        fixture[@"balances"]=@{@"招商银行":@3300000};
+        fixture[@"debtBases"]=@{@"招行信用卡":@(-1350025),@"花呗":@(-189900)};
         fixture[@"wallet"]=cards;
     }
     if([Review containsString:@"-report"]){

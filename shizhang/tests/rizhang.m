@@ -8,6 +8,7 @@
 @end
 #import "../native-ios/Ledger.h"
 #import "../native-ios/RZData.h"
+#import "../native-ios/PersonalBalances.h"
 #import "../native-ios/EntryDraft.h"
 #import "../native-ios/ReportData.h"
 #include <fcntl.h>
@@ -27,22 +28,236 @@ static int checkWalletTotals(void){
   TEST(configureAccount(@"京东白条",@{@"type":@4},@""));
   t=walletTotals(accounts());
   TEST(t.balance.cents==10050&&t.balance.count-t.balance.missing==2);
-  TEST(t.credit.cents==110025&&t.credit.count==3&&t.credit.missing==1);
+  TEST(t.credit.cents==-110025&&t.credit.count==3&&t.credit.missing==1);
   NSMutableDictionary *purchase=newRow(),*payment=newRow();
   purchase[@"from"]=@"花呗";purchase[@"amount"]=@3500;
   TEST(saveRow(purchase,NO));
   t=walletTotals(accounts());
-  TEST(t.balance.cents==10050&&t.credit.cents==106525);
+  TEST(t.balance.cents==10050&&t.credit.cents==-113525);
   payment[@"from"]=@"储蓄卡";payment[@"to"]=@"花呗";payment[@"type"]=@"还款";payment[@"amount"]=@1000;
   TEST(saveRow(payment,NO));
   t=walletTotals(accounts());
-  TEST(t.balance.cents==9050&&t.credit.cents==107525&&sum(ROWS,nil).out==3500);
+  TEST(t.balance.cents==9050&&t.credit.cents==-112525&&sum(ROWS,nil).out==3500);
   TEST(saveRow(payment,YES)&&saveRow(purchase,YES));
   TEST(configureAccount(@"花呗",@{@"type":@0},@"200"));
   t=walletTotals(accounts());
-  TEST(t.balance.cents==30050&&t.credit.cents==90025&&t.credit.missing==1);
-  puts("PASS: separate balances and available credit, missing funds, repayment and reclassification.");
+  TEST(t.balance.cents==30050&&t.credit.cents==-90025&&t.credit.missing==1);
+  puts("PASS: separate balances and negative debts, missing funds, repayment and reclassification.");
   return 0;
+}
+static NSDictionary *fixturePlan(NSString *uid,NSString *goal,NSString *key,NSInteger n,NSInteger cycle,NSString *date){
+    return @{@"id":uid,@"goal":goal,@"account":key,@"amount":@(n),@"cycle":@(cycle),
+             @"first":date,@"next":date,@"enabled":@YES};
+}
+static int checkGoalPlans(void){
+    TEST(Demo);Book=blankBook();
+    NSString *a=@"账户一",*b=@"账户二",*why=nil,*time=@"2027-01-20 09:00:00";
+    TEST(configureAccount(a,@{@"type":@0},@"9000")&&configureAccount(b,@{@"type":@1},@"5500"));
+    NSArray *keys=accounts(),*beforeRows=ROWS;
+    NSDictionary *goal=@{@"id":@"g",@"name":@"测试一",@"target":@800000,@"deadline":@"2027-12-31"};
+    NSDictionary *second=@{@"id":@"h",@"name":@"测试二",@"target":@0,@"deadline":@""};
+    TEST(saveGoalItem(@"savingGoals",goal,NO)&&saveGoalItem(@"savingGoals",second,NO));
+    TEST([keys isEqual:accounts()]&&!ROWS.count);
+    TEST(EQ(goalNextTime(@"2028-01-31 09:10:00",GoalMonthly,31),@"2028-02-29 09:10:00"));
+    TEST(EQ(goalNextTime(@"2028-02-29 09:10:00",GoalMonthly,31),@"2028-03-31 09:10:00"));
+    TEST(EQ(goalNextTime(@"2026-12-29 10:10:00",GoalWeekly,29),@"2027-01-05 10:10:00"));
+    TEST(EQ(goalFirstTime(time,GoalDaily,@"2027-01-24 12:13:14"),@"2027-01-25 09:00:00"));
+    TEST(EQ(goalFirstTime(time,GoalWeekly,@"2027-01-24 12:13:14"),@"2027-01-27 09:00:00"));
+    TEST(EQ(goalFirstTime(time,GoalMonthly,@"2027-01-24 12:13:14"),@"2027-02-20 09:00:00"));
+    TEST(!goalFirstTime(time,GoalOnce,@"2027-01-24 12:13:14").length);
+    NSDictionary *split=@{a:@300000,b:@500000};
+    TEST(saveGoalItem(@"savingPlans",fixturePlan(@"first",@"g",a,50000,GoalDaily,time),NO));
+    NSDictionary *prior=Book;
+    TEST(saveToGoal(@"g",split,NO,time,&why)&&ROWS==beforeRows);
+    TEST(actualFunds(a)==900000&&payableFunds(a)==600000&&savedAt(a)==300000);
+    TEST(totalInGoals()==800000&&walletTotals(accounts()).balance.cents==650000);
+    TEST(N(savingPlans().firstObject[@"enabled"])==0&&!closeSavingGoal(@"g"));
+    TEST(undoSavedEntry(prior,Book)&&!totalInGoals()&&N(savingPlans().firstObject[@"enabled"]));
+    TEST(saveToGoal(@"g",@{a:@300000},NO,time,&why));
+    TEST(configureAccount(a,@{@"type":@0},@"9000")&&currentFunds(a)==600000);
+    TEST(!saveToGoal(@"g",@{b:@550001},NO,time,&why));
+    TEST(!saveToGoal(@"g",@{a:@300001},YES,time,&why));
+    TEST(saveToGoal(@"g",@{a:@250000},YES,time,&why)&&payableFunds(a)==850000);
+    TEST(saveGoalItem(@"savingPlans",fixturePlan(@"second",@"g",b,200000,GoalOnce,time),NO));
+    TEST(runGoalPlans(@"2027-01-20 08:59:59")==0);
+    TEST(runGoalPlans(time)==2&&goalSaved(@"g")==300000);
+    TEST(runGoalPlans(time)==0&&payableFunds(b)==350000&&goalPair(@"g",a)==100000);
+    TEST(runGoalPlans(@"2027-01-23 09:00:00")==3&&goalSaved(@"g")==450000);
+    TEST(runGoalPlans(@"2027-02-10 09:00:00")==7&&goalSaved(@"g")==800000);
+    TEST(!N(savingPlans()[0][@"enabled"])&&runGoalPlans(@"2027-02-11 09:00:00")==0);
+    TEST(actualFunds(a)==900000&&actualFunds(b)==550000&&!ROWS.count);
+    TEST(saveGoalItem(@"savingPlans",fixturePlan(@"tooMuch",@"h",a,800000,GoalOnce,time),NO));
+    TEST(runGoalPlans(time)==1&&!goalSaved(@"h")&&[savingPlans()[2][@"reason"] containsString:@"跳过"]);
+    TEST(saveGoalItem(@"savingPlans",fixturePlan(@"cap",@"h",b,10000,GoalWeekly,time),NO));
+    TEST(setAccountRemoved(b,YES)&&!N(savingPlans()[3][@"enabled"])&&setAccountRemoved(b,NO));
+    TEST(!N(savingPlans()[3][@"enabled"]));
+    TEST(saveGoalItem(@"savingPlans",fixturePlan(@"left",@"h",b,250000,GoalOnce,time),NO));
+    TEST(saveGoalItem(@"savingPlans",fixturePlan(@"right",@"h",b,250000,GoalOnce,time),NO));
+    TEST(runGoalPlans(time)==2&&goalSaved(@"h")==250000&&currentFunds(b)==100000);
+    NSData *encoded=[NSJSONSerialization dataWithJSONObject:Book options:0 error:0];
+    Book=[NSJSONSerialization JSONObjectWithData:encoded options:0 error:0];
+    TEST(validBook(Book)&&runGoalPlans(@"2028-01-01 12:00:00")==0&&totalInGoals()==1050000);
+    TEST(walletTotals(accounts()).balance.cents==400000&&actualFunds(b)==550000);
+    puts("PASS: independent goals, source breakdown, atomic deposits, release, cap, pause, missed schedules, no double counting or duplicate after reload.");
+    return 0;
+}
+static int checkSavings(void){
+    TEST(Demo);Book=blankBook();
+    NSString *a=@"支付钱包",*b=@"测试银行",*goal=@"存款甲",*other=@"存款乙",*why=nil;
+    TEST(configureAccount(a,@{@"type":@0},@"9000")&&configureAccount(b,@{@"type":@1},@"5000"));
+    TEST(configureAccount(goal,@{@"type":@5},@"0")&&configureAccount(other,@{@"type":@5},@""));
+    TEST(knownAccount(other)&&currentFunds(goal)==0&&currentFunds(other)==0);
+    RZWalletTotals t=walletTotals(accounts());TEST(t.balance.cents==1400000&&t.savings.cents==0);
+    NSString *day=@"2026-10-22 17:38:14";
+    NSDictionary *start=Book;
+    NSDictionary *bad=@{a:@600000,b:@500001};
+    TEST(!depositSavings(goal,bad,NO,NO,day,&why)&&start==Book&&!ROWS.count);
+    TEST(depositSavings(goal,@{a:@300000},NO,NO,day,&why));
+    TEST(actualFunds(a)==900000&&savedAt(a)==300000&&currentFunds(a)==600000&&payableFunds(a)==600000);
+    TEST(currentFunds(goal)==300000&&payableFunds(goal)==0&&actualFunds(goal)==0);
+    TEST(savingsDirection(ROWS[0])==1&&reserveChange(ROWS[0])==300000);
+    NSMutableDictionary *cost=newRow();cost[@"from"]=a;cost[@"amount"]=@600001;
+    TEST(shortfall(nil,cost)!=nil);cost[@"amount"]=@600000;TEST(!shortfall(nil,cost));
+    cost[@"from"]=goal;cost[@"amount"]=@1;TEST(shortfall(nil,cost)!=nil);
+    TEST(undoSavedEntry(start,Book)&&!ROWS.count&&currentFunds(a)==900000&&!savedAt(a));
+    NSDictionary *batch=@{a:@600000,b:@200000};
+    TEST(depositSavings(goal,batch,NO,NO,day,&why));
+    t=walletTotals(accounts());
+    TEST(ROWS.count==2&&!EQ(ROWS[0][@"id"],ROWS[1][@"id"]));
+    TEST(t.balance.cents==600000&&t.savings.cents==800000&&t.savings.count==2);
+    TEST(payableFunds(a)==300000&&payableFunds(b)==300000&&currentFunds(goal)==800000);
+    TEST(actualFunds(a)==900000&&actualFunds(b)==500000&&savedPair(a,goal)==600000);
+    TEST(sum(ROWS,nil).out==0&&sum(ROWS,nil).in==0&&budgetSpent(ROWS)==0);
+    NSDictionary *allocation=EQ(ROWS[0][@"from"],a)?ROWS[0]:ROWS[1];
+    TEST(!shortfall(allocation,nil)&&!savingsConflict(allocation,nil));
+    NSDictionary *afterDeposit=Book;
+    TEST(!depositSavings(goal,@{a:@600001},YES,NO,day,&why)&&Book==afterDeposit);
+    TEST(!depositSavings(goal,@{b:@1},YES,YES,day,&why)&&Book==afterDeposit);
+    TEST(depositSavings(goal,@{a:@150000},YES,NO,day,&why)&&payableFunds(a)==450000);
+    TEST(actualFunds(a)==900000&&savedAt(a)==450000&&currentFunds(goal)==650000);
+    TEST(savingsConflict(allocation,nil)!=nil);
+    TEST(undoSavedEntry(afterDeposit,Book)&&payableFunds(a)==300000&&currentFunds(goal)==800000);
+    TEST(configureAccount(a,@{@"type":@0},@"9000")&&currentFunds(a)==300000);
+    TEST(!configureAccount(a,@{@"type":@0},@"4000"));
+    TEST(!configureAccount(a,@{@"type":@2},@"9000")&&!configureAccount(goal,@{@"type":@0},@"8000"));
+    TEST(depositSavings(other,@{a:@100000},NO,YES,day,&why));
+    TEST(actualFunds(a)==800000&&payableFunds(a)==200000&&currentFunds(other)==100000&&!savedIn(other));
+    TEST(depositSavings(other,@{a:@50000},YES,YES,day,&why));
+    TEST(actualFunds(a)==850000&&payableFunds(a)==250000&&payableFunds(other)==50000);
+    TEST(depositSavings(other,@{a:@100000},NO,NO,day,&why));
+    TEST(savedAt(a)==700000&&savedIn(other)==100000&&payableFunds(a)==150000);
+    NSData *encoded=[NSJSONSerialization dataWithJSONObject:Book options:0 error:0];
+    Book=[NSJSONSerialization JSONObjectWithData:encoded options:0 error:0];
+    TEST(validBook(Book)&&actualFunds(a)==850000&&payableFunds(a)==150000);
+    t=walletTotals(accounts());
+    TEST(t.balance.cents+t.savings.cents==1400000&&sum(ROWS,nil).out==0);
+    puts("PASS: split savings and release, protected custody, actual transfers, failed batch, undo, exact payment limit, backup.");
+    return 0;
+}
+static int checkPersonalSetup(void){
+    TEST(Demo);Book=blankBook();
+    NSDictionary *card=@{@"name":@"测试银行信用卡",@"issuer":@"测试银行",@"aliases":@[@"测试卡"],@"type":@2,@"cents":@30247};
+    NSDictionary *service=@{@"name":@"演示信用支付",@"issuer":@"演示信用支付",@"type":@4,@"cents":@8805};
+    NSDictionary *seed=@{@"version":@"fixture",@"accounts":@[card,service]};
+    TEST(applyDebtSeeds(seed)&&currentFunds(card[@"name"])==-30247&&currentFunds(service[@"name"])==-8805);
+    TEST(!ROWS.count&&walletTotals(accounts()).credit.cents==-39052);
+    NSDictionary *first=Book;
+    TEST(applyDebtSeeds(seed)&&Book==first);
+    Book=blankBook();
+    NSDictionary *old=@{@"wallet":@{@"测试卡":@{@"type":@2,@"label":@"信用账户",@"issuer":@"测试银行"},
+                                      @"测试银行":@{@"type":@1}},@"balances":@{@"测试卡":@900000,@"测试银行":@80000}};
+    TEST(commit(old));
+    NSMutableDictionary *purchase=newRow();purchase[@"amount"]=@2500;purchase[@"from"]=@"测试卡";
+    TEST(saveRow(purchase,NO));
+    NSArray *originalRows=ROWS;
+    TEST(applyDebtSeeds(seed)&&originalRows==ROWS&&currentFunds(@"测试卡")==-30247);
+    TEST(![accounts() containsObject:card[@"name"]]&&currentFunds(@"测试银行")==80000);
+    TEST([Book[@"balances"] isEqual:old[@"balances"]]&&EQ(accountDisplay(@"测试卡"),@"信用账户"));
+    NSMutableDictionary *p=newRow();p[@"type"]=@"还款";p[@"amount"]=@5000;p[@"from"]=@"测试银行";p[@"to"]=@"测试卡";
+    TEST(saveRow(p,NO)&&currentFunds(@"测试卡")==-25247);
+    TEST(applyDebtSeeds(seed)&&currentFunds(@"测试卡")==-25247);
+    TEST(setAccountRemoved(@"测试卡",YES)&&applyDebtSeeds(seed)&&accountRemoved(@"测试卡"));
+    Book=blankBook();
+    TEST(configureAccount(card[@"name"],card,@"321")&&applyDebtSeeds(seed)&&currentFunds(card[@"name"])==-32100);
+    Book=blankBook();
+    TEST(configureAccount(@"甲",@{@"type":@2,@"issuer":@"测试银行"},@""));
+    TEST(configureAccount(@"乙",@{@"type":@2,@"issuer":@"测试银行"},@""));
+    TEST(!applyDebtSeeds(seed)&&!knownAccount(@"甲")&&!knownAccount(@"乙")&&![accounts() containsObject:card[@"name"]]);
+    TEST(currentFunds(service[@"name"])==-8805);
+    puts("PASS: optional private balances, existing aliases, prior movements, no duplicate or ambiguous match, no repeated initialization.");
+    return 0;
+}
+static int checkWalletChanges(void){
+    TEST(Demo);Book=blankBook();
+    NSString *a=@"卡一",*b=@"收款账户";
+    // A b24 limit is not a receivable or a debt.
+    NSDictionary *legacy=@{@"wallet":@{a:@{@"type":@2,@"label":@"生活卡"}},@"balances":@{a:@500000},@"account":a};
+    TEST(commit(legacy)&&!knownAccount(a)&&currentFunds(a)==0&&walletTotals(accounts()).credit.missing==1);
+    TEST(EQ(creditReminderDate(@"2028-03-02",3),@"2028-02-28"));
+    TEST(EQ(creditReminderDate(@"2027-01-01",3),@"2026-12-29"));
+    TEST(EQ(upcomingDueDate(@"2027-02-12",31),@"2027-02-28"));
+    TEST(EQ(upcomingDueDate(@"2027-12-20",5),@"2028-01-05"));
+    TEST(!creditReminderDate(@"2027-02-30",3).length);
+    NSDictionary *bill=@{@"day":@5,@"due":@"2027-01-02",@"notify":@YES,@"id":@"s1",@"amount":@50000,@"since":@"2026-12-03"};
+    NSDictionary *spec=@{@"type":@2,@"label":@"生活卡",@"statement":bill};
+    TEST(configureAccount(a,spec,@"800")&&configureAccount(b,@{@"type":@1},@"1200"));
+    TEST(N(Book[@"balances"][a])==500000&&currentFunds(a)==-80000&&[fundText(a) hasPrefix:@"−"]);
+    TEST(creditReminderNeeded(a,bill)&&outstandingCredit(a,bill)==50000);
+    NSMutableDictionary *expense=newRow();expense[@"from"]=a;expense[@"amount"]=@7500;
+    expense[@"date"]=@"2026-12-12 12:00:00";expense[@"accountUse"]=@99;
+    NSDictionary *start=Book;
+    TEST(!shortfall(nil,expense)&&saveRow(expense,NO)&&currentFunds(a)==-87500);
+    TEST(outstandingCredit(a,bill)==50000&&budgetSpent(ROWS)==7500);
+    TEST(undoSavedEntry(start,Book)&&currentFunds(a)==-80000&&ROWS.count==0);
+    TEST(saveRow(expense,NO));
+    NSDictionary *pre=Book;
+    NSMutableDictionary *payment=newRow();
+    payment[@"type"]=@"还款";payment[@"date"]=@"2026-12-25 12:00:00";
+    payment[@"amount"]=@30000;payment[@"from"]=b;payment[@"to"]=a;
+    linkPayment(payment,nil);
+    TEST(saveRow(payment,NO)&&currentFunds(a)==-57500&&currentFunds(b)==90000);
+    TEST(outstandingCredit(a,bill)==20000&&budgetSpent(ROWS)==7500);
+    NSDictionary *post=Book;
+    TEST(undoSavedEntry(pre,post)&&currentFunds(a)==-87500&&currentFunds(b)==120000);
+    TEST(!undoSavedEntry(pre,post)&&outstandingCredit(a,bill)==50000);
+    payment[@"amount"]=@50000;
+    TEST(saveRow(payment,NO)&&!creditReminderNeeded(a,bill)&&outstandingCredit(a,bill)==0);
+    NSDictionary *beforeEdit=Book;
+    payment[@"amount"]=@20000;
+    TEST(saveRow(payment,NO)&&outstandingCredit(a,bill)==30000);
+    TEST(undoSavedEntry(beforeEdit,Book)&&!outstandingCredit(a,bill));
+    TEST(saveRow(payment,YES)&&creditReminderNeeded(a,bill));
+    NSArray *snapshot=ROWS;
+    TEST(EQ(recentAccount(@"支出",expense[@"category"],@""),a));
+    TEST(setAccountRemoved(a,YES)&&!setAccountRemoved(a,YES));
+    TEST(![accounts() containsObject:a]&&[allAccountKeys() containsObject:a]&&!text(Book[@"account"]).length);
+    TEST(![repaymentAccounts(YES,b) containsObject:a]&&!soleCreditAccount().length);
+    TEST(!EQ(recentAccount(@"支出",expense[@"category"],@""),a)&&!creditReminderNeeded(a,bill));
+    TEST(ROWS==snapshot&&walletTotals(accounts()).credit.count==0&&currentFunds(a)==-87500);
+    TEST(!configureAccount(a,@{@"type":@1},@"1"));
+    NSData *raw=[NSJSONSerialization dataWithJSONObject:Book options:0 error:0];
+    Book=[NSJSONSerialization JSONObjectWithData:raw options:0 error:0];
+    TEST(validBook(Book)&&accountRemoved(a)&&!undoSavedEntry(pre,post));
+    TEST(setAccountRemoved(a,NO)&&[accounts() containsObject:a]&&[ROWS isEqual:snapshot]);
+    TEST(EQ(accountDisplay(a),@"生活卡")&&currentFunds(a)==-87500&&creditReminderNeeded(a,creditStatement(a)));
+    for(NSString *key in accounts())TEST(setAccountRemoved(key,YES));
+    TEST(!accounts().count&&EQ(recentAccount(@"支出",@"餐饮",@""),@"")&&[ROWS isEqual:snapshot]);
+    TEST(setAccountRemoved(a,NO)&&accounts().count==1);
+    Book=blankBook();
+    NSMutableDictionary *x=newRow(),*y=newRow(),*z=newRow();
+    x[@"category"]=@"通勤";x[@"amount"]=@700;x[@"date"]=@"2026-05-20 13:01:00";x[@"flag"]=@"不计预算";
+    y[@"category"]=@"买菜";y[@"amount"]=@900;y[@"date"]=@"2026-05-21 13:01:00";y[@"flag"]=@"不计收支";
+    z[@"category"]=@"通勤";z[@"amount"]=@500;z[@"date"]=@"2026-05-05 12:01:00";
+    TEST(saveRow(x,NO)&&saveRow(y,NO)&&EQ(groupNames(NO).firstObject,@"买菜"));
+    NSDictionary *old=Book;
+    TEST(saveRow(z,NO)&&EQ(groupNames(NO).firstObject,@"通勤"));
+    TEST(budgetSpent(ROWS)==1400&&sum(ROWS,nil).out==1200);
+    TEST(undoSavedEntry(old,Book)&&EQ(groupNames(NO).firstObject,@"买菜")&&budgetSpent(ROWS)==900);
+    NSMutableDictionary *refund=newRow();refund[@"type"]=@"退款";refund[@"ref"]=y[@"id"];refund[@"amount"]=@210;
+    TEST(saveRow(refund,NO)&&budgetSpent(ROWS)==690);
+    TEST(commit(@{@"fixedOrder":@YES})&&EQ(groupNames(NO).firstObject,@"餐饮"));
+    puts("PASS: legacy limits, negative debt, cycle dates, alerts, undo/edit, safe removal/restore, budget and frequency.");
+    return 0;
 }
 static int checkRepayment(void){
   Book=blankBook();
@@ -83,9 +298,9 @@ static int checkRepayment(void){
   TEST(EQ(item[@"to"],@"现金")&&!N(item[@"fee"]));
   TEST(Book==snapshot&&!ROWS.count);
   TEST(entrySwitch(item,drafts,@"还款",@"",&picked)&&saveRow(item,NO));
-  TEST(currentFunds(@"储蓄卡")==48000&&currentFunds(@"招商银行信用卡")==91985);
+  TEST(currentFunds(@"储蓄卡")==48000&&currentFunds(@"招商银行信用卡")==-88015);
   TEST(sum(ROWS,nil).out==15&&!sum(ROWS,nil).in);
-  TEST(saveRow(item,YES)&&currentFunds(@"储蓄卡")==50000&&currentFunds(@"招商银行信用卡")==90000);
+  TEST(saveRow(item,YES)&&currentFunds(@"储蓄卡")==50000&&currentFunds(@"招商银行信用卡")==-90000);
   puts("PASS: repayment shortcuts, eligible accounts, isolated drafts, fees and reversal.");
   return 0;
 }
@@ -275,6 +490,11 @@ int main(int argc,char **argv){
   _setmode(_fileno(stdin),_O_BINARY);
   RZLibrary=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]] options:0 error:0];
   TEST(RZLibrary&&[RZLibrary[@"accountTypes"] count]==11);
+  for(NSString *brand in @[@"肯德基",@"麦当劳",@"汉堡王",@"必胜客",@"达美乐",@"海底捞",@"吉野家",@"德克士",@"赛百味",@"塔可钟"]){
+    TEST([RZLibrary[@"subs"][@"餐饮"] containsObject:brand]&&text(RZLibrary[@"logos"][brand]).length);
+  }
+  TEST([RZLibrary[@"keywords"][@"肯德基"] containsString:@"KFC"]);
+  TEST([RZLibrary[@"keywords"][@"麦当劳"] containsString:@"麦记"]);
   TEST([RZLibrary[@"dialPalette"] count]>12);
   TEST(dialInk(@"三餐")==dialInk(@"餐饮"));
   NSMutableArray *series=[NSMutableArray new];
@@ -312,6 +532,10 @@ int main(int argc,char **argv){
     printf("Old ledger PASS: %lu rows, unchanged after in-memory settings round trip\n",(unsigned long)ROWS.count);
   }
   TEST(checkWalletTotals()==0);
+  TEST(checkWalletChanges()==0);
+  TEST(checkPersonalSetup()==0);
+  TEST(checkSavings()==0);
+  TEST(checkGoalPlans()==0);
   TEST(checkRepayment()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
@@ -338,4 +562,5 @@ int main(int argc,char **argv){
   TEST(configureAccount(@"测试钱包",@{@"type":@0},@"1")&&shortfall(transfer,nil));
   printf("Native model PASS: balances, exact limit, edits, transfers, overspending, category defaults and catalogue\n");
  }
+ return 0;
 }

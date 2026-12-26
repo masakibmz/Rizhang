@@ -12,6 +12,7 @@
     CGPoint start[3],end[3];
     double ratio[3],sourceAlpha[3],progress,initial,goal,began,duration,grip;
     BOOL ready,down,interactive,exiting,offscreen;
+    double horizontalSign;
     CADisplayLink *clock;
 }
 @end
@@ -154,7 +155,8 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     CGPoint v=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];
     double y=[gesture locationInView:self.view].y;
     down=v.y>fabs(v.x)&&(y<nav.view.frame.origin.y+78||detail->scroll.contentOffset.y<.5);
-    return down||v.x>fabs(v.y)*1.25;
+    horizontalSign=v.x<0?-1:1;
+    return down||fabs(v.x)>fabs(v.y)*1.25;
 }
 - (void)returnPan:(UIPanGestureRecognizer *)pan{
     if(pan.state==1){
@@ -164,11 +166,12 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     }
     if(!interactive)return;
     CGPoint delta=[pan translationInView:self.view];
-    [self paint:grip-(down?delta.y/236:delta.x/249)];
+    [self paint:grip-(down?delta.y/236:horizontalSign*delta.x/249)];
     if(pan.state<3)return;
     interactive=NO;
     CGPoint velocity=[pan velocityInView:self.view];
-    BOOL back=pan.state==3&&(progress<.68||(down?velocity.y:velocity.x)>650);
+    BOOL back=pan.state==3&&(progress<.68||(down?velocity.y:horizontalSign*velocity.x)>650);
+    if(back)feedback();
     [self driveTo:back?0:1];
 }
 @end

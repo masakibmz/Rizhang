@@ -3,6 +3,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <UserNotifications/UserNotifications.h>
 #import <math.h>
 static inline CGRect box(double x,double y,double w,double h){ return CGRectMake(x,y,w,h); }
 #else
@@ -297,6 +298,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property(readonly) NSUInteger count;
 @end
 @interface NSMutableDictionary:NSDictionary
+- (void)removeAllObjects;
 - (void)setObject:(id)obj forKeyedSubscript:(id)key;
 - (void)addEntriesFromDictionary:(NSDictionary *)d;
 - (void)removeObjectForKey:(id)key;
@@ -316,6 +318,30 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @interface NSDate:NSObject
 + (instancetype)date;
 - (NSDate *)dateByAddingTimeInterval:(double)t;
+@end
+@interface NSDateComponents:NSObject
+@property NSInteger year,month,day,hour,minute;
+@end
+@interface UNNotificationSound:NSObject
++ (instancetype)defaultSound;
+@end
+@interface UNMutableNotificationContent:NSObject
+@property(copy) NSString *title,*body;
+@property(copy) UNNotificationSound *sound;
+@end
+@interface UNCalendarNotificationTrigger:NSObject
++ (instancetype)triggerWithDateMatchingComponents:(NSDateComponents *)date repeats:(BOOL)repeats;
+@end
+@interface UNNotificationRequest:NSObject
+@property(readonly) NSString *identifier;
++ (instancetype)requestWithIdentifier:(NSString *)identifier content:(UNMutableNotificationContent *)content trigger:(UNCalendarNotificationTrigger *)trigger;
+@end
+@interface UNUserNotificationCenter:NSObject
++ (instancetype)currentNotificationCenter;
+- (void)requestAuthorizationWithOptions:(NSUInteger)options completionHandler:(void (^)(BOOL,NSError *))handler;
+- (void)getPendingNotificationRequestsWithCompletionHandler:(void (^)(NSArray *))handler;
+- (void)removePendingNotificationRequestsWithIdentifiers:(NSArray *)ids;
+- (void)addNotificationRequest:(UNNotificationRequest *)request withCompletionHandler:(void (^)(NSError *))handler;
 @end
 @interface NSCalendar:NSObject
 + (instancetype)currentCalendar;
@@ -588,6 +614,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (void)selectionChanged;
 @end
 @interface UIImpactFeedbackGenerator:NSObject
+- (void)prepare;
 - (instancetype)initWithStyle:(NSInteger)style;
 - (void)impactOccurred;
 @end
@@ -651,9 +678,6 @@ extern BOOL UIAccessibilityIsReduceMotionEnabled(void);
 - (void)closePath;
 @end
 @interface UITapGestureRecognizer:UIGestureRecognizer @end
-@interface UISwipeGestureRecognizer:UIGestureRecognizer
-@property NSUInteger direction;
-@end
 @interface UILongPressGestureRecognizer:UIGestureRecognizer
 @property double minimumPressDuration;
 @property CGFloat allowableMovement;

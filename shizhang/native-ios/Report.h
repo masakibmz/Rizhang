@@ -12,13 +12,18 @@
     double start;
     UISegmentedControl *chartChoice;
     NSMutableArray *metrics;
+    UILabel *budgetCaption,*budgetValue;
+    UIView *budgetBar,*budgetTrack;
     CGPoint touch;
 }
 @end
 @implementation LedgerReport
+- (BOOL)canSwipeBack{return focus!=nil;}
+- (void)swipeBack{[self chooseFocus:nil];}
 - (BOOL)scrollBelowStatusBar{return YES;}
 - (void)viewDidLoad{
     [super viewDidLoad];
+    [self installReturnPan];
     scroll.bounces=YES;
     scroll.delegate=self;
 }
@@ -53,7 +58,7 @@
     double y=RZReportHeading+RZReportTools;
     double h=lo(300,width*.71);
     graph=[[RZGraph alloc]initWithFrame:box(20,y,width-40,h)];graph.opaque=NO;graph.backgroundColor=CLEAR;
-    [scroll addSubview:graph];
+    graph.tag=RZHorizontalSurface;[scroll addSubview:graph];
     [graph switchGraph:bars];
     graph->clear=tap(graph,box(W(graph)-42,h-50,40,40),@"清除选择",self,@selector(reset),0);
     roundView(graph->clear,20);graph->clear.backgroundColor=alpha(MUTED,.10);
@@ -77,7 +82,18 @@
        UILabel *v=label(b,box(4,29,w-8,28),@"",16,.44,i==2?INK:receiptTint(i),1);
        [metrics addObject:v];roundView(b,17);
     }
-    start=y+88;[self updateMonth];
+    start=y+88;budgetCaption=budgetValue=nil;budgetTrack=budgetBar=nil;
+    if(N(Book[@"budget"])>0){
+        UIView *budget=tap(scroll,box(18,start,width-36,64),@"查看月度预算",self,@selector(budget),0);
+        budget.backgroundColor=BG;roundView(budget,18);
+        budgetCaption=label(budget,box(14,6,W(budget)*.4,31),@"",14,.25,MUTED,0);
+        budgetValue=label(budget,box(W(budget)*.41,5,W(budget)*.59-14,32),@"",18,.48,INK,2);
+        budgetTrack=block(budget,box(14,44,W(budget)-28,6),alpha(MUTED,.14),3);
+        budgetTrack.userInteractionEnabled=NO;
+        budgetBar=block(budgetTrack,box(0,0,0,6),ORANGE,3);
+        start+=74;
+    }
+    [self updateMonth];
     [self scrollViewDidScroll:scroll];
 }
 - (void)chart{
@@ -105,6 +121,17 @@
     NSInteger active=[months indexOfObject:period];NSDictionary *month=window[active];
     [heading displayDate:F(@"%@年%ld月",prefix(period,4),N(piece(period,5,2)))];
     grouped=month[@"groups"];records=month[@"rows"];ranking=month[@"ranking"];
+    if(budgetCaption){
+        long cap=N(Book[@"budget"]),spent=budgetSpent(records),left=cap-spent;
+        BOOL over=!Hidden&&left<0;
+        budgetCaption.text=over?@"超出月度预算":@"本月预算剩余";
+        budgetValue.text=money(over?-left:left);
+        budgetValue.textColor=over?[UIColor systemRedColor]:INK;
+        budgetTrack.hidden=Hidden;
+        budgetBar.backgroundColor=over?[UIColor systemRedColor]:ORANGE;
+        budgetBar.frame=box(0,0,W(budgetTrack)*hi(0,lo(1,(double)spent/hi(1,cap))),6);
+        budgetCaption.superview.accessibilityLabel=F(@"%@ %@，预算 %@",budgetCaption.text,budgetValue.text,money(cap));
+    }
     if(focus&&!grouped[focus]&&!(EQ(focus,remainingKey)&&N(month[@"positive"])>7))focus=nil;
     long n[]={N(month[@"expense"]),N(month[@"income"]),N(month[@"income"])-N(month[@"expense"])};
     for(int k=0;k<3;k++){

@@ -45,6 +45,14 @@ static double entryCellX(RZCategoryGrid g,long index){
     // A partial last row starts on exactly the same column as all other rows.
     return g.inset+index%g.cols*g.cellW;
 }
+// Recycle one horizontal band of choices at a time in the detail sheet.
+typedef struct {long cols;double cell,row,icon;} RZDetailGrid;
+static RZDetailGrid detailGrid(double w){
+    long cols=w>=368?5:w>=302?4:3;
+    double cell=(w-12)/cols;
+    return (RZDetailGrid){cols,cell,100,lo(44,cell*.56)};
+}
+static long detailBands(RZDetailGrid g,long count){return (count+g.cols-1)/g.cols;}
 static double transferIconSide(double height){return lo(52,height*.26);}
 static double transferButtonSide(double height){return lo(56,hi(48,height*.17));}
 static double transferRowCenter(double h){

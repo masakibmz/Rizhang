@@ -201,6 +201,7 @@ static NSDictionary *planLinkingConfirmedReturns(NSDictionary *original){
         NSMutableDictionary *linked=[r mutableCopy];
         linked[@"localID"]=local[@"id"];linked[@"localTime"]=local[@"date"];
         linked[@"origin"]=@"local";linked[@"sent"]=local[@"sent"];
+        for(NSString *k in @[@"savingsFlow",@"statementID",@"accountUse"])if(local[k])linked[k]=local[k];
         links[local[@"id"]]=linked;moved[r[@"id"]]=@YES;
     }
     NSMutableArray *fresh=[NSMutableArray new];

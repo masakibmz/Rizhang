@@ -2,6 +2,8 @@
 #import "Home.h"
 #import "Inventory.h"
 #import "Transfer.h"
+#import "CreditReminders.h"
+#import "PersonalBalances.h"
 
 // UIKit owns selection, the liquid indicator, tab gestures and accessibility.
 // No overlay is placed on the system tab bar.
@@ -37,11 +39,13 @@ static UIColor *barTint(void){return ORANGE;}
 }
 - (void)add{feedback();if(!self.presentedViewController)openEntry(self,nil);}
 - (BOOL)tabBarController:(UITabBarController *)controller shouldSelectTab:(UITab *)tab{
+    [saveConfirmation expire];
     if(EQ(tab.identifier,@"compose")){[self add];return NO;}
     ledgerTabWillChange([controller.tabs indexOfObject:tab]);
     return YES;
 }
 - (BOOL)tabBarController:(UITabBarController *)controller shouldSelectViewController:(UIViewController *)vc{
+    [saveConfirmation expire];
     NSUInteger index=[screens indexOfObject:vc];
     if(index<screens.count)ledgerTabWillChange(index);
     return YES;
@@ -141,16 +145,46 @@ static LedgerTabs *makeTabs(void){
 }
 @interface LedgerDelegate : UIResponder <UIApplicationDelegate> @end
 @implementation LedgerDelegate @end
-@interface LedgerSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@interface LedgerSceneDelegate : UIResponder <UIWindowSceneDelegate>{
+    long activity;
+}
 @property(strong) UIWindow *window;
 @end
 @implementation LedgerSceneDelegate
+- (void)runPlans:(NSNumber *)token{
+    if(N(token)!=activity||Demo)return;
+    NSString *now=stamp([NSDate date]);
+    double delay=hi(1,60-N(piece(now,17,2)));
+    if(saveConfirmation)delay=6;
+    else if(savingPlans().count){
+        NSInteger n=runGoalPlans(now);
+        if(n>0){
+            refreshPage();
+            UIViewController *shown=Tabs.presentedViewController;
+            while(shown.presentedViewController)shown=shown.presentedViewController;
+            if([shown isKindOfClass:[UINavigationController class]]){
+                UIViewController *page=((UINavigationController *)shown).topViewController;
+                if([page isKindOfClass:[RZGoalCenter class]]||[page isKindOfClass:[RZSavingsSheet class]])
+                    [(LedgerScreen *)page reload];
+            }
+            if(n==512)delay=1;
+        }
+    }
+    [self performSelector:@selector(runPlans:) withObject:token afterDelay:delay];
+}
+- (void)sceneDidBecomeActive:(id)scene{
+    activity++;[self runPlans:@(activity)];
+}
+- (void)sceneWillResignActive:(id)scene{activity++;}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
     loadLibrary();loadLedger();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
+    BOOL personalized=loadPersonalBalances();
     self.window=[[UIWindow alloc]initWithWindowScene:scene];AppWindow=self.window;
     applyMode();Tabs=makeTabs();
     self.window.rootViewController=Tabs;
     [self.window makeKeyAndVisible];
+    if(!Demo){creditScheduleChanged=refreshCreditReminders;refreshCreditReminders();}
+    if(!personalized)notice(Tabs,@"请核对信用账户",@"部分初始待还金额未能安全匹配或写入。请在钱包中核对账户名称和实际待还。");
 }
 @end
 int main(int argc,char **argv){
