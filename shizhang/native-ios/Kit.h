@@ -24,6 +24,7 @@ static NSString *appDisplayName(void){
 static double lo(double a,double b){return a<b?a:b;}
 static double hi(double a,double b){return a>b?a:b;}
 #import "ScrollLayout.h"
+#import "PageMotion.h"
 static UIColor *rgb(unsigned color){
     return [UIColor colorWithRed:((color>>16)&255)/255. green:((color>>8)&255)/255. blue:(color&255)/255. alpha:1];
 }
@@ -305,39 +306,31 @@ static void budgetPrompt(UIViewController *vc);
 @class LedgerScreen;
 static void selectDay(LedgerScreen *vc);
 // Shared by all four tabs. Dates are interactive, the wallet title is static.
-@interface RZPageHeader:UIView {
+@interface RZPageTitle:UIView {
     UILabel *caption,*week;
     UIImageView *caret;
     UIButton *picker,*todayButton;
     RZHeaderLayout layout;
     NSInteger tab;
 }
-- (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner;
+- (instancetype)initForTab:(NSInteger)index width:(double)width date:(NSString *)date owner:(id)owner;
 - (void)displayTitle:(NSString *)value;
 @end
-@implementation RZPageHeader
-- (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner{
-    RZHeaderLayout spec=pageHeaderLayout(width,scrollY,top,index==RZDayTab,!EQ(Day,today()));
-    self=[super initWithFrame:box(0,spec.y,width,RZPageTop)];
+@implementation RZPageTitle
+- (instancetype)initForTab:(NSInteger)index width:(double)width date:(NSString *)date owner:(id)owner{
+    RZHeaderLayout spec=pageHeaderLayout(width,0,0,index==RZDayTab,!EQ(date,today()));
+    self=[super initWithFrame:box(0,0,spec.actions-2,RZPageTop)];
     if(!self)return nil;
-    self.backgroundColor=pageTint();tab=index;
+    tab=index;
     layout=spec;
     CGRect titleFrame=box(RZPageInset,RZTopCenter-24,layout.title,48);
     if(tab!=RZWalletTab){
         picker=tap(self,titleFrame,@"",owner,@selector(pickDay),0);
         caret=glyph(picker,box(0,0,18,24),@"chevron.down",13,INK);
-        if(layout.week)week=label(self,box(0,RZTopCenter-12,layout.week,24),weekday(Day),14,.16,MUTED,0);
+        if(layout.week)week=label(self,box(0,RZTopCenter-12,layout.week,24),weekday(date),14,.16,MUTED,0);
         if(layout.today)todayButton=button(self,box(0,RZTopCenter-22,layout.today,44),layout.today<70?@"今天":@"回到今天",ORANGE,14,owner,@selector(move:),0);
     }
     caption=label((UIView *)picker?:self,picker?picker.bounds:titleFrame,@"",25,.60,INK,0);
-    UIView *region=block(self,box(layout.actions,RZTopCenter-RZAction*.5,RZActionStep+RZAction,RZAction),CLEAR,0);
-    Class cls=NSClassFromString(@"UIGlassContainerEffect");
-    if(cls){
-        UIGlassContainerEffect *fx=[cls new];fx.spacing=9;
-        UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
-    }
-    glassButton(region,box(0,0,RZAction,RZAction),@"magnifyingglass",@"搜索",owner,@selector(search),NO);
-    glassButton(region,box(RZActionStep,0,RZAction,RZAction),@"gearshape",@"设置",owner,@selector(settings),NO);
     return self;
 }
 - (void)displayTitle:(NSString *)value{
@@ -351,6 +344,33 @@ static void selectDay(LedgerScreen *vc);
     week.frame=box(x,RZTopCenter-12,layout.week,24);
     todayButton.frame=box(x+layout.week,RZTopCenter-22,layout.today,44);
 }
+@end
+@interface RZPageHeader:UIView {
+@public UIView *titleClip;
+    RZPageTitle *heading;
+}
+- (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner;
+- (void)displayTitle:(NSString *)value;
+@end
+@implementation RZPageHeader
+- (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner{
+    self=[super initWithFrame:box(0,scrollY+top,width,RZPageTop)];
+    if(!self)return nil;
+    self.backgroundColor=pageTint();
+    heading=[[RZPageTitle alloc]initForTab:index width:width date:Day owner:owner];
+    titleClip=block(self,heading.bounds,CLEAR,0);titleClip.clipsToBounds=YES;
+    [titleClip addSubview:heading];
+    UIView *region=block(self,box(pageActionsX(width),RZTopCenter-RZAction*.5,RZActionStep+RZAction,RZAction),CLEAR,0);
+    Class cls=NSClassFromString(@"UIGlassContainerEffect");
+    if(cls){
+        UIGlassContainerEffect *fx=[cls new];fx.spacing=9;
+        UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
+    }
+    glassButton(region,box(0,0,RZAction,RZAction),@"magnifyingglass",@"搜索",owner,@selector(search),NO);
+    glassButton(region,box(RZActionStep,0,RZAction,RZAction),@"gearshape",@"设置",owner,@selector(settings),NO);
+    return self;
+}
+- (void)displayTitle:(NSString *)value{[heading displayTitle:value];}
 @end
 @class RZReturnHandler;
 enum { RZHorizontalSurface=739010 };
@@ -366,7 +386,6 @@ enum { RZHorizontalSurface=739010 };
 }
 - (BOOL)canSwipeBack;
 - (BOOL)closesSheetOnBack;
-- (void)installReturnPan;
 - (void)swipeBack;
 - (void)draw;
 - (void)showHeader:(NSInteger)index title:(NSString *)title;
@@ -387,10 +406,6 @@ enum { RZHorizontalSurface=739010 };
 - (BOOL)canSwipeBack{return self.navigationController!=nil;}
 - (BOOL)closesSheetOnBack{return self.navigationController!=nil;}
 - (void)swipeBack{[self close];}
-- (void)installReturnPan{
-    if(returnHandler)return;
-    returnHandler=[RZReturnHandler new];[returnHandler attach:self];
-}
 - (BOOL)scrollBelowStatusBar{return NO;}
 - (void)layoutPageForWidthChange:(BOOL)newWidth{[self reload];}
 - (void)viewDidLoad{
@@ -400,7 +415,11 @@ enum { RZHorizontalSurface=739010 };
     [self.view addSubview:scroll];
     if(self.navigationController){
         self.navigationItem.leftBarButtonItem=navButton(@"xmark",self,@selector(close));
-        if([self canSwipeBack])[self installReturnPan];
+        // The full-width return recognizer belongs to presented sheets only.
+        // Tab roots own their own local gestures and stay anchored.
+        if([self canSwipeBack]){
+            returnHandler=[RZReturnHandler new];[returnHandler attach:self];
+        }
     }
 }
 - (void)viewWillAppear:(BOOL)animated{[super viewWillAppear:animated];if(width&&(!EQ(lastDay,Day)||generation!=Generation))[self reload];}

@@ -127,11 +127,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 @implementation Entry
 - (void)viewDidLoad{
     [super viewDidLoad];
-    if(!item){
-        item=newRow();item[@"category"]=defaultCategory(NO);
-        item[@"date"]=F(@"%@ %@",Day,piece(stamp([NSDate date]),11,8));
-        item[@"from"]=accounts().firstObject?:@"";
-    }
+    if(!item)item=freshEntry(defaultCategory(NO));
     drafts=[NSMutableDictionary new];
     photoItems=arrayOrEmpty(item[@"receiptPhotos"]);
     photoRequest=[RZPhotoRequest new];

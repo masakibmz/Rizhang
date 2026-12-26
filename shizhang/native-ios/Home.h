@@ -71,30 +71,49 @@ static UIBezierPath *receiptOutline(double w,double h){
 static NSArray *ledgerFilters(void){return @[@"全部",@"支出",@"收入",@"转账",@"还款",@"退款",@"报销",@"待报销"];}
 static void openLedgerDay(NSString *date);
 static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
+// A day/month owns its real UIKit views, reel selection and scroll position.
+// The controller is always the target of buttons, even on prefetched pages.
+@interface RZPeriodPanel:UIView {
+@public RZPaper *papers[RZReelCapacity];
+}
+@property(copy) NSString *date;
+@property(strong) RZPageTitle *heading;
+@property(strong) NSMutableArray *rowIcons,*rowRules;
+@property(strong) NSMutableDictionary *cells,*dayNumbers;
+@property(strong) NSArray *records,*displayed;
+@property(strong) RZReelView *wheel;
+@property(strong) UIScrollView *list;
+@property(strong) UIView *currentMark;
+@property long selected,markedRow,frontSlot;
+@property double reelOffset;
+@end
+@implementation RZPeriodPanel @end
+
 @interface LedgerHome:LedgerScreen<RZReelInput,UIGestureRecognizerDelegate>{
  @public
     BOOL month;
-    NSMutableArray *rowIcons,*rowRules;
-    NSMutableDictionary *cells,*dayNumbers;
-    NSArray *records,*displayed;
-    RZReelView *wheel;
-    UIScrollView *list;
-    UIView *currentMark;
-    UILabel *remaining;
+    RZPeriodPanel *page;
     double step,drumHeight;
-    long selected,filter,markedRow;
+    long filter;
     NSString *savedDay,*savedID;
     BOOL building;
-    RZPaper *papers[RZReelCapacity];
     RZReelTrace *trace;
     CADisplayLink *reelClock;
     RZReelDrag drag;
     RZReelGlide glide;
     BOOL trackingReel,elastic;
-    double reelOffset,lastInteraction;
+    double lastInteraction;
     NSMutableDictionary *iconCache;
-    long frontSlot;
+    UIPanGestureRecognizer *datePan;
+    RZPeriodPanel *earlier,*later,*incoming;
+    CADisplayLink *pageClock;
+    RZPageGlide pageGlide;
+    double pageX,gripX;
+    NSInteger pageDirection,warmToken;
+    BOOL paging;
 }
+- (RZPeriodPanel *)buildDate:(NSString *)date heading:(RZPageTitle *)heading;
+- (void)finishPaging;
 - (BOOL)monthly;
 - (void)placeReel:(double)offset;
 - (void)cancelReel;
@@ -102,115 +121,253 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 @implementation LedgerHome
 - (BOOL)monthly{return NO;}
 - (void)viewDidLoad{
- [super viewDidLoad];month=[self monthly];filter=-1;selected=-1;
+ [super viewDidLoad];month=[self monthly];filter=-1;
  scroll.scrollEnabled=NO;
- UIPanGestureRecognizer *swipe=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(swipe:)];
- swipe.delegate=self;swipe.maximumNumberOfTouches=1;[self.view addGestureRecognizer:swipe];
+ datePan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(swipe:)];
+ datePan.delegate=self;datePan.maximumNumberOfTouches=1;[self.view addGestureRecognizer:datePan];
  UIPinchGestureRecognizer *zoom=[[UIPinchGestureRecognizer alloc]initWithTarget:self action:@selector(pinch:)];
  [self.view addGestureRecognizer:zoom];
 }
+- (void)viewDidAppear:(BOOL)animated{
+ [super viewDidAppear:animated];[self scheduleNeighbours];
+}
 - (void)viewDidDisappear:(BOOL)animated{
- [super viewDidDisappear:animated];[self cancelReel];
+ [super viewDidDisappear:animated];[self finishPaging];[self cancelReel];
+ warmToken++;earlier=later=nil;
+}
+- (void)rememberSelection{
+ savedDay=month?prefix(page.date,7):page.date;
+ savedID=page.displayed.count?page.displayed[page.selected][@"id"]:nil;
+}
+- (void)scheduleNeighbours{
+ if(!page||!easeOn()||(earlier&&later))return;
+ [self performSelector:@selector(warmNeighbour:) withObject:@(++warmToken) afterDelay:.12];
+}
+- (void)warmNeighbour:(NSNumber *)token{
+ if(N(token)!=warmToken||!page.window||generation!=Generation||self.presentedViewController||
+    !EQ(lastDay,Day)||!easeOn()||paging||pageClock)return;
+ // Only build one surface per idle pass. Never do so while the user is
+ // scrolling bills, dismissing a sheet, or pinching between tabs.
+ if(page.list.superview!=page||trackingReel||reelClock||page.list.tracking||page.list.dragging||
+    page.list.decelerating||CACurrentMediaTime()-lastInteraction<.13){
+    [self scheduleNeighbours];return;
+ }
+ if(!earlier)earlier=[self buildDate:shift(page.date,-1,month) heading:nil];
+ else if(!later)later=[self buildDate:shift(page.date,1,month) heading:nil];
+ [self scheduleNeighbours];
+}
+- (void)removeIncoming{
+ [incoming.heading removeFromSuperview];[incoming removeFromSuperview];
+ incoming=nil;pageDirection=0;
+}
+- (void)abandonPaging{
+ warmToken++;[pageClock invalidate];pageClock=nil;paging=NO;
+ [self removeIncoming];earlier=later=nil;pageX=gripX=0;
+}
+- (void)prepareDirection:(NSInteger)direction date:(NSString *)target{
+ if(direction==pageDirection&&incoming)return;
+ [self removeIncoming];
+ pageDirection=direction;
+ RZPeriodPanel *cached=direction<0?earlier:later;
+ if(target&&(!cached||!EQ(target,cached.date))){
+    // A jump to today may span many pages. If the user catches and
+    // cancels it, the next swipe still gets the immediate neighbour.
+    cached=[self buildDate:target heading:nil];
+ }else if(!cached){
+    cached=[self buildDate:shift(page.date,direction,month) heading:nil];
+    if(direction<0)earlier=cached;else later=cached;
+ }
+ incoming=cached;
+ incoming.userInteractionEnabled=NO;incoming.heading.userInteractionEnabled=NO;
+ [scroll addSubview:incoming];[pageHeader->titleClip addSubview:incoming.heading];
+}
+- (void)positionPage:(RZPeriodPanel *)surface at:(double)x{
+ surface.transform=transform(0,1,x,0);
+ // Only the left title travels, inside its own clipped viewport.
+ surface.heading.transform=transform(0,1,x*W(surface.heading)/width,0);
+}
+- (void)paintPaging:(double)x{
+ pageX=rzPageOffset(x,width);
+ NSInteger n=pageX<0?1:pageX>0?-1:0;
+ if(n&&n!=pageDirection)[self prepareDirection:n date:nil];
+ [self positionPage:page at:pageX];
+ if(incoming)[self positionPage:incoming at:pageX+pageDirection*width];
+}
+- (void)landPaging:(BOOL)commit{
+ [pageClock invalidate];pageClock=nil;paging=NO;
+ if(commit&&incoming){
+    RZPeriodPanel *prior=page;
+    [prior.heading removeFromSuperview];[prior removeFromSuperview];
+    page=incoming;pageHeader->heading=page.heading;
+    // Preserve the last page for an immediate reverse without rebuilding it.
+    BOOL adjacent=EQ(prefix(shift(prior.date,pageDirection,month),month?7:10),prefix(page.date,month?7:10));
+    earlier=adjacent&&pageDirection>0?prior:nil;
+    later=adjacent&&pageDirection<0?prior:nil;
+    incoming=nil;pageDirection=0;
+    Day=page.date;lastDay=Day;[self rememberSelection];feedback();
+ }else [self removeIncoming];
+ pageX=gripX=0;[self positionPage:page at:0];
+ page.userInteractionEnabled=YES;page.heading.userInteractionEnabled=YES;
+ lastInteraction=CACurrentMediaTime();[self scheduleNeighbours];
+}
+- (void)finishPaging{
+ if(!pageClock&&!paging)return;
+ BOOL commit=pageClock?pageGlide.to!=0:fabs(pageX)>width*.5;
+ [self landPaging:commit&&EQ(lastDay,Day)&&generation==Generation];
+}
+- (void)advancePaging:(CADisplayLink *)link{
+ if(link!=pageClock)return;
+ if(!page.window||!easeOn()||link.targetTimestamp>=pageGlide.began+pageGlide.duration){
+    [self finishPaging];return;
+ }
+ [self paintPaging:rzPageAt(pageGlide,link.targetTimestamp)];
+}
+- (void)settlePage:(NSInteger)n speed:(double)v{
+ paging=NO;
+ double target=-n*width;
+ if(!easeOn()||fabs(pageX-target)<.35){[self landPaging:n!=0];return;}
+ page.userInteractionEnabled=NO;page.heading.userInteractionEnabled=NO;
+ pageGlide=rzPageGlide(pageX,target,v,width,CACurrentMediaTime());
+ pageClock=motionClock(self,@selector(advancePaging:));
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch{
- if(![gesture isKindOfClass:[UIPanGestureRecognizer class]])return YES;
+ if(gesture!=datePan)return YES;
  lastInteraction=CACurrentMediaTime();
- // Like the web reel, reserve this surface for switching bills. Exclude
- // the page swipe before it asks UIKit to determine the pan direction.
- if(displayed.count>1&&touch.view==wheel)return NO;
- return YES;
+ return page&&page.list.superview==page&&![touch.view isDescendantOfView:pageHeader];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{
- if(![gesture isKindOfClass:[UIPanGestureRecognizer class]])return YES;
- CGPoint v=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];return fabs(v.x)>fabs(v.y)*1.25;
+ if(gesture!=datePan)return YES;
+ if(trackingReel&&drag.moved)return NO;
+ return rzAcross([datePan translationInView:self.view],[datePan velocityInView:self.view]);
 }
-- (void)pinch:(UIPinchGestureRecognizer *)g{if(g.state==1)[self cancelReel];pinchLedger(g,month);}
+- (void)pinch:(UIPinchGestureRecognizer *)g{
+ if(g.state==1){[self finishPaging];[self cancelReel];}
+ pinchLedger(g,month);
+}
 - (void)swipe:(UIPanGestureRecognizer *)g{
- double x=[g translationInView:self.view].x;
- if(g.state<=2){list.transform=transform(0,1,x*.47,0);return;}
- long n=g.state==3&&fabs(x)>48?(x>0?-1:1):0;
- if(n){Day=shift(Day,n,month);[self reload];feedback();list.transform=transform(0,1,42*n,0);}
- [UIView animateWithDuration:.32 delay:0 usingSpringWithDamping:.88 initialSpringVelocity:0 options:6 animations:^{self->list.transform=transform(0,1,0,0);} completion:nil];
+ if(g.state==1){
+    [self cancelReel];warmToken++;
+    if(pageClock){
+        // Catch the presentation exactly where it is, in either direction.
+        [pageClock invalidate];pageClock=nil;
+        if(incoming&&fabs(pageX)>width*.5){
+            double carry=pageX+pageDirection*width;
+            [self landPaging:YES];[self paintPaging:carry];
+        }
+    }
+    gripX=pageX;paging=YES;
+ }
+ if(!paging)return;
+ double x=gripX+[g translationInView:self.view].x;
+ if(easeOn())[self paintPaging:x];
+ if(g.state<=2)return;
+ double v=[g velocityInView:self.view].x;
+ NSInteger n=g.state==3?rzPageIntent(x,v,width):0;
+ if(n&&pageDirection!=n)[self prepareDirection:n date:nil];
+ [self settlePage:n speed:v];
 }
-- (void)move:(UIButton *)sender{Day=sender.tag?shift(Day,sender.tag,YES):today();feedback();[self reload];appear(list,9);}
+- (void)move:(UIButton *)sender{
+ [self finishPaging];[self cancelReel];
+ NSString *target=sender.tag?shift(Day,sender.tag,YES):today();
+ if(EQ(target,Day))return;
+ if(month&&EQ(prefix(Day,7),prefix(target,7))){
+    Day=target;[self selectCalendarDate:target entry:nil];feedback();return;
+ }
+ NSInteger n=[target compare:Day]<0?-1:1;
+ [self prepareDirection:n date:target];[self paintPaging:0];
+ [self settlePage:n speed:0];
+}
 - (void)day:(UIButton *)sender{openLedgerDay(sender.accessibilityLabel);}
 - (void)privacy{Hidden=!Hidden;Generation++;[self reload];}
 - (void)add{openEntry(self,nil);}
-- (void)allHere{openList(self,displayed,month?@"本月明细":dayName(Day));}
-- (void)clearFilter{filter=-1;[self reload];appear(list,8);}
+- (void)allHere{openList(self,page.displayed,month?@"本月明细":dayName(Day));}
+- (void)clearFilter{filter=-1;[self reload];appear(page.list,8);}
 - (void)filterList{
  NSArray *options=ledgerFilters();
  choose(self,@"筛选明细",options,^(NSString *s){
-  self->filter=(long)[options indexOfObject:s]-1;[self reload];appear(self->list,8);
+  self->filter=(long)[options indexOfObject:s]-1;[self reload];appear(self->page.list,8);
  });
 }
 - (void)draw{
- building=YES;wheel.owner=nil;currentMark=nil;
+ [self abandonPaging];
+ page.wheel.owner=nil;
  [reelClock invalidate];reelClock=nil;trackingReel=NO;trace=nil;
- NSString *ym=prefix(Day,7);
- NSString *title=month?F(@"%@年%ld月",prefix(Day,4),N(piece(Day,5,2))):F(@"%ld月%ld日",N(piece(Day,5,2)),N(piece(Day,8,2)));
- [self showHeader:month?RZMonthTab:RZDayTab title:title];
+ if(!month&&lastSavedRecord){savedDay=Day;savedID=lastSavedRecord;lastSavedRecord=nil;filter=-1;}
+ elastic=easeOn();iconCache=[NSMutableDictionary new];
+ [self showHeader:month?RZMonthTab:RZDayTab title:nil];
+ page=[self buildDate:Day heading:pageHeader->heading];
+ [scroll addSubview:page];
+ [self rememberSelection];
+ scroll.contentSize=(CGSize){width,height};
  if(Demo&&!month&&[Review hasSuffix:@"-reelinput"]){
     trace=[RZReelTrace new];
     trace->label=label(pageHeader,box(12,2,width-136,50),@"上下滑动测试票据",14,.32,INK,1);
     trace->label.numberOfLines=2;trace->label.backgroundColor=plain();
  }
- records=rowsFor(month?ym:Day);displayed=records;
- if(!month&&lastSavedRecord){savedDay=Day;savedID=lastSavedRecord;lastSavedRecord=nil;filter=-1;}
+ [self scheduleNeighbours];
+}
+- (RZPeriodPanel *)buildDate:(NSString *)date heading:(RZPageTitle *)heading{
+ RZPeriodPanel *active=page;
+ building=YES;page=[[RZPeriodPanel alloc]initWithFrame:box(0,0,width,height)];
+ page.date=date;page.clipsToBounds=YES;
+ page.heading=heading?:[[RZPageTitle alloc]initForTab:month?RZMonthTab:RZDayTab width:width date:date owner:self];
+ NSString *ym=prefix(date,7);
+ NSString *title=month?F(@"%@年%ld月",prefix(date,4),N(piece(date,5,2))):F(@"%ld月%ld日",N(piece(date,5,2)),N(piece(date,8,2)));
+ [page.heading displayTitle:title];
+ page.records=rowsFor(month?ym:date);page.displayed=page.records;
  if(!month&&filter>=0){
     NSMutableArray *filtered=[NSMutableArray new];
     NSString *type=ledgerFilters()[filter+1];
-    for(NSDictionary *r in records)if(EQ(type,@"待报销")?pendingReimbursement(r):EQ(r[@"type"],type))[filtered addObject:r];
-    displayed=filtered;
+    for(NSDictionary *r in page.records)if(EQ(type,@"待报销")?pendingReimbursement(r):EQ(r[@"type"],type))[filtered addObject:r];
+    page.displayed=filtered;
  }
  double y=top+RZPageTop;
  drumHeight=lo(256,hi(184,lo(width*.61,height*.295)));step=drumHeight*.407;
- wheel=[[RZReelView alloc]initWithFrame:box(0,y,width,drumHeight)];
- wheel.clipsToBounds=YES;wheel.multipleTouchEnabled=YES;
- elastic=easeOn();reelOffset=0;iconCache=[NSMutableDictionary new];
- for(int i=0;i<RZReelCapacity;i++)papers[i]=nil;
- frontSlot=-100;
- [scroll addSubview:wheel];
- NSString *period=month?ym:Day;
- selected=0;
- if(EQ(savedDay,period)&&savedID)for(long j=0;j<displayed.count;j++)if(EQ(displayed[j][@"id"],savedID)){selected=j;break;}
- savedDay=period;
- if(displayed.count){
-    wheel.owner=self;
-    savedID=displayed[selected][@"id"];
-    for(long j=0;j<RZReelCapacity&&j<displayed.count;j++){
+ page.wheel=[[RZReelView alloc]initWithFrame:box(0,y,width,drumHeight)];
+ page.wheel.clipsToBounds=YES;page.wheel.multipleTouchEnabled=YES;
+ page.reelOffset=0;
+ page.frontSlot=-100;
+ [page addSubview:page.wheel];
+ NSString *period=month?ym:date;
+ page.selected=0;
+ if(EQ(savedDay,period)&&savedID)for(long j=0;j<page.displayed.count;j++)if(EQ(page.displayed[j][@"id"],savedID)){page.selected=j;break;}
+ if(page.displayed.count){
+    page.wheel.owner=self;
+    for(long j=0;j<RZReelCapacity&&j<page.displayed.count;j++){
        RZPaper *paper=[[RZPaper alloc]initWithFrame:box(17,0,width-34,step)];
-       paper.tag=paper.slot=-1;paper.hidden=YES;papers[j]=paper;
-       [self makePaper:paper];[wheel addSubview:paper];
+       paper.tag=paper.slot=-1;paper.hidden=YES;page->papers[j]=paper;
+       [self makePaper:paper];[page.wheel addSubview:paper];
     }
-    [self placeReel:step*selected];
+    [self placeReel:step*page.selected];
  }else{
-    glyph(wheel,box(0,drumHeight/2-62,width,45),@"receipt",29,MUTED);
+    glyph(page.wheel,box(0,drumHeight/2-62,width,45),@"receipt",29,MUTED);
     BOOL filtered=!month&&filter>=0;
-    label(wheel,box(20,drumHeight/2-15,width-40,26),filtered?@"没有符合条件的账单":month?@"本月暂无记录":@"暂无记录",16,.3,MUTED,1);
-    if(filtered)button(wheel,box(30,drumHeight/2+16,width-60,44),@"清除筛选",ORANGE,16,self,@selector(clearFilter),0);
+    label(page.wheel,box(20,drumHeight/2-15,width-40,26),filtered?@"没有符合条件的账单":month?@"本月暂无记录":@"暂无记录",16,.3,MUTED,1);
+    if(filtered)button(page.wheel,box(30,drumHeight/2+16,width-60,44),@"清除筛选",ORANGE,16,self,@selector(clearFilter),0);
     else if(!ROWS.count){
-        button(wheel,box(width/2-116,drumHeight/2+16,106,44),@"＋ 记一笔",ORANGE,16,self,@selector(add),0);
-        button(wheel,box(width/2+4,drumHeight/2+16,116,44),@"从钱迹导入",MUTED,15,self,@selector(startImport),0);
-    }else button(wheel,box(30,drumHeight/2+16,width-60,44),@"记一笔",ORANGE,16,self,@selector(add),0);
+        button(page.wheel,box(width/2-116,drumHeight/2+16,106,44),@"＋ 记一笔",ORANGE,16,self,@selector(add),0);
+        button(page.wheel,box(width/2+4,drumHeight/2+16,116,44),@"从钱迹导入",MUTED,15,self,@selector(startImport),0);
+    }else button(page.wheel,box(30,drumHeight/2+16,width-60,44),@"记一笔",ORANGE,16,self,@selector(add),0);
  }
  y+=drumHeight+1;
- Totals t0=sum(records,nil);
+ Totals t0=sum(page.records,nil);
  for(long k=0;k<2;k++){
    double x=22+k*(width-70)*.52,w=(width-70)*.48;
-   label(scroll,box(x,y,51,40),k?@"收入":month?@"月支出":EQ(Day,today())?@"今日支出":@"支出",13,0,MUTED,0);
-   label(scroll,box(x+(k?34:53),y,w-(k?34:53),40),money(k?t0.in:t0.out),15,.43,receiptTint(k),0);
+   label(page,box(x,y,51,40),k?@"收入":month?@"月支出":EQ(date,today())?@"今日支出":@"支出",13,0,MUTED,0);
+   label(page,box(x+(k?34:53),y,w-(k?34:53),40),money(k?t0.in:t0.out),15,.43,receiptTint(k),0);
  }
- UIButton *eye=tap(scroll,box(width-58,y-2,44,44),@"金额显隐",self,@selector(privacy),0);
+ UIButton *eye=tap(page,box(width-58,y-2,44,44),@"金额显隐",self,@selector(privacy),0);
  glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",16,MUTED);y+=46;
  RZHomeList area=homeListLayout(height,y,bottom);
- list=[[RZButtonScroll alloc]initWithFrame:box(0,area.y,width,area.height)];
- boundScroll(list);list.backgroundColor=plain();roundView(list,RZSectionRadius);list.layer.maskedCorners=3;
+ page.list=[[RZButtonScroll alloc]initWithFrame:box(0,area.y,width,area.height)];
+ boundScroll(page.list);page.list.backgroundColor=plain();roundView(page.list,RZSectionRadius);page.list.layer.maskedCorners=3;
  // A one-point overlap keeps fractional layout coordinates from exposing a hairline.
- block(scroll,box(0,area.underlayY,width,height-area.underlayY),list.backgroundColor,0).userInteractionEnabled=NO;
- [scroll addSubview:list];
+ block(page,box(0,area.underlayY,width,height-area.underlayY),page.list.backgroundColor,0).userInteractionEnabled=NO;
+ [page.list.panGestureRecognizer requireGestureRecognizerToFail:datePan];
+ [page addSubview:page.list];
  if(month)[self calendar];else [self timeline];
- scroll.contentSize=(CGSize){width,height};building=NO;
+ RZPeriodPanel *built=page;page=active;building=NO;
+ return built;
 }
 - (void)startImport{openImport(self);}
 - (void)makePaper:(RZPaper *)b{
@@ -256,32 +413,32 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  bindTile(image,name,iconCache);
 }
 - (void)bindPaper:(RZPaper *)b number:(long)i{
- NSDictionary *r=displayed[i];b.tag=i;
+ NSDictionary *r=page.displayed[i];b.tag=i;
  NSString *title=displayRowLabel(r),*account=text(r[@"from"]);
  NSString *metadata=rowAccounts(r);
  NSString *v=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
  b.caption.text=title;b.amount.text=v;b.amount.textColor=rowColor(r);
  b.accessibilityLabel=F(@"%@ %@ %@",title,v,metadata);
  b.kind.text=F(@"%@凭证",r[@"type"]);
- b.ordinal.text=F(@"%02ld  /  %02ld",i+1,(long)displayed.count);
+ b.ordinal.text=F(@"%02ld  /  %02ld",i+1,(long)page.displayed.count);
  b.account.text=metadata;
  b.time.text=F(@"%@  %@",piece(r[@"date"],5,5),piece(r[@"date"],11,5));
  [self bindIcon:b.accountIcon name:badgeName(account)];
  [self bindIcon:b.categoryIcon name:categoryOf(r)];
 }
 - (void)placeReel:(double)offset{
- if(!displayed.count||step<=0)return;
- if(frontSlot>=0&&offset==reelOffset)return;
- reelOffset=offset;
- long count=(long)displayed.count;
+ if(!page.displayed.count||step<=0)return;
+ if(page.frontSlot>=0&&offset==page.reelOffset)return;
+ page.reelOffset=offset;
+ long count=(long)page.displayed.count;
  double position=hi(0,lo(count-1,offset/step));
  long place=(long)hi(0,lo(count-1,round(position)));
- if(place!=selected){
-    selected=place;savedID=displayed[place][@"id"];[self highlight];
+ if(place!=page.selected){
+    page.selected=place;savedID=page.displayed[place][@"id"];[self highlight];
  }
  long first=reelWindowStart(place,count);
  for(long j=first;j<first+RZReelCapacity&&j<count;j++){
-   RZPaper *b=papers[j%RZReelCapacity];
+   RZPaper *b=page->papers[j%RZReelCapacity];
    if(b.tag!=j)[self bindPaper:b number:j];
    double distance=fabs(position-j);
    if(distance>=1.27){
@@ -298,14 +455,14 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    b.caption.transform=(CGAffineTransform){1-q*.25,0,0,1-q*.25,q*26,0};
    b.amount.transform=(CGAffineTransform){1-q*.54,0,0,1-q*.54,-q*width*.135,0};
  }
- if(frontSlot!=place){[wheel bringSubviewToFront:papers[place%RZReelCapacity]];frontSlot=place;}
+ if(page.frontSlot!=place){[page.wheel bringSubviewToFront:page->papers[place%RZReelCapacity]];page.frontSlot=place;}
 }
 - (void)stopClock{
     [reelClock invalidate];reelClock=nil;
 }
 - (void)cancelReel{
     trackingReel=NO;[self stopClock];
-    if(displayed.count&&selected>=0)[self placeReel:selected*step];
+    if(page.displayed.count&&page.selected>=0)[self placeReel:page.selected*step];
 }
 - (void)finishReel:(double)position{
     [self stopClock];[self placeReel:position];
@@ -315,38 +472,46 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 }
 - (void)advanceReel:(CADisplayLink *)link{
     if(link!=reelClock)return;
-    if(!wheel.window){[self cancelReel];return;}
+    if(!page.wheel.window){[self cancelReel];return;}
     if(trackingReel)return; // touch events paint immediately, without a frame queue
     if(link.targetTimestamp>=glide.began+glide.duration){[self finishReel:glide.goal];return;}
     [self placeReel:reelAt(glide,link.targetTimestamp)];
 }
 - (void)coastTo:(double)goal speed:(double)speed{
     trackingReel=NO;
-    if(!easeOn()||fabs(goal-reelOffset)<.25){[self finishReel:goal];return;}
-    glide=reelGlide(reelOffset,goal,speed,step,CACurrentMediaTime());
+    if(!easeOn()||fabs(goal-page.reelOffset)<.25){[self finishReel:goal];return;}
+    glide=reelGlide(page.reelOffset,goal,speed,step,CACurrentMediaTime());
     if(!reelClock)reelClock=motionClock(self,@selector(advanceReel:));
 }
 - (void)paper:(RZPaper *)b{
-    if(!b||b.hidden||b.tag<0||b.tag>=displayed.count)return;
-    if(selected==b.tag){
-        [self cancelReel];openDetailFrom(self,displayed[selected],b.badge,b.caption,b.amount);
+    if(!b||b.hidden||b.tag<0||b.tag>=page.displayed.count)return;
+    if(page.selected==b.tag){
+        [self cancelReel];openDetailFrom(self,page.displayed[page.selected],b.badge,b.caption,b.amount);
     }else [self coastTo:b.tag*step speed:0];
 }
 - (void)reelTouch:(UITouch *)touch phase:(NSInteger)phase{
-    if(!displayed.count||step<=0)return;
-    CGPoint p=[touch locationInView:wheel];
+    if(!page.displayed.count||step<=0)return;
+    CGPoint p=[touch locationInView:page.wheel];
     double now=touch.timestamp;
     if(phase==0){
         lastInteraction=CACurrentMediaTime();
-        BOOL stopping=reelClock&&fabs(reelOffset-glide.goal)>.5;
+        BOOL stopping=reelClock&&fabs(page.reelOffset-glide.goal)>.5;
         [self stopClock];trackingReel=YES;
-        drag=reelBegin(p.x,p.y,reelOffset,now,stopping);
-        if(trace)[trace touchAt:now offset:reelOffset];
+        drag=reelBegin(p.x,p.y,page.reelOffset,now,stopping);
+        if(trace)[trace touchAt:now offset:page.reelOffset];
         return;
     }
     if(!trackingReel)return;
     if(phase==3){[self cancelReel];return;}
-    long count=(long)displayed.count;
+    // A horizontal start belongs to the date pager. Do not scroll the reel
+    // a few points vertically while UIKit is still determining the axis.
+    if(!drag.moved&&fabs(p.x-drag.startX)>=3&&
+       rzAcross((CGPoint){p.x-drag.startX,p.y-drag.startY},(CGPoint){0,0})){
+        drag.noTap=1;
+        if(phase==2)[self cancelReel];
+        return;
+    }
+    long count=(long)page.displayed.count;
     if(count==1){
         if(fabs(p.y-drag.startY)>6||fabs(p.x-drag.startX)>8)drag.noTap=1;
     }else{
@@ -366,69 +531,70 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
         // its printed header and footer to the focused bill.
         if(p.x<12||p.x>width-12)return;
         double y=p.y-drumHeight*.5;
-        long index=selected+(fabs(y)<=drumHeight*.309?0:y<0?-1:1);
-        if(index>=0&&index<count)[self paper:papers[index%RZReelCapacity]];
+        long index=page.selected+(fabs(y)<=drumHeight*.309?0:y<0?-1:1);
+        if(index>=0&&index<count)[self paper:page->papers[index%RZReelCapacity]];
         return;
     }
     double v=reelReleaseVelocity(drag,now,(count-1)*step);
-    [self coastTo:reelDestination(reelOffset,v,step,count) speed:v];
+    [self coastTo:reelDestination(page.reelOffset,v,step,count) speed:v];
 }
 - (void)hideRulesAround:(long)row hidden:(BOOL)hidden{
  if(row<0)return;
- for(long i=row-1;i<=row;i++)if(i>=0&&i<rowRules.count)
-    ((UIView *)rowRules[i]).hidden=hidden;
+ for(long i=row-1;i<=row;i++)if(i>=0&&i<page.rowRules.count)
+    ((UIView *)page.rowRules[i]).hidden=hidden;
 }
 - (void)highlight{
- if(!currentMark)return;
+ if(!page.currentMark)return;
  // Update at most four dividers per selection change, including fast flings.
- [self hideRulesAround:markedRow hidden:NO];
- BOOL shown=timelineHasMark(selected,displayed.count);
- markedRow=shown?selected:-1;currentMark.hidden=!shown;
+ [self hideRulesAround:page.markedRow hidden:NO];
+ BOOL shown=timelineHasMark(page.selected,page.displayed.count);
+ page.markedRow=shown?page.selected:-1;page.currentMark.hidden=!shown;
  if(!shown)return;
- currentMark.center=(CGPoint){width*.5,timelineRowY(selected)+RZLineHeight*.5};
- [self hideRulesAround:markedRow hidden:YES];
+ page.currentMark.center=(CGPoint){width*.5,timelineRowY(page.selected)+RZLineHeight*.5};
+ [self hideRulesAround:page.markedRow hidden:YES];
 }
 - (void)revealSelection{
- if(!currentMark||currentMark.hidden)return;
- double target=timelineOffset(markedRow,list.contentOffset.y,H(list),scrollLimit(list));
- if(fabs(target-list.contentOffset.y)>1)[list setContentOffset:(CGPoint){0,target} animated:easeOn()&&!building];
+ if(!page.currentMark||page.currentMark.hidden)return;
+ double target=timelineOffset(page.markedRow,page.list.contentOffset.y,H(page.list),scrollLimit(page.list));
+ if(fabs(target-page.list.contentOffset.y)>1)[page.list setContentOffset:(CGPoint){0,target} animated:easeOn()&&!building];
 }
 - (void)line:(RowButton *)b{
  [self cancelReel];[self placeReel:step*b.tag];[self openRow:b];
 }
 - (void)selectCalendarDate:(NSString *)date entry:(NSString *)entry{
- if(!month||!cells[date])return;
+ if(!month||!page.cells[date])return;
  if(!EQ(date,lastDay)){
-    UIButton *previous=cells[lastDay],*cell=cells[date];
+    UIButton *previous=page.cells[lastDay],*cell=page.cells[date];
     previous.backgroundColor=CLEAR;cell.backgroundColor=selectionTint();roundView(cell,14);
-    ((UILabel *)dayNumbers[lastDay]).textColor=INK;
-    ((UILabel *)dayNumbers[date]).textColor=ORANGE;
-    lastDay=date;
+    ((UILabel *)page.dayNumbers[lastDay]).textColor=INK;
+    ((UILabel *)page.dayNumbers[date]).textColor=ORANGE;
+    lastDay=date;page.date=date;
+    earlier=later=nil;[self scheduleNeighbours];
  }
  if(!entry||EQ(entry,savedID))return;
- for(long i=0;i<displayed.count;i++)if(EQ(entry,displayed[i][@"id"])){
+ for(long i=0;i<page.displayed.count;i++)if(EQ(entry,page.displayed[i][@"id"])){
     [self cancelReel];[self placeReel:i*step];break;
  }
 }
 - (void)timeline{
- rowIcons=[NSMutableArray new];rowRules=[NSMutableArray new];markedRow=-1;
+ page.rowIcons=[NSMutableArray new];page.rowRules=[NSMutableArray new];page.markedRow=-1;
  double x=pageActionsX(width);
- sectionTitle(list,RZPageInset,4,48,@"明细");
- NSString *count=F(@"%lu 笔",displayed.count);
- label(list,box(69,4,x-75,44),filter<0?count:F(@"%@ · %@",ledgerFilters()[filter+1],count),14,.08,filter<0?MUTED:ORANGE,0);
- sectionIcon(list,x,4,@"list.bullet.rectangle",@"全部账单",self,@selector(all),0);
- UIButton *filters=sectionIcon(list,x+RZActionStep,4,@"line.3.horizontal.decrease.circle",@"筛选明细",self,@selector(filterList),0);
+ sectionTitle(page.list,RZPageInset,4,48,@"明细");
+ NSString *count=F(@"%lu 笔",page.displayed.count);
+ label(page.list,box(69,4,x-75,44),filter<0?count:F(@"%@ · %@",ledgerFilters()[filter+1],count),14,.08,filter<0?MUTED:ORANGE,0);
+ sectionIcon(page.list,x,4,@"list.bullet.rectangle",@"全部账单",self,@selector(all),0);
+ UIButton *filters=sectionIcon(page.list,x+RZActionStep,4,@"line.3.horizontal.decrease.circle",@"筛选明细",self,@selector(filterList),0);
  if(filter>=0){filters.backgroundColor=ORANGE;filters.tintColor=plain();}
- currentMark=block(list,box(RZMarkInset,0,width-2*RZMarkInset,RZMarkHeight),alpha(ORANGE,dark?.15:.075),15);
- currentMark.userInteractionEnabled=NO;
- block(currentMark,box(RZAccentX,(RZMarkHeight-16)*.5,RZAccentWidth,16),ORANGE,1.5);
- long visible=(long)lo(displayed.count,RZLineLimit);
+ page.currentMark=block(page.list,box(RZMarkInset,0,width-2*RZMarkInset,RZMarkHeight),alpha(ORANGE,dark?.15:.075),15);
+ page.currentMark.userInteractionEnabled=NO;
+ block(page.currentMark,box(RZAccentX,(RZMarkHeight-16)*.5,RZAccentWidth,16),ORANGE,1.5);
+ long visible=(long)lo(page.displayed.count,RZLineLimit);
  for(long i=0;i<visible;i++){
-   NSDictionary *r=displayed[i];
+   NSDictionary *r=page.displayed[i];
    RowButton *b=[[RowButton alloc]initWithFrame:box(0,timelineRowY(i),width,RZLineHeight)];b.record=r;b.tag=i;
-   [b addTarget:self action:@selector(line:) forControlEvents:tapEvent];[list addSubview:b];
+   [b addTarget:self action:@selector(line:) forControlEvents:tapEvent];[page.list addSubview:b];
    label(b,box(RZLineTextInset,21,42,28),piece(r[@"date"],11,5),13,.12,MUTED,0);
-   b.mark=tile(b,76,15,39,categoryOf(r));[rowIcons addObject:b.mark];
+   b.mark=tile(b,76,15,39,categoryOf(r));[page.rowIcons addObject:b.mark];
    b.nameLabel=label(b,box(128,10,width-255,26),displayRowLabel(r),16,.38,INK,0);
    NSString *meta=rowAccounts(r);
    label(b,box(128,36,width-260,23),meta,13,.03,MUTED,0);
@@ -436,39 +602,39 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    b.accessibilityLabel=F(@"%@ %@ %@",b.nameLabel.text,b.priceLabel.text,meta);
    if(i+1<visible){
       UIView *rule=block(b,box(128,RZLineHeight-.5,width-128-RZLineTextInset,.5),alpha([UIColor separatorColor],.54),0);
-      rule.userInteractionEnabled=NO;[rowRules addObject:rule];
+      rule.userInteractionEnabled=NO;[page.rowRules addObject:rule];
       block(b,box(95,58,1,23),alpha(MUTED,.18),0).userInteractionEnabled=NO;
    }
  }
  [self highlight];
  double y=timelineRowY(visible);
- if(displayed.count>visible){button(list,box(25,y+7,width-50,46),@"查看当日全部明细",ORANGE,14,self,@selector(allHere),0);y+=54;}
- list.contentSize=(CGSize){width,y+12};[self revealSelection];
+ if(page.displayed.count>visible){button(page.list,box(25,y+7,width-50,46),@"查看当日全部明细",ORANGE,14,self,@selector(allHere),0);y+=54;}
+ page.list.contentSize=(CGSize){width,y+12};[self revealSelection];
 }
 - (void)calendar{
- cells=[NSMutableDictionary new];dayNumbers=[NSMutableDictionary new];
+ page.cells=[NSMutableDictionary new];page.dayNumbers=[NSMutableDictionary new];
  double navX=width-RZPageInset-3*RZAction;
- UIButton *detail=tap(list,box(RZPageInset,4,navX-RZPageInset,44),@"查看本月明细",self,@selector(allHere),0);
+ UIButton *detail=tap(page.list,box(RZPageInset,4,navX-RZPageInset,44),@"查看本月明细",self,@selector(allHere),0);
  sectionTitle(detail,0,0,81,@"本月明细");
- label(detail,box(85,0,W(detail)-88,44),F(@"%lu 笔  ›",records.count),14,.18,ORANGE,0);
- monthNavigator(list,navX,4,@"今天",self,@selector(move:));
- NSString *first=F(@"%@-01",prefix(Day,7));int offset=(int)(N([dateFormat(@"e") stringFromDate:toDate(first)])+5)%7;
+ label(detail,box(85,0,W(detail)-88,44),F(@"%lu 笔  ›",page.records.count),14,.18,ORANGE,0);
+ monthNavigator(page.list,navX,4,@"今天",self,@selector(move:));
+ NSString *first=F(@"%@-01",prefix(page.date,7));int offset=(int)(N([dateFormat(@"e") stringFromDate:toDate(first)])+5)%7;
  int last=(int)N(piece(shift(shift(first,1,YES),-1,NO),8,2));
- double col=(width-38)/7,hh=lo(74,hi(62,(H(list)-115)/((last+offset+6)/7)));
+ double col=(width-38)/7,hh=lo(74,hi(62,(H(page.list)-115)/((last+offset+6)/7)));
  NSMutableDictionary *byDay=[NSMutableDictionary new];
- for(NSDictionary *r in records){
+ for(NSDictionary *r in page.records){
     NSString *key=prefix(r[@"date"],10);NSMutableArray *group=byDay[key];
     if(!group){group=[NSMutableArray new];byDay[key]=group;}[group addObject:r];
  }
- for(int j=0;j<7;j++)label(list,box(19+j*col,49,col,24),piece(@"一二三四五六日",j,1),13,.09,MUTED,1);
+ for(int j=0;j<7;j++)label(page.list,box(19+j*col,49,col,24),piece(@"一二三四五六日",j,1),13,.09,MUTED,1);
  for(int j=0;j<last;j++){
-   NSString *d=F(@"%@-%02d",prefix(Day,7),j+1);
+   NSString *d=F(@"%@-%02d",prefix(page.date,7),j+1);
    double x=20+((offset+j)%7)*col,y=76+((offset+j)/7)*hh;
    NSArray *a=byDay[d];Totals totals=sum(a,nil);
-   UIButton *b=tap(list,box(x,y,col-3,hh-2),d,self,@selector(day:),j);
-   cells[d]=b;
-   if(EQ(d,Day)){b.backgroundColor=selectionTint();roundView(b,14);}
-   dayNumbers[d]=label(b,box(0,0,W(b),18),F(@"%d",j+1),14,.33,EQ(d,Day)?ORANGE:INK,1);
+   UIButton *b=tap(page.list,box(x,y,col-3,hh-2),d,self,@selector(day:),j);
+   page.cells[d]=b;
+   if(EQ(d,page.date)){b.backgroundColor=selectionTint();roundView(b,14);}
+   page.dayNumbers[d]=label(b,box(0,0,W(b),18),F(@"%d",j+1),14,.33,EQ(d,page.date)?ORANGE:INK,1);
    if(a.count){
       // Reserve disjoint bands for date, icons and amount, even on a
       // six-week month at the narrowest phone width.
@@ -487,7 +653,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    }
  }
  long n=(offset+last+6)/7;
- list.contentSize=(CGSize){width,84+n*hh};
+ page.list.contentSize=(CGSize){width,84+n*hh};
 }
 @end
 @interface LedgerCalendar:LedgerHome @end

@@ -33,6 +33,8 @@ typedef unsigned short unichar;
 typedef long NSComparisonResult;
 typedef const void *CGColorRef;
 typedef const void *CGPathRef;
+typedef struct CGContext *CGContextRef;
+typedef struct CGImage *CGImageRef;
 @class UITabBarController,UINavigationController,UINavigationItem,UIButtonConfiguration,UITabBarItem,UIBarButtonItem,UITraitCollection,UITextField,UIAlertAction,NSDate,NSLocale,NSData,NSMutableArray,NSUUID,NSCalendar,UIAction,UIMenu,UIWindowScene,NSString;
 extern double sin(double),cos(double),round(double),fabs(double),floor(double),exp(double);
 extern void NSLog(NSString *format,...);
@@ -154,13 +156,24 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 + (instancetype)configurationWithPointSize:(CGFloat)size weight:(NSInteger)weight;
 @end
 @interface UIImage : NSObject
+@property(readonly) CGImageRef CGImage;
 + (instancetype)imageWithData:(NSData *)data;
 - (UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size;
 @property(readonly) CGSize size;
 + (instancetype)imageNamed:(NSString *)name;
 + (instancetype)systemImageNamed:(NSString *)name withConfiguration:(UIImageSymbolConfiguration *)cfg;
 @end
+@interface UIGraphicsImageRendererContext:NSObject
+@property(readonly) CGContextRef CGContext;
+@end
+@interface UIGraphicsImageRenderer:NSObject
+- (instancetype)initWithSize:(CGSize)size;
+- (UIImage *)imageWithActions:(void (^)(UIGraphicsImageRendererContext *context))actions;
+@end
 @interface CALayer : NSObject
+@property(strong) id contents;
+@property CGRect contentsRect;
+- (void)renderInContext:(CGContextRef)context;
 @property CGFloat cornerRadius;
 @property(copy) NSString *cornerCurve;
 @property BOOL masksToBounds;
@@ -423,6 +436,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @end
 @interface CAGradientLayer:CALayer
 @property(copy) NSArray *colors;
+@property(copy) NSArray *locations;
 @property CGPoint startPoint;
 @property CGPoint endPoint;
 @end
@@ -745,6 +759,7 @@ extern BOOL UIAccessibilityIsReduceMotionEnabled(void);
 - (void)stroke;
 - (void)fill;
 + (instancetype)bezierPath;
+- (void)closePath;
 - (void)moveToPoint:(CGPoint)p;
 - (void)addLineToPoint:(CGPoint)p;
 - (void)addQuadCurveToPoint:(CGPoint)end controlPoint:(CGPoint)control;

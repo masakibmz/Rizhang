@@ -125,7 +125,7 @@ static void seedInteractions(void){
     RZPass *b=passes[front];
     [self liftCard:b at:b.center];
     if(held!=b)return;
-    finger=[Review hasSuffix:@"-walletremove"]?trashCenter:
+    finger=[Review hasSuffix:@"-walletremove"]?(CGPoint){trashCenter.x,trashCenter.y+walletDropRadius+stack.span/3.21-3}:
         (CGPoint){b.center.x+stack.band,b.center.y};
     [self moveHeld];
     [self performSelector:@selector(reviewDrop) withObject:nil afterDelay:.27];
@@ -142,8 +142,7 @@ static void seedInteractions(void){
         if([Review hasSuffix:@"-walletthird"]||[Review hasSuffix:@"-wallethalf"]||[Review hasSuffix:@"-walletpull"]){
             [self resetDeck:2];
             if([Review hasSuffix:@"-wallethalf"]){
-                grabbed=front;[self focusAccount:3 velocity:0];
-                if(deckClock){[self showLanding:.5];[self stopDeck];}
+                [self paintDeck:2.5];
             }
             if([Review hasSuffix:@"-walletpull"])[self performSelector:@selector(reviewDraw) withObject:nil afterDelay:.65];
             return;
@@ -194,7 +193,7 @@ static void seedInteractions(void){
 - (void)reviewReturn{
     if(!Demo)return;
     LedgerHome *m=screens[1];
-    [(UIButton *)m->cells[Day] sendActionsForControlEvents:tapEvent];
+    [(UIButton *)m->page.cells[Day] sendActionsForControlEvents:tapEvent];
 }
 - (void)reviewDays{
     if(!Demo)return;
@@ -203,10 +202,10 @@ static void seedInteractions(void){
 }
 - (void)reviewEnd{
     if(!Demo)return;
-    if(displayed.count){[self placeReel:(displayed.count-1)*step];[self revealSelection];}
+    if(page.displayed.count){[self placeReel:(page.displayed.count-1)*step];[self revealSelection];}
 }
 - (void)reviewReel{
-    if(!Demo||!wheel)return;
+    if(!Demo||!page.wheel)return;
     RZReelProbe *probe=[RZReelProbe new];probe->reel=self;probe->host=self.view;probe->stride=step;
     motionClock(probe,@selector(tick:));
 }

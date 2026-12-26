@@ -2,6 +2,14 @@
 // Session-only values. The ledger row keeps the original id, source fields,
 // note, tags and timestamps. No draft state is serialized.
 static NSArray *entryKinds(void){return @[@"支出",@"收入",@"转账",@"还款"];}
+// The date being browsed is not a transaction timestamp. Keep the single
+// clock reading from newRow(), including when opening around midnight.
+static NSMutableDictionary *freshEntry(NSString *category){
+    NSMutableDictionary *entry=newRow();
+    entry[@"category"]=category;
+    entry[@"from"]=accounts().firstObject?:@"";
+    return entry;
+}
 // Prioritise likely accounts without excluding loans or unclassified imports.
 static NSArray *repaymentAccounts(BOOL incoming,NSString *other){
     NSMutableArray *preferred=[NSMutableArray new],*rest=[NSMutableArray new];

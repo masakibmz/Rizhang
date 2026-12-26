@@ -17,8 +17,6 @@
 }
 @end
 @implementation LedgerReport
-- (BOOL)canSwipeBack{return focus!=nil;}
-- (void)swipeBack{[self chooseFocus:nil];}
 - (BOOL)scrollBelowStatusBar{return YES;}
 // Chart scrubbing and arrows can move away from the globally selected date.
 // Re-open the picker in the displayed month, and honor a return to Day even
@@ -30,7 +28,6 @@
 }
 - (void)viewDidLoad{
     [super viewDidLoad];
-    [self installReturnPan];
     scroll.bounces=YES;
     scroll.delegate=self;
 }

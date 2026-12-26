@@ -43,19 +43,19 @@ static RZDayFlight *dayFlight;
     }
 }
 - (void)installDay:(LedgerHome *)day month:(LedgerHome *)month{
-    daily=day;calendar=month;lines=day->list;grid=month->list;
+    daily=day;calendar=month;lines=day->page.list;grid=month->page.list;
     dayFrame=lines.frame;monthFrame=grid.frame;
     self.backgroundColor=plain();self.clipsToBounds=YES;self.userInteractionEnabled=NO;
     [Tabs.view addSubview:self];
     [self addSubview:grid];[self addSubview:lines];
     grid.frame=self.bounds;lines.frame=self.bounds;
-    UIButton *cell=month->cells[targetDate];
+    UIButton *cell=month->page.cells[targetDate];
     double cy=cell.center.y;
     if(cy<grid.contentOffset.y+H(cell)*.5)placeScroll(grid,cy-H(cell)*.5-6);
     else if(cy>grid.contentOffset.y+H(grid)-H(cell)*.5)placeScroll(grid,cy+H(cell)*.5+6-H(grid));
     anchor=[cell convertPoint:(CGPoint){W(cell)*.5,H(cell)*.5+1} toView:self];
     icons=[NSMutableArray new];
-    for(UIView *icon in daily->rowIcons){
+    for(UIView *icon in daily->page.rowIcons){
         double top=icon.superview.frame.origin.y-lines.contentOffset.y;
         if(top>H(self))break;
         if(top+H(icon.superview)<0)continue;
@@ -81,8 +81,8 @@ static RZDayFlight *dayFlight;
         [token->parent addSubview:icon];icon.center=token->home;
     }
     lines.transform=grid.transform=transform(0,1,0,0);lines.alpha=grid.alpha=1;
-    if(daily->list==lines){lines.frame=dayFrame;[daily->scroll addSubview:lines];}
-    if(calendar->list==grid){grid.frame=monthFrame;[calendar->scroll addSubview:grid];}
+    if(daily->page.list==lines){lines.frame=dayFrame;[daily->page addSubview:lines];}
+    if(calendar->page.list==grid){grid.frame=monthFrame;[calendar->page addSubview:grid];}
     [self removeFromSuperview];
     if(dayFlight==self)dayFlight=nil;
 }
@@ -110,13 +110,13 @@ static void prepareLedgerEndpoint(NSInteger from,NSString *date){
     NSString *saved=Day;
     BOOL dirty=target->width!=source->width||target->height!=source->height||
        target->top!=source->top||target->bottom!=source->bottom||
-       target->generation!=Generation||!target->list;
-    if(!from&&!dirty&&month->cells[date]){
+       target->generation!=Generation||!target->page.list;
+    if(!from&&!dirty&&month->page.cells[date]){
         [month selectCalendarDate:date entry:day->savedID];return;
     }
     if(!EQ(target->lastDay,date))dirty=YES;
     if(from&&day->filter!=-1){day->filter=-1;dirty=YES;}
-    if(!from&&day->displayed.count){
+    if(!from&&day->page.displayed.count){
         month->savedDay=prefix(date,7);month->savedID=day->savedID;
     }
     if(dirty){
@@ -132,10 +132,10 @@ static void beginDayFlight(NSInteger from,NSString *date,BOOL pinch){
     if(dayFlight)[dayFlight endFlight];
     if(!easeOn())return;
     LedgerHome *day=screens[0],*month=screens[1],*source=screens[from];
-    if(!source->list||!source->list.window)return;
+    if(!source->page.list||!source->page.list.window)return;
     prepareLedgerEndpoint(from,date);
-    if(!month->cells[date]||!day->list)return;
-    dayFlight=[[RZDayFlight alloc]initWithFrame:source->list.frame];
+    if(!month->page.cells[date]||!day->page.list)return;
+    dayFlight=[[RZDayFlight alloc]initWithFrame:source->page.list.frame];
     dayFlight->origin=from;dayFlight->destination=1-from;
     dayFlight->targetDate=date;dayFlight->pinching=pinch;
     [dayFlight installDay:day month:month];
@@ -143,6 +143,7 @@ static void beginDayFlight(NSInteger from,NSString *date,BOOL pinch){
 static void ledgerTabWillChange(NSInteger to){
     NSInteger from=Tabs.selectedIndex;
     if(to==from)return;
+    if(from<2)[(LedgerHome *)screens[from] finishPaging];
     if(from>1||to>1){[dayFlight endFlight];return;}
     if(dayFlight&&dayFlight->destination==to)return;
     if(!dayFlight)beginDayFlight(from,Day,NO);
@@ -161,10 +162,10 @@ static void pinchLedger(UIPinchGestureRecognizer *g,BOOL month){
     if(g.state==1){
         pinchDate=Day;
         if(month){
-           LedgerHome *calendar=screens[1];CGPoint pt=[g locationInView:calendar->list];
+           LedgerHome *calendar=screens[1];CGPoint pt=[g locationInView:calendar->page.list];
            double nearest=1e12;
-           for(NSString *date in calendar->cells){
-               UIButton *cell=calendar->cells[date];
+           for(NSString *date in calendar->page.cells){
+               UIButton *cell=calendar->page.cells[date];
                double x=pt.x-cell.center.x,y=pt.y-cell.center.y;
                if(x*x+y*y<nearest){nearest=x*x+y*y;pinchDate=date;}
            }

@@ -347,6 +347,18 @@ static int checkRepayment(void){
   return 0;
 }
 static int checkDrafts(void){
+  NSString *browse=Day;
+  for(NSString *past in @[@"2001-12-26",@"1998-02-01",@"2099-10-31"]){
+    Day=past;
+    NSString *before=stamp([NSDate date]);
+    NSMutableDictionary *fresh=freshEntry(@"餐饮");
+    NSString *after=stamp([NSDate date]),*date=fresh[@"date"];
+    TEST([date compare:before]>=0&&[date compare:after]<=0&&EQ(Day,past));
+    TEST(![date hasPrefix:past]&&EQ(fresh[@"category"],@"餐饮"));
+    NSString *manual=entryTimestamp(date,F(@"%@ 00:00:00",past),NO);
+    TEST([manual hasPrefix:past]&&EQ(piece(manual,11,8),piece(date,11,8)));
+  }
+  Day=browse;
   Book=blankBook();
   TEST(Demo&&configureAccount(@"甲",@{@"type":@0},@"100.00"));
   TEST(configureAccount(@"乙",@{@"type":@0},@"20.00"));
@@ -548,6 +560,23 @@ static int checkCardMedia(void){
     }
     TEST(EQ(cardIssuer(@{@"type":@1},@"建行"),@"建设银行"));
     TEST(EQ(cardIssuer(@{@"type":@2},@"招行信用卡"),@"招商银行"));
+    NSArray *covers=RZLibrary[@"cardDesigns"];
+    TEST(covers.count==31&&!cardDesign(@"../photo")&&!cardDesign([NSData data]));
+    NSMutableDictionary *selection=[NSMutableDictionary new];
+    for(NSDictionary *design in covers){
+        NSString *ident=design[@"id"];
+        TEST(EQ(design[@"group"],@"鸣潮")&&cardDesign(ident)==design);
+        TEST(EQ(design[@"file"],F(@"rzcover-%@.jpg",ident))&&EQ(design[@"thumb"],F(@"rzthumb-%@.jpg",ident)));
+        applyCardCover(selection,ident);
+        TEST(EQ(cardCover(selection),ident)&&!photoKey(selection).length);
+    }
+    selection[@"type"]=@1;
+    TEST(configureAccount(@"测试图案",selection,@"10.00"));
+    NSDictionary *portable=[NSJSONSerialization JSONObjectWithData:portableBackup(Book) options:0 error:0];
+    TEST(!portable[@"localPictures"]&&!photoReferences(portable).count);
+    Book=blankBook();TEST(restorePortableBackup(portable));
+    TEST(EQ(cardCover(accountInfo(@"测试图案")),covers.lastObject[@"id"])&&currentFunds(@"测试图案")==1000);
+    Book=blankBook();
     NSString *key=@"测试账户";
     NSString *longName=@"模拟家庭日常消费信用账户（每月自动还款）";
     TEST(configureAccount(key,@{@"type":@2,@"label":longName},@"1234.56"));
@@ -560,6 +589,12 @@ static int checkCardMedia(void){
     const unsigned char sample[]={255,216,0,1,2,3,255,217};
     NSData *jpeg=[NSData dataWithBytes:sample length:sizeof sample];
     NSString *art=writeCardImage(jpeg);
+    applyCardCover(selection,art);
+    TEST(!selection[@"cardDesign"]&&EQ(cardCover(selection),art));
+    applyCardCover(selection,covers.firstObject[@"id"]);
+    TEST(!photoKey(selection).length&&cardDesign(cardCover(selection)));
+    applyCardCover(selection,nil);
+    TEST(!cardCover(selection)&&!selection[@"cardDesign"]&&!selection[@"cardArtwork"]);
     TEST(validPhotoKey(art)&&!validPhotoKey(@"../photos")&&[readCardImage(art) isEqual:jpeg]);
     TEST(configureAccount(key,(@{@"type":@2,@"displayCurrency":@"USD",@"cardArtwork":art}),@""));
     TEST(EQ(cardCurrency(key),@"USD")&&currentFunds(key)==prior&&ROWS==original);

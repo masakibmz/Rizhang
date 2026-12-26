@@ -7,7 +7,11 @@ static UIColor *material(NSDictionary *spec,NSString *name){
    if(!color||N(spec[@"manual"]))color=N(RZLibrary[@"paint"][idx]);
    return rgb(color?:0x224dda);
 }
-static UIImage *photoForCard(NSDictionary *spec){return ledgerPhoto(photoKey(spec));}
+static UIImage *coverImage(id choice){
+    NSDictionary *design=cardDesign(choice);
+    return design?[UIImage imageNamed:design[@"file"]]:ledgerPhoto(choice);
+}
+static UIImage *photoForCard(NSDictionary *spec){return coverImage(cardCover(spec));}
 static UIColor *passInk(NSDictionary *spec,NSString *name,UIImage *photo){
     return !photo&&N(bankArtwork(spec,name)[@"light"])?rgb(0x19293a):WHITE;
 }
@@ -29,9 +33,16 @@ static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString
         BOOL light=!photo&&N(design[@"light"]);
         UIColor *ink=light?WHITE:[UIColor blackColor];
         UIView *coat=block(paper,paper.bounds,CLEAR,0);
-        double opacity=photo?.58:light?.32:.25;
+        double opacity=photo?.7:light?.32:.25;
         CAGradientLayer *film=gradient(coat,alpha(ink,opacity),alpha(ink,opacity),0);
-        film.colors=@[(__bridge id)alpha(ink,opacity).CGColor,(__bridge id)alpha(ink,photo?.08:0).CGColor,(__bridge id)alpha(ink,opacity).CGColor];
+        if(photo){
+            // Keep the centre clear. Protect both the full-width heading
+            // visible in the stack and the bottom value against pale art.
+            film.locations=@[@0,@.19,@.41,@.52,@.78,@1];
+            film.colors=@[(__bridge id)alpha(ink,.72).CGColor,(__bridge id)alpha(ink,.56).CGColor,
+                (__bridge id)alpha(ink,.06).CGColor,(__bridge id)alpha(ink,.065).CGColor,
+                (__bridge id)alpha(ink,.61).CGColor,(__bridge id)alpha(ink,.76).CGColor];
+        }else film.colors=@[(__bridge id)alpha(ink,opacity).CGColor,(__bridge id)CLEAR.CGColor,(__bridge id)alpha(ink,opacity).CGColor];
         film.startPoint=(CGPoint){.5,0};film.endPoint=(CGPoint){.5,1};
     }else{
         long k=N(spec[@"type"]),paint=N(spec[@"paint"]);
@@ -43,6 +54,7 @@ static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString
     paper.layer.borderColor=alpha(WHITE,.22).CGColor;paper.layer.borderWidth=.6;
     return paper;
 }
+#import "CardDIY.h"
 static void editFunds(UIViewController *,NSString *,Choice);
 static void chooseCardCurrency(UIViewController *,NSString *,Choice);
 @interface RZAccount:LedgerScreen{
@@ -50,9 +62,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  Choice callback;
  UITextField *nameField,*amountField;
  NSString *issuer,*currency;
- RZPhotoRequest *photoRequest;
- NSData *draftArt;
- BOOL restoreArt;
+ id draftCover;
+ BOOL coverEdited;
  long kind,paint;
  BOOL manual,typed,saving,moreTypes,fundsEdited,requesting;
  NSMutableDictionary *bill;
@@ -68,7 +79,7 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  if(paint<0||paint>5)paint=1;
  issuer=text(spec[@"issuer"]);
  currency=cardCurrency(original);
- photoRequest=[RZPhotoRequest new];
+ draftCover=cardCover(spec);
  nameField=[UITextField new];nameField.text=original?accountDisplay(original):@"";nameField.placeholder=@"账户名称";
  nameField.returnKeyType=9;typed=original!=nil;
  [nameField addTarget:self action:@selector(named) forControlEvents:1<<17];
@@ -113,22 +124,34 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
 - (NSDictionary *)spec{
  NSMutableDictionary *spec=[dictOrEmpty(original?accountInfo(original):nil) mutableCopy];
  spec[@"displayCurrency"]=currency;
- if(restoreArt)[spec removeObjectForKey:@"cardArtwork"];
+ if(coverEdited)applyCardCover(spec,draftCover);
  [spec addEntriesFromDictionary:@{@"label":text(nameField.text),@"issuer":issuer?:@"",@"type":@(kind),@"paint":@(paint),@"manual":@(manual)}];
  if(creditType(kind)&&bill.count)spec[@"statement"]=[bill copy];else [spec removeObjectForKey:@"statement"];
  return spec;
 }
 - (void)changeArtwork{
-    [self done];if(photoRequest.busy)return;
+    [self done];if(self.presentedViewController)return;
+    RZCardDIY *picker=[RZCardDIY new];
+    picker->spec=[self spec];picker->selection=draftCover;
+    picker->name=text(nameField.text).length?nameField.text:issuer.length?issuer:kindTitle(kind);
+    picker->account=original?:picker->name;
+    picker->count=original?passCount(original):@"0 笔";
+    if(fundsEdited&&[self amountInput].length&&parseAmount([self amountInput])>=0){
+        long n=parseAmount([self amountInput]);
+        picker->value=cardDigits(creditType(kind)?-n:n-savedAt(original));picker->known=YES;
+    }else if(original&&creditType(kind)==creditType(accountKind(original))&&knownAccount(original)){
+        picker->value=cardBalance(original);picker->known=YES;
+    }else picker->value=creditType(kind)?@"待填写":@"未填写";
     __weak RZAccount *weak=self;
-    [photoRequest pick:self card:YES done:^(NSArray *photos){
+    picker->apply=^(id cover){
         RZAccount *page=weak;if(!page)return;
-        page->draftArt=photos.firstObject;page->restoreArt=NO;
+        page->draftCover=cover;page->coverEdited=YES;
         [page reload];feedback();
-    }];
+    };
+    showSheet(self,picker);
 }
 - (void)restoreArtwork{
-    [self done];draftArt=nil;restoreArt=YES;[self reload];feedback();
+    [self done];draftCover=nil;coverEdited=YES;[self reload];feedback();
 }
 - (void)changeBill:(UIButton *)button{
     [self done];
@@ -198,12 +221,13 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  double w=width-36,y=top+12;
  UIView *card=block(scroll,box(18,y,w,99),PAPER,21);
  NSDictionary *draft=[self spec];
- UIImage *cover=draftArt?ledgerPhoto(draftArt):photoForCard(draft);
- UIView *face=passArtwork(card,box(12,12,w*.345,75),draft,nameField.text,cover);
+ UIImage *cover=coverImage(draftCover);
+ NSString *account=original?:nameField.text;
+ UIView *face=passArtwork(card,box(12,12,w*.345,75),draft,account,cover);
  tile(face,8,7,22,issuer.length?issuer:@"银行卡");
  if(kind==1||kind==2)picture(face,box(10,37,18,14),[UIImage imageNamed:@"chip"],0);
- label(face,box(W(face)-49,6,42,22),currency,12,.46,passInk(draft,nameField.text,cover),2);
- tap(card,face.frame,@"选择卡面照片",self,@selector(changeArtwork),0);
+ label(face,box(W(face)-49,6,42,22),currency,12,.46,passInk(draft,account,cover),2);
+ tap(card,face.frame,@"预览与选择卡面",self,@selector(changeArtwork),0);
  double x=W(face)+24;
  nameField.frame=box(x,7,w-x-12,38);[card addSubview:nameField];separator(card,x,48);
  BOOL custom=cover!=nil||photoKey(draft).length;
@@ -221,8 +245,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  }y+=45;}
  card=block(scroll,box(18,y,w,165),PAPER,18);
  UIButton *art=tap(card,box(0,0,w,53),@"自定义卡面",self,@selector(changeArtwork),0);
- label(art,box(15,0,107,53),@"卡面图案",16,.25,INK,0);
- label(art,box(119,0,w-155,53),custom?@"更换照片":@"从相册选择",15,.2,ORANGE,2);
+ label(art,box(15,0,100,53),@"卡面 DIY",16,.25,INK,0);
+ label(art,box(110,0,w-146,53),cardDesign(draftCover)[@"group"]?:(custom?@"我的照片":@"内置卡面与相册"),15,.2,ORANGE,2);
  glyph(art,box(w-30,0,18,53),@"chevron.right",13,MUTED);separator(card,15,53);
  UIButton *unit=tap(card,box(0,53,w,53),F(@"卡片币种，%@，%@",currencyName(currency),currency),self,@selector(pickCurrency),0);
  label(unit,box(15,0,86,53),@"卡片币种",16,.25,INK,0);
@@ -284,7 +308,6 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
 }
 - (void)save{
  if(saving||requesting)return;
- if(photoRequest.busy){notice(self,@"正在处理卡面照片",nil);return;}
  NSString *name=[text(nameField.text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
  if(!name.length){notice(self,@"请输入账户名称",nil);return;}
  for(NSString *a in allAccountKeys())if(!EQ(a,original)&&(EQ(a,name)||EQ(accountDisplay(a),name))){
@@ -305,8 +328,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  NSString *uid=original?:name;
  NSMutableDictionary *config=[[self spec] mutableCopy];
  NSString *key=nil;
- if(draftArt){
-     key=writeCardImage(draftArt);
+ if([draftCover isKindOfClass:[NSData class]]){
+     key=writeCardImage(draftCover);
      if(!key){notice(self,@"卡面未能保存",ReadError?:@"请检查本机存储空间。");return;}
      config[@"cardArtwork"]=key;
  }

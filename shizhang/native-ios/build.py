@@ -37,7 +37,7 @@ syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',sysl
 for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
-syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction')
+syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UIGraphicsImageRenderer')
 # Text-based API interfaces for the linker only. No framework code is redistributed.
 for name,(path,func,classes) in syslibs.items():
     path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
@@ -94,7 +94,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.19',CFBundleVersion='36',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.20',CFBundleVersion='37',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -132,6 +132,14 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     for fname in cue_files:
         shutil.copyfile(root/'native-ios'/'sounds'/fname,dst/fname)
     library=json.loads((art/'RZLibrary.json').read_bytes())
+    covers=set()
+    for design in library['cardDesigns']:
+        for field,folder,prefix in [('file',root/'native-ios'/'covers','rzcover-'),('thumb',art,'rzthumb-')]:
+            name=design[field]
+            assert name==prefix+design['id']+'.jpg' and Path(name).name==name and name not in covers
+            covers.add(name)
+            shutil.copyfile(folder/name,dst/name)
+    assert {p.name for p in (root/'native-ios'/'covers').glob('*.jpg')}=={c['file'] for c in library['cardDesigns']}
     tiles={name+'.png' for name in library['tiles'].values()}
     assert tiles and all((art/name).is_file() for name in tiles), 'Missing category artwork'
     for variants in library['bankCards'].values():
@@ -149,7 +157,7 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
         for f in dst.rglob('*'):
             if not f.is_file():continue
-            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','') or f.name in cue_files or (f.name.startswith('rzbank-') and f.suffix=='.jpg')
+            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','') or f.name in cue_files or f.name in covers or (f.name.startswith('rzbank-') and f.suffix=='.jpg')
             entry=zipfile.ZipInfo(f.relative_to(build).as_posix(),(2026,1,1,0,0,0))
             entry.create_system=3
             entry.external_attr=(stat.S_IFREG | (0o755 if f.name=='Shizhang' else 0o644))<<16

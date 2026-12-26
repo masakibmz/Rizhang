@@ -15,6 +15,8 @@
     BOOL ready,down,interactive,exiting,offscreen,returning;
     CATransform3D idleDepth;
     double horizontalSign;
+    RZPageGlide returnGlide;
+    double releaseSpeed;
     CADisplayLink *clock;
 }
 @end
@@ -110,9 +112,9 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     }
     nav.view.alpha=recordClamp(t*1.82);
     nav.view.center=(CGPoint){w*.5,y+h*.5+26*(1-t)*(1-t)};
-    double f=recordClamp((t-.23)/.77),u=1-f;
+    double f=recordClamp((t-.23)/.77);
     detail->metaPanel.alpha=f;
-    detail->metaPanel.transform=(CGAffineTransform){1,0,0,1,0,35*u*u};
+    detail->metaPanel.transform=transform(0,1,0,recordFieldsOffset(start[2].y,end[2].y,t));
     double alpha=offscreen?recordClamp((1-t)*6):1;
     for(int i=0;i<3;i++){
         double s=ratio[i]+(1-ratio[i])*t;
@@ -146,14 +148,18 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     if(!self.view.window){[self complete];return;}
     double k=recordClamp((link.targetTimestamp-began)/duration);
     if(k>=1){[self complete];return;}
-    [self paint:initial+(goal-initial)*recordEase(k)];
+    [self paint:returning?rzPageAt(returnGlide,link.targetTimestamp):initial+(goal-initial)*recordEase(k)];
 }
 - (void)driveTo:(double)to{
     if(exiting)return;
     if(!returning&&!moving[0])[self measure];
     initial=progress;goal=to;began=CACurrentMediaTime();
     duration=recordDuration(initial,goal);
-    if(returning)duration=hi(.14,.35*fabs(initial-goal));
+    if(returning){
+        double length=down?H(nav.view):W(nav.view);
+        returnGlide=rzPageGlide(initial,goal,-releaseSpeed/hi(1,length),1,began);
+        duration=returnGlide.duration;
+    }
     nav.view.userInteractionEnabled=NO;
     if(!easeOn()||fabs(initial-to)<.001){[self complete];return;}
     [self paint:initial];
@@ -181,7 +187,7 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     double y=[gesture locationInView:self.view].y;
     down=v.y>fabs(v.x)&&(y<nav.view.frame.origin.y+78||detail->scroll.contentOffset.y<.5);
     horizontalSign=v.x<0?-1:1;
-    return down||fabs(v.x)>fabs(v.y)*1.25;
+    return down||rzAcross((CGPoint){0,0},v);
 }
 - (void)returnPan:(UIPanGestureRecognizer *)pan{
     if(pan.state==1){
@@ -195,7 +201,9 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     if(pan.state<3)return;
     interactive=NO;
     CGPoint velocity=[pan velocityInView:self.view];
-    BOOL back=pan.state==3&&sheetShouldClose(progress,down?velocity.y:horizontalSign*velocity.x,length);
+    releaseSpeed=down?velocity.y:horizontalSign*velocity.x;
+    BOOL back=pan.state==3&&(down?sheetShouldClose(progress,releaseSpeed,length):
+        rzPageIntent((1-progress)*length,releaseSpeed,length)!=0);
     if(back)feedback();
     [self driveTo:back?0:1];
 }

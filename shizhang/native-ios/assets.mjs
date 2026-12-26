@@ -7,6 +7,12 @@ import {categorySources,writeCategoryArt} from './category-art.mjs'
 const out=process.argv[2],web=resolve('../banmei-web/dist')
 mkdirSync(out,{recursive:true})
 const files=['brands','catalogue','accounts','wallet','card-effects','report']
+// Stable publisher IDs keep saved choices independent of display order.
+const covers=[
+ 20841,20419,20450,20531,20503,19534,19530,19497,19401,19488,20460,19528,20048,19435,19487,19520,
+ 28427,21703,24840,24847,24494,28864,28320,25523,26296,24686,24011,24191,26804,27100,28127
+].map(n=>({id:'wuwa-'+n,group:'鸣潮',file:'rzcover-wuwa-'+n+'.jpg',thumb:'rzthumb-wuwa-'+n+'.jpg'}))
+const coverFile=design=>resolve('native-ios/covers',design.file)
 const read=f=>readFileSync(join(web,f),'utf8')
 const sources=[...files.map(x=>join(web,x+'.js')),join(web,'categories.svg'),join(web,'grain.svg'),process.argv[1],artworkSource,...categorySources]
 const target=join(out,'RZLibrary.json')
@@ -14,11 +20,11 @@ const data=vm.runInNewContext(files.map(x=>read(x+'.js')).join('\n')+'\n;({libra
  {localStorage:{getItem(){return null}}},{timeout:5000})
 const logos=Object.fromEntries(data.brandAssets),images=[...new Set(Object.values(logos))]
 logos['Apple Developer']=logos['Apple One']
-const key=JSON.stringify([...sources,...images.map(f=>join(web,f))].map(f=>statSync(f).mtimeMs))
+const key=JSON.stringify([...sources,...covers.map(coverFile),...images.map(f=>join(web,f))].map(f=>statSync(f).mtimeMs))
 const cached=join(out,'manifest.cache')
 if(existsSync(target)&&existsSync(cached)&&readFileSync(cached,'utf8')===key){
  const {tiles}=JSON.parse(readFileSync(target,'utf8'))
- if(tiles&&[...new Set(Object.values(tiles))].every(name=>existsSync(join(out,name+'.png'))))process.exit(0)
+ if(tiles&&covers.every(c=>existsSync(join(out,c.thumb)))&&[...new Set(Object.values(tiles))].every(name=>existsSync(join(out,name+'.png'))))process.exit(0)
 }
 const {library,accountTypes,bankNames,cardPaint,gameLibrary,seededGames}=data
 const m={accountTypes,bankNames,paint:cardPaint.map(x=>parseInt(x.slice(1),16)),gameLibrary,seededGames,marks:{},colors:{},logos:{},tints:{},subs:{},keywords:{}}
@@ -74,6 +80,10 @@ await sharp(Buffer.from(data.chip.replace('<svg ','<svg xmlns="http://www.w3.org
 await sharp(Buffer.from(read('grain.svg'))).resize(660,265,{fit:'fill'}).png().toFile(join(out,'grain.png'))
 for(const f of ['lucide-license.txt','lobe-icons-license.txt'])writeFileSync(join(out,f),read(f))
 await writeBankArt(out,m)
+m.cardDesigns=covers
+for(const design of covers){
+ await sharp(coverFile(design)).resize(384).jpeg({quality:85}).toFile(join(out,design.thumb))
+}
 const tiles=await writeCategoryArt(out,m,symbols)
 writeFileSync(target,JSON.stringify(m));writeFileSync(cached,key)
 console.log('Bundled',Object.keys(m.subs).length,'categories,',tiles,'illustrations,',images.length,'offline brand images and 8 wallet designs')

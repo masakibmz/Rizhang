@@ -47,9 +47,9 @@ static UIColor *barTint(void){return ORANGE;}
 }
 - (void)warmCalendar{
     LedgerHome *home=screens[0],*month=screens[1];
-    if(dayFlight||self.presentedViewController||self.selectedIndex!=0||!home->list.window||month->list||!easeOn())return;
-    UIScrollView *list=home->list;
-    if(home->trackingReel||home->reelClock||list.tracking||list.dragging||list.decelerating||
+    if(dayFlight||self.presentedViewController||self.selectedIndex!=0||!home->page.list.window||month->page.list||!easeOn())return;
+    UIScrollView *list=home->page.list;
+    if(home->trackingReel||home->reelClock||home->paging||home->pageClock||list.tracking||list.dragging||list.decelerating||
        CACurrentMediaTime()-home->lastInteraction<.8){
         [self performSelector:@selector(warmCalendar) withObject:nil afterDelay:.85];
         return;

@@ -12,3 +12,9 @@ static CGPoint recordPosition(CGPoint a,CGPoint b,double t,int i){
 static double recordDuration(double from,double to){
     return hi(.155,fabs(to-from)*(to>.5?.500:.420));
 }
+// Keep the first editable control below the moving price for an opening
+// flight from the bottom rows and for the reverse flight back into the list.
+static double recordFieldsOffset(double startY,double endY,double progress){
+    double rest=1-recordClamp((progress-.23)/.77);
+    return hi(35*rest*rest,(startY-endY)*(1-progress));
+}

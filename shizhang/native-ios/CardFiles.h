@@ -7,6 +7,24 @@ static NSString *photoKey(NSDictionary *spec){return text(dictOrEmpty(spec)[@"ca
 static BOOL validPhotoKey(NSString *key){
     return key.length==36&&EQ([[[NSUUID alloc]initWithUUIDString:key] UUIDString],key);
 }
+// Only look up bundled file names in the packaged catalogue. A book can
+// refer to an ID, never a path. Only local photos enter the backup payload.
+static NSDictionary *cardDesign(id choice){
+    if(![choice isKindOfClass:[NSString class]])return nil;
+    for(NSDictionary *design in RZLibrary[@"cardDesigns"])
+        if(EQ(design[@"id"],choice))return design;
+    return nil;
+}
+static NSString *cardCover(NSDictionary *spec){
+    NSString *key=photoKey(spec);
+    return key.length?key:cardDesign(spec[@"cardDesign"])[@"id"];
+}
+static void applyCardCover(NSMutableDictionary *spec,id choice){
+    [spec removeObjectForKey:@"cardDesign"];
+    [spec removeObjectForKey:@"cardArtwork"];
+    if(cardDesign(choice))spec[@"cardDesign"]=choice;
+    else if([choice isKindOfClass:[NSString class]]&&validPhotoKey(choice))spec[@"cardArtwork"]=choice;
+}
 static NSURL *cardFile(NSString *key){
     if(!validPhotoKey(key)||Demo||!LedgerDirectory)return nil;
     return [LedgerDirectory URLByAppendingPathComponent:F(@"pass-%@.jpg",key)];
