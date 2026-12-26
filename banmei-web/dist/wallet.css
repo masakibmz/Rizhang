@@ -11,7 +11,8 @@
 .walletStat small{display:block;line-height:19px;font-size:12px}
 .walletActions{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
 .walletActions h2{font-size:17px}
-.walletActions small{font-size:15px;margin-left:4px;color:var(--muted);font-weight:500}
+.walletStat>div>.link{margin-left:auto;min-width:42px;height:38px;font-size:14px}
+.accountExtras .payCard{background:var(--chip);padding:0 20px;border-radius:24px}
 .pass{--gx:32%;display:block;position:absolute;left:var(--g);right:var(--g);top:0;width:calc(100% - 2 * var(--g));aspect-ratio:1.605;color:white;text-align:left;overflow:hidden;isolation:isolate;touch-action:none;-webkit-touch-callout:none;transform-origin:center 28%;transition:box-shadow .26s;will-change:transform,opacity;border-radius:5.6cqw;
  box-shadow:0 -1px 2px #0b123016,0 6px 14px -7px #02081472,0 3px 6px #0d18321f}
 .pass:active{opacity:1}

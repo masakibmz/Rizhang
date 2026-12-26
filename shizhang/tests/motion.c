@@ -122,7 +122,7 @@ static void checkEntry(void){
             for(int n=0;n<75;n++){
                 RZCategoryGrid g=entryGrid(s,n);
                 VERIFY_MOTION(g.visible<=n&&g.visible>=lo(14,n));
-                VERIFY_MOTION(g.rows>=1&&g.rows<=6&&g.cellH>=49&&g.cellW>=53);
+                VERIFY_MOTION(g.rows>=1&&g.rows<=4&&g.cellH>=49&&g.cellW>=53);
                 VERIFY_MOTION(g.icon+g.caption+g.gutter+5<=g.cellH);
                 VERIFY_MOTION(fabs(g.cellH*g.rows+2*g.inset-s.grid)<.001);
                 VERIFY_MOTION(g.rows*g.cols>=g.visible+1&&(g.rows-1)*g.cols<g.visible+1);

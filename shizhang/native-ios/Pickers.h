@@ -1,5 +1,4 @@
 #pragma once
-static NSString *accountDisplay(NSString *name){NSString *alias=text(accountInfo(name)[@"label"]);return alias.length?alias:name;}
 static NSString *badgeName(NSString *name){NSString *s=text(accountInfo(name)[@"issuer"]);return s.length?s:standardLabel(name);}
 static NSString *kindTitle(long k){return text(typeNames()[k][0]);}
 static UIColor *material(NSDictionary *spec,NSString *name){
@@ -21,12 +20,12 @@ static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString
 }
 static void editFunds(UIViewController *,NSString *,Choice);
 @interface RZAccount:LedgerScreen{
- @public NSString *original;
+ @public NSString *original;long initialKind;
  Choice callback;
  UITextField *nameField,*amountField;
  NSString *issuer;
  long kind,paint;
- BOOL manual,typed,saving;
+ BOOL manual,typed,saving,moreTypes;
 }
 @end
 @implementation RZAccount
@@ -34,7 +33,7 @@ static void editFunds(UIViewController *,NSString *,Choice);
  [super viewDidLoad];self.title=original?@"编辑账户":@"新建账户";
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"保存" style:2 target:self action:@selector(save)];
  NSDictionary *spec=original?accountInfo(original):nil;
- kind=original?accountKind(original):1;paint=original?N(spec[@"paint"]):1;manual=N(spec[@"manual"])!=0;
+ kind=original?accountKind(original):(initialKind?:1);paint=original?N(spec[@"paint"]):kind;manual=N(spec[@"manual"])!=0;
  if(paint<0||paint>5)paint=1;
  issuer=text(spec[@"issuer"]);
  nameField=[UITextField new];nameField.text=original?accountDisplay(original):@"";nameField.placeholder=@"账户名称";
@@ -68,13 +67,19 @@ static void editFunds(UIViewController *,NSString *,Choice);
  amountField.frame=box(103,2,w-119,58);[card addSubview:amountField];y+=74;
  label(scroll,box(22,y,w,32),@"账户类型",16,.42,INK,0);y+=37;
  NSArray *types=typeNames();
+ BOOL expanded=moreTypes||kind>=5;
+ long shown=expanded?types.count:lo(5,types.count);
  double cw=(w-14)/3;
- for(long i=0;i<types.count;i++){
+ for(long i=0;i<shown;i++){
    UIButton *b=button(scroll,box(18+i%3*(cw+7),y+i/3*49,cw,42),kindTitle(i),i==kind?ORANGE:INK,14,self,@selector(type:),i);
    b.backgroundColor=i==kind?alpha(ORANGE,.11):PAPER;roundView(b,14);
    if(i==kind){b.layer.borderColor=ORANGE.CGColor;b.layer.borderWidth=1.2;}
  }
- y+=((types.count+2)/3)*49+5;
+ if(types.count>5&&kind<5){
+   button(scroll,box(18+shown%3*(cw+7),y+shown/3*49,cw,42),expanded?@"收起  ⌃":@"更多类型  ⌄",ORANGE,14,self,@selector(toggleTypes),0);
+   shown++;
+ }
+ y+=((shown+2)/3)*49+5;
  NSArray *bank=kind==1||kind==2||kind==5?RZLibrary[@"bankNames"]:typeNames()[kind];
  if(bank==typeNames()[kind])bank=bank.count>3?bank[3]:nil;
  if(bank.count){
@@ -91,6 +96,7 @@ static void editFunds(UIViewController *,NSString *,Choice);
  [self finish:y+10];
 }
 - (void)adapt:(UISwitch *)s{manual=!s.on;[self reload];}
+- (void)toggleTypes{[self done];moreTypes=!moreTypes;[self reload];feedback();}
 - (void)color:(UIButton *)b{paint=b.tag;[self reload];}
 - (void)type:(UIButton *)b{
  [self done];if(kind==b.tag)return;kind=b.tag;issuer=@"";if(!manual)paint=N(typeNames()[kind][2]);
@@ -114,6 +120,9 @@ static void editFunds(UIViewController *,NSString *,Choice);
  [self dismissViewControllerAnimated:YES completion:^{if(fn)fn(uid);refreshPage();}];
 }
 @end
+static void newAccountOfKind(UIViewController *vc,long kind,Choice cb){
+ RZAccount *a=[RZAccount new];a->initialKind=kind;a->callback=[cb copy];showSheet(vc,a);
+}
 static void editFunds(UIViewController *vc,NSString *original,Choice cb){
  RZAccount *a=[RZAccount new];a->original=original;a->callback=[cb copy];showSheet(vc,a);
 }
@@ -142,7 +151,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  UITableView *table;UISearchBar *search;NSArray *filtered;
  NSString *categoryKind,*parent;
  CategorySync updated;
- @private NSString *removed;
+ @private NSString *removed,*createKey;
  UIButton *undoButton;
  RZChoiceCell *openRow;
  double startTravel;
@@ -155,6 +164,11 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 - (void)viewDidLoad{
  [super viewDidLoad];filtered=names;search=[UISearchBar new];search.delegate=self;search.placeholder=account?@"搜索账户":@"搜索分类或品牌";search.searchBarStyle=2;[self.view addSubview:search];
  table=[[UITableView alloc]initWithFrame:box(0,0,0,0) style:0];boundScroll(table);table.rowHeight=58;table.dataSource=self;table.keyboardDismissMode=1;table.separatorStyle=0;table.backgroundColor=PAPER;roundView(table,21);table.clipsToBounds=YES;[self.view addSubview:table];scroll.hidden=YES;
+ if((account||categoryKind)&&[names.lastObject hasPrefix:@"＋ "]){
+    createKey=names.lastObject;
+    names=[names subarrayWithRange:(NSRange){0,names.count-1}];filtered=names;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:account?@"新建账户":parent.length?@"添加细项":@"添加分类" style:0 target:self action:@selector(createOption)];
+ }
  if(categoryKind){
     search.placeholder=parent.length?@"搜索细项或品牌 · 左滑管理":@"搜索分类 · 左滑管理";
     table.delegate=self;
@@ -163,6 +177,10 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     [table addGestureRecognizer:pan];
     [table.panGestureRecognizer requireGestureRecognizerToFail:pan];
  }
+}
+- (void)createOption{
+    NSString *key=createKey;Choice f=chooseBlock;
+    [self dismissViewControllerAnimated:YES completion:^{f(key);}];
 }
 - (NSString *)display:(NSString *)key{
     if([key hasPrefix:@"＋ "])return [key substringFromIndex:2];
@@ -190,7 +208,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  NSString *title=[self display:s];
  cell->nameLabel=label(b,box(60,10,w-97-(account?99:0),38),title,16,.22,checked||[s hasPrefix:@"＋"]?ORANGE:INK,0);
  if(checked)cell->check=glyph(b,box(w-32,14,24,30),@"checkmark",17,ORANGE);
- if(account&&![s hasPrefix:@"＋"]&&!EQ(s,@"不指定账户"))label(b,box(w-148,10,110,38),fundText(s),14,.25,MUTED,2);
+ if(account&&![s hasPrefix:@"＋"]&&!EQ(s,@"不指定账户")&&!EQ(s,@"最近使用"))label(b,box(w-148,10,110,38),fundText(s),14,.25,MUTED,2);
  if(categoryKind&&s.length&&![s hasPrefix:@"＋"]){
     cell->key=s;cell->rowWidth=w;cell->nameLabel.minimumScaleFactor=.86;
     BOOL fixed=defaultCategoryKey(categoryKind,parent,s);

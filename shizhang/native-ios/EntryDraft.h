@@ -1,8 +1,30 @@
 #pragma once
 // Session-only values. The ledger row keeps the original id, source fields,
 // note, tags and timestamps. No draft state is serialized.
-static NSString *entryMode(NSDictionary *item){
-    return moveRow(item)?@"转账":item[@"type"];
+static NSArray *entryKinds(void){return @[@"支出",@"收入",@"转账",@"还款"];}
+// Prioritise likely accounts without excluding loans or unclassified imports.
+static NSArray *repaymentAccounts(BOOL incoming,NSString *other){
+    NSMutableArray *preferred=[NSMutableArray new],*rest=[NSMutableArray new];
+    for(NSString *a in accounts()){
+        if(EQ(a,other))continue;
+        [(creditType(accountKind(a))==incoming?preferred:rest) addObject:a];
+    }
+    [preferred addObjectsFromArray:rest];return preferred;
+}
+static NSString *soleCreditAccount(void){
+    NSString *only=nil;
+    for(NSString *a in accounts())if(creditType(accountKind(a))){
+        if(only)return @"";
+        only=a;
+    }
+    return only?:@"";
+}
+static void prepareRepayment(NSMutableDictionary *item,NSString *recipient,NSString *payer){
+    NSString *to=recipient.length?recipient:soleCreditAccount();
+    NSString *from=payer.length?payer:text(Book[@"account"]);
+    if(EQ(from,to)||(!payer.length&&creditType(accountKind(from))))from=@"";
+    item[@"type"]=@"还款";item[@"from"]=from;item[@"to"]=to;
+    item[@"category"]=@"";item[@"sub"]=@"";
 }
 static NSString *entryTimestamp(NSString *prior,NSString *picked,BOOL timeOnly){
     // Preserve the imported seconds when the user only changes the day.
@@ -29,8 +51,8 @@ static BOOL entryReverseTransfer(NSMutableDictionary *item,BOOL *upward){
 }
 static BOOL entrySwitch(NSMutableDictionary *item,NSMutableDictionary *drafts,
                         NSString *target,NSString *fallback,BOOL *picked){
-    NSString *old=entryMode(item);
-    NSArray *kinds=@[@"支出",@"收入",@"转账"];
+    NSString *old=item[@"type"];
+    NSArray *kinds=entryKinds();
     if(EQ(old,target)||![kinds containsObject:old]||![kinds containsObject:target])return NO;
     NSArray *keys=@[@"type",@"category",@"sub",@"from",@"to",@"coupon",@"fee"];
     NSMutableDictionary *snapshot=[NSMutableDictionary new];
@@ -43,6 +65,23 @@ static BOOL entrySwitch(NSMutableDictionary *item,NSMutableDictionary *drafts,
         *picked=[prior[@"picked"] boolValue];
     }else{
         NSString *from=text(item[@"from"]),*to=@"";
+        // Keep explicitly chosen endpoints and imported metadata when
+        // converting an existing movement. Never guess a second credit card.
+        if(moveRow(item)&&from.length&&text(item[@"to"]).length&&
+           (EQ(target,@"转账")||(EQ(target,@"还款")&&*picked))){
+            item[@"type"]=target;
+            return YES;
+        }
+        if(EQ(target,@"还款")){
+            BOOL transfer=EQ(old,@"转账");
+            BOOL credit=creditType(accountKind(from));
+            NSString *recipient=*picked&&credit?from:@"";
+            NSString *payer=(transfer||*picked)&&!credit?from:@"";
+            prepareRepayment(item,recipient,payer);
+            if(!transfer){item[@"fee"]=@0;item[@"coupon"]=@0;}
+            *picked=NO;
+            return YES;
+        }
         if(EQ(target,@"转账")){
             NSArray *names=accounts();
             if(!from.length)from=names.firstObject?:@"";

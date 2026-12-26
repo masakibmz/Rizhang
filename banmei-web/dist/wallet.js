@@ -93,13 +93,13 @@ function drawWallet(panel){
      const known=count>missing
      const value=known?(hidden?'¥ ••••':yuan(total)):count?'未填写':'—'
      const note=count?count+' 个账户'+(known&&missing?' · '+missing+' 个未填写':''):'暂无账户'
-     const title=i?'可用信用额度':btn('hide','余额合计'+icon(hidden?'EyeOff':'Eye'),'eyebtn',hidden?'显示余额和额度':'隐藏余额和额度')
+     const title=i?'可用信用额度'+(count?btn('repay','还款','link'):''):btn('hide','余额合计'+icon(hidden?'EyeOff':'Eye'),'eyebtn',hidden?'显示余额和额度':'隐藏余额和额度')
      return `<section class="walletStat"><div>${title}</div><strong class="${known?'':'unset'}" style="--digits:${value.length}">${value}</strong><small>${note}</small></section>`
    }).join('')
  }
  panel.innerHTML=`<div class="pocket">
  <div class="worth"><div class="walletTotals">${summary()}</div>
- <div class="walletActions"><h2>我的账户 <small>${order.length}</small></h2>${btn('newAccount',icon('Plus')+'新建账户','newWallet')}</div></div>
+ <div class="walletActions"><h2>我的账户</h2>${btn('newAccount',icon('Plus')+'新建账户','newWallet')}</div></div>
  <div class="passDetails"></div>
  ${order.map(i=>`<button type="button" class="pass pass${books[i].paint}" aria-label="${esc(data[i].name)}，${data[i].rs.length} 笔流水" aria-expanded="false" data-card="${i}">
  ${passBody(books[i],'wallet'+i,data[i].balance,data[i].rs.length)}</button>`).join('')}
@@ -179,7 +179,7 @@ function drawWallet(panel){
     deck.classList.add('focused')
     detailArea.style.top=(size+23+panel.scrollTop)+'px'
     detailArea.style.bottom=Math.max(0,deck.offsetHeight-height-panel.scrollTop)+'px'
-    detailArea.innerHTML=`<div class="accountExtras"><span>${accountTypes[books[a].type][0]}${books[a].issuer&&!accounts[a].includes(books[a].issuer)?' · '+esc(books[a].issuer):''}</span>${btn('editAccount/'+a,icon('Pencil')+'编辑账户','link')}</div>${pendingBalance(a)?btn('editAccount/'+a,isCredit(books[a].type)?'填写可用额度':'填写余额','setupBalance'):''}<div class="section"><h2>最近流水</h2>${rs.length?`<div class="end">${btn('account/'+a,'全部 '+rs.length+' 笔 '+icon('ChevronRight'))}</div>`:''}</div>`+(rs.length?list(rs.slice(0,12)):empty('还没有流水'))
+    detailArea.innerHTML=`<div class="accountExtras">${isCredit(books[a].type)?btn('repay/'+a,'记还款','link payCard'):`<span>${accountTypes[books[a].type][0]}${books[a].issuer&&!accounts[a].includes(books[a].issuer)?' · '+esc(books[a].issuer):''}</span>`}${btn('editAccount/'+a,icon('Pencil')+'编辑账户','link')}</div>${pendingBalance(a)?btn('editAccount/'+a,isCredit(books[a].type)?'填写可用额度':'填写余额','setupBalance'):''}<div class="section"><h2>最近流水</h2>${rs.length?`<div class="end">${btn('account/'+a,'全部 '+rs.length+' 笔 '+icon('ChevronRight'))}</div>`:''}</div>`+(rs.length?list(rs.slice(0,12)):empty('还没有流水'))
     detailArea.scrollTop=0
  }
  function target(on){

@@ -64,7 +64,7 @@ function mountReport(panel){
     </div>
  </div>
  <div class="reportTotals">${['支出','收入','结余'].map((name,i)=>btn('reportKind/'+i,`<span>${name}</span><strong></strong>`)).join('')}</div>
- <div class="section reportHeading"><h2 aria-live="polite"></h2><small></small><div class="end">${btn('clearFocus','全部分类','backRank','返回全部分类')}${btn('hide','','reportEye','切换金额显示')}</div></div>
+ <div class="section reportHeading"><h2 aria-live="polite"></h2><small></small><div class="end">${btn('monthRows','本月明细 ›','monthRows')}${btn('clearFocus','全部分类','backRank','返回全部分类')}${btn('hide','','reportEye','切换金额显示')}</div></div>
  <div class="reportLists"><div class="ranking"></div></div>`
  const s=report={host,kind:0,mode:0,focus:null,months:reportPeriod(statsView),parts:new Map(),meters:new Map(),frame:0,reading:null}
  s.q=sel=>host.querySelector(sel)

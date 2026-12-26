@@ -242,8 +242,10 @@ static void openEntry(UIViewController *vc,NSDictionary *record);
 static void openDetail(UIViewController *vc,NSDictionary *record);
 static void openDetailFrom(UIViewController *vc,NSDictionary *record,UIView *icon,UILabel *title,UILabel *amount);
 static void openList(UIViewController *vc,NSArray *list,NSString *title);
+static void searchLedger(UIViewController *vc);
 static void openSettings(UIViewController *vc);
 static void openTransfer(UIViewController *vc);
+static void openImport(UIViewController *vc);
 static void openProfile(UIViewController *vc);
 static void budgetPrompt(UIViewController *vc);
 static void selectDay(UIViewController *vc);
@@ -255,7 +257,7 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
         UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
     }
     glassButton(region,box(0,0,44,44),@"magnifyingglass",@"搜索",target,search,NO);
-    glassButton(region,box(55,0,44,44),@"ellipsis",@"设置",target,settings,NO);
+    glassButton(region,box(55,0,44,44),@"gearshape",@"设置",target,settings,NO);
 }
 @interface LedgerScreen:UIViewController {
 @public
@@ -310,7 +312,7 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
 }
 - (void)draw{}
 - (void)close{[self dismissViewControllerAnimated:YES completion:nil];}
-- (void)search{openList(self,ROWS,@"搜索账单");}
+- (void)search{searchLedger(self);}
 - (void)settings{openSettings(self);}
 - (void)all{openList(self,ROWS,@"全部账单");}
 - (void)budget{budgetPrompt(self);}
@@ -331,12 +333,10 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
         }
         NSString *shortStamp=EQ(prefix(r[@"date"],10),today())?piece(r[@"date"],11,5):F(@"%@ %@",
                 EQ(prefix(r[@"date"],4),prefix(today(),4))?piece(r[@"date"],5,5):prefix(r[@"date"],10),piece(r[@"date"],11,5));
-        NSString *account=text(r[@"from"]).length?r[@"from"]:@"未指定账户";
-        NSString *detail=F(@"%@ · %@",shortStamp,account);
-        if(moveRow(r))detail=F(@"%@ · %@ → %@",prefix(r[@"date"],10),account,r[@"to"]);
-        else if(EQ(r[@"type"],@"退款"))detail=F(@"%@ · %@",shortStamp,rowCategoryTitle(r,NO));
-        else if(refundedAmount(r))detail=F(@"%@ · %@",shortStamp,refundedAmount(r)>=CENTS(r)?@"已全退":@"部分退款");
-        else if(N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
+        NSString *detail=F(@"%@ · %@",moveRow(r)?prefix(r[@"date"],10):shortStamp,rowAccounts(r));
+        if(EQ(r[@"type"],@"退款"))detail=F(@"%@ · %@",shortStamp,rowCategoryTitle(r,NO));
+        else if(!moveRow(r)&&refundedAmount(r))detail=F(@"%@ · %@",shortStamp,refundedAmount(r)>=CENTS(r)?@"已全退":@"部分退款");
+        else if(!moveRow(r)&&N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
         label(b,box(67,36,w-182,21),detail,13,.02,MUTED,0);
         NSString *price=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
         b.priceLabel=label(b,box(w-116,14,101,40),price,17,.4,rowColor(r),2);

@@ -44,6 +44,51 @@ static int checkWalletTotals(void){
   puts("PASS: separate balances and available credit, missing funds, repayment and reclassification.");
   return 0;
 }
+static int checkRepayment(void){
+  Book=blankBook();
+  TEST(!soleCreditAccount().length);
+  TEST(configureAccount(@"招商银行信用卡",@{@"type":@2,@"label":@"招行信用卡"},@"900"));
+  TEST(configureAccount(@"储蓄卡",@{@"type":@1},@"500"));
+  TEST(commit(@{@"account":@"储蓄卡"}));
+  NSMutableDictionary *item=newRow(),*drafts=[NSMutableDictionary new];
+  BOOL picked=NO;
+  TEST(entrySwitch(item,drafts,@"还款",@"",&picked));
+  TEST(EQ(item[@"from"],@"储蓄卡")&&EQ(item[@"to"],@"招商银行信用卡"));
+  TEST(EQ(rowAccounts(item),@"储蓄卡 → 招行信用卡"));
+  TEST(!text(item[@"category"]).length&&!text(item[@"sub"]).length);
+  TEST(configureAccount(@"花呗",@{@"type":@4},@"250"));
+  TEST(!soleCreditAccount().length);
+  TEST(commit(@{@"account":@"花呗"}));
+  NSMutableDictionary *fresh=newRow(),*state=[NSMutableDictionary new];
+  fresh[@"from"]=@"花呗";picked=YES;
+  TEST(entrySwitch(fresh,state,@"还款",@"",&picked));
+  TEST(EQ(fresh[@"to"],@"花呗")&&!text(fresh[@"from"]).length);
+  TEST(entrySwitch(fresh,state,@"支出",@"餐饮",&picked)&&picked&&EQ(fresh[@"from"],@"花呗"));
+  prepareRepayment(item,@"",@"");
+  TEST(!text(item[@"to"]).length&&!text(item[@"from"]).length);
+  prepareRepayment(item,@"招商银行信用卡",@"");
+  TEST(!text(item[@"from"]).length&&EQ(item[@"to"],@"招商银行信用卡"));
+  NSArray *payers=repaymentAccounts(NO,item[@"to"]),*targets=repaymentAccounts(YES,@"储蓄卡");
+  TEST(![payers containsObject:item[@"to"]]&&!creditType(accountKind(payers.firstObject)));
+  TEST(![targets containsObject:@"储蓄卡"]&&creditType(accountKind(targets.firstObject)));
+  TEST([targets containsObject:@"花呗"]&&[targets containsObject:@"招商银行信用卡"]);
+  NSDictionary *snapshot=Book;
+  entryChooseAccount(item,@"from",@"储蓄卡");picked=YES;
+  item[@"fee"]=@15;item[@"amount"]=@2000;
+  TEST(entrySwitch(item,drafts,@"转账",@"",&picked)&&N(item[@"fee"])==15);
+  entryChooseAccount(item,@"to",@"现金");item[@"fee"]=@0;
+  TEST(entrySwitch(item,drafts,@"还款",@"",&picked));
+  TEST(EQ(item[@"to"],@"招商银行信用卡")&&N(item[@"fee"])==15);
+  TEST(entrySwitch(item,drafts,@"转账",@"",&picked));
+  TEST(EQ(item[@"to"],@"现金")&&!N(item[@"fee"]));
+  TEST(Book==snapshot&&!ROWS.count);
+  TEST(entrySwitch(item,drafts,@"还款",@"",&picked)&&saveRow(item,NO));
+  TEST(currentFunds(@"储蓄卡")==48000&&currentFunds(@"招商银行信用卡")==91985);
+  TEST(sum(ROWS,nil).out==15&&!sum(ROWS,nil).in);
+  TEST(saveRow(item,YES)&&currentFunds(@"储蓄卡")==50000&&currentFunds(@"招商银行信用卡")==90000);
+  puts("PASS: repayment shortcuts, eligible accounts, isolated drafts, fees and reversal.");
+  return 0;
+}
 static int checkDrafts(void){
   Book=blankBook();
   TEST(Demo&&configureAccount(@"甲",@{@"type":@0},@"100.00"));
@@ -99,10 +144,10 @@ static int checkDrafts(void){
   // resulting pair and the repayment subtype even across multiple tabs.
   entryChooseAccount(draft,@"to",@"甲");picked=YES;
   TEST(EQ(draft[@"from"],@"乙")&&EQ(draft[@"to"],@"甲"));
-  draft[@"type"]=@"还款";
+  TEST(entrySwitch(draft,state,@"还款",@"",&picked));
   TEST(entrySwitch(draft,state,@"收入",@"工资",&picked));
   draft[@"note"]=@"更新备注";draft[@"date"]=entryTimestamp(draft[@"date"],@"2026-01-01 00:00:00",NO);
-  TEST(entrySwitch(draft,state,@"转账",@"",&picked));
+  TEST(entrySwitch(draft,state,@"还款",@"",&picked));
   TEST(picked&&EQ(draft[@"type"],@"还款")&&EQ(draft[@"from"],@"乙")&&EQ(draft[@"to"],@"甲"));
   TEST(EQ(draft[@"date"],@"2026-01-01 08:31:57")&&EQ(draft[@"note"],@"更新备注"));
   TEST(EQ(entryTimestamp(draft[@"date"],@"2020-01-10 08:31:00",YES),draft[@"date"]));
@@ -144,6 +189,7 @@ static int checkCategoriesAndFeedback(void){
   TEST(Demo);Book=blankBook();
   NSString *why=nil,*out=@"支出",*in=@"收入";
   TEST(saveFeedbackEnabled()&&EQ(saveFeedbackTitle(NO,out),@"已记一笔"));
+  TEST(EQ(saveFeedbackTitle(NO,@"还款"),@"还款已记录"));
   TEST(EQ(saveFeedbackTitle(YES,in),@"修改已保存")&&EQ(saveFeedbackTitle(NO,@"退款"),@"退款已记录"));
   TEST(!changeCategory(out,nil,nil,@"  \n",RZCatAdd,&why));
   TEST(!changeCategory(out,nil,nil,@"餐饮",RZCatAdd,&why));
@@ -266,6 +312,7 @@ int main(int argc,char **argv){
     printf("Old ledger PASS: %lu rows, unchanged after in-memory settings round trip\n",(unsigned long)ROWS.count);
   }
   TEST(checkWalletTotals()==0);
+  TEST(checkRepayment()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
   Book=blankBook();

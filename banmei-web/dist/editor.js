@@ -82,7 +82,7 @@ function openEditor(markup,title){
  }
  editorLayer={layer,open:()=>move(1),back:()=>{if(dest)move(0)},clear,finish}
 }
-function openSearch(){
+function openSearch(autoFocus=true){
  const field=$('#query'),results=$('#results')
  let matches=[],count=0
  function moreResults(){
@@ -93,7 +93,11 @@ function openSearch(){
  }
  function searchRows(){
     const terms=field.value.trim().toLowerCase().split(/\s+/)
-    matches=sorted(rows.filter(r=>{const str=[r.title,r.sub,itemFor(r.c,r.sub||r.title)?.hints,r.note,cats[r.c],library[r.c]?.aliases,itemFor(r.c,r.sub)?.hints,types[r.t],accounts[r.a],accounts[r.b],r.s,dayName(r.s),r.h,(r.n/100).toFixed(2)].join(' ').toLowerCase();return terms.every(w=>str.includes(w))}))
+    matches=sorted(rows.filter(r=>{
+       const category=r.t===2?[]:[r.sub,cats[r.c],library[r.c]?.aliases,itemFor(r.c,r.sub||r.title)?.hints,itemFor(r.c,r.sub)?.hints]
+       const str=[r.title,...category,r.note,types[entryKind(r)],accounts[r.a],r.t===2?accounts[r.b]:'',r.s,dayName(r.s),r.h,(r.n/100).toFixed(2)].join(' ').toLowerCase()
+       return terms.every(w=>str.includes(w))
+    }))
     count=0;results.scrollTop=0
     results.innerHTML=`<p class="caption">共 ${matches.length} 笔</p>`+(matches.length?'<div class="list"></div>':empty('没有匹配的记录'))
     moreResults()
@@ -103,7 +107,7 @@ function openSearch(){
  searchRows()
  // Mobile Safari requires the tap to still be active to show its keyboard.
  const touch=matchMedia('(pointer:coarse)').matches
- const focus=()=>{if(field.isConnected&&view==='search')field.focus({preventScroll:true})}
+ const focus=()=>{if(autoFocus&&field.isConnected&&view==='search')field.focus({preventScroll:true})}
  if(touch)focus()
  anim(overlay,[{backgroundColor:'transparent'},{backgroundColor:'rgba(10,17,35,.25)'}],300)
  const flight=anim(sheet,[{opacity:0,transform:'translate3d(0,104px,0) scale(.986)'},{opacity:1,transform:'translate3d(0,0,0) scale(1)'}],405,'cubic-bezier(.22,.69,.19,1)')

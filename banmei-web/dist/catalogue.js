@@ -109,12 +109,12 @@ function categoryIcon(c,sub){
  return logoFor(item?.label||sub||g.name)||glyph(item?.icon||g.mark,g.color)
 }
 const recordIcon=r=>categoryIcon(r.t===2?-1:r.c,r.sub||r.title)
-const itemTitle=r=>r.t===2?'转账':r.sub||r.title||cats[r.c]
+const itemTitle=r=>r.t===2?(r.repayment?'还款':'转账'):r.sub||r.title||cats[r.c]
 function categorySlots(d){
  if(!editorOrder||editorOrder.type!==d.t)editorOrder={type:d.t,order:parentOrder(d.t,true).slice(0,14)}
  const order=editorOrder.order.slice()
  if(!order.includes(d.c))order.splice(-1,1,d.c)
- return order.map(c=>btn('cat/'+c,categoryIcon(c,d.c===c?d.sub:'')+`<span>${esc(cats[c])}</span>`,d.c===c?'sel':'')).join('')+btn('allCats',glyph('Grid2X2',palette[13])+'全部','allCats','全部分类')
+ return order.map(c=>btn('cat/'+c,categoryIcon(c,d.c===c?d.sub:'')+`<span>${esc(cats[c])}</span>`,d.c===c?'sel':'')).join('')+btn('allCats',glyph('Grid2X2',palette[13])+'全部分类','allCats','全部分类')
 }
 function currentLabel(d){
  return d.t===2?recordIcon(d):btn('chooseSub',recordIcon(d)+`<span>${esc(d.sub||cats[d.c])}</span>`+icon('ChevronDown'),'selectedCat','选择细项，当前'+esc(d.sub||cats[d.c]))

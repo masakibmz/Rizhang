@@ -47,6 +47,7 @@
     finger=nil;
 }
 @end
+static NSArray *ledgerFilters(void){return @[@"全部",@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"];}
 static void openLedgerDay(NSString *date);
 static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 @interface LedgerHome:LedgerScreen<RZReelInput,UIGestureRecognizerDelegate>{
@@ -115,9 +116,11 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 - (void)privacy{Hidden=!Hidden;Generation++;[self reload];}
 - (void)add{openEntry(self,nil);}
 - (void)allHere{openList(self,displayed,month?@"本月明细":dayName(Day));}
+- (void)clearFilter{filter=-1;[self reload];appear(list,8);}
 - (void)filterList{
- choose(self,@"显示明细",@[@"全部",@"支出",@"收入",@"转账"],^(NSString *s){
-  self->filter=(long)[@[@"全部",@"支出",@"收入",@"转账"] indexOfObject:s]-1;[self reload];appear(self->list,8);
+ NSArray *options=ledgerFilters();
+ choose(self,@"筛选明细",options,^(NSString *s){
+  self->filter=(long)[options indexOfObject:s]-1;[self reload];appear(self->list,8);
  });
 }
 - (void)draw{
@@ -144,7 +147,8 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  if(!month&&lastSavedRecord){savedDay=Day;savedID=lastSavedRecord;lastSavedRecord=nil;filter=-1;}
  if(!month&&filter>=0){
     NSMutableArray *filtered=[NSMutableArray new];
-    for(NSDictionary *r in records)if((moveRow(r)?2:plusRow(r)?1:0)==filter)[filtered addObject:r];
+    NSString *type=ledgerFilters()[filter+1];
+    for(NSDictionary *r in records)if(EQ(r[@"type"],type))[filtered addObject:r];
     displayed=filtered;
  }
  double y=top+54;
@@ -170,9 +174,13 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     [self placeReel:step*selected];
  }else{
     glyph(wheel,box(0,drumHeight/2-62,width,45),@"receipt",29,MUTED);
-    label(wheel,box(20,drumHeight/2-15,width-40,26),month?@"本月暂无记录":@"暂无记录",16,.3,MUTED,1);
-    if(!ROWS.count)button(wheel,box(30,drumHeight/2+16,width-60,44),@"从钱迹导入",ORANGE,16,self,@selector(startImport),0);
-    else button(wheel,box(30,drumHeight/2+16,width-60,44),@"记一笔",ORANGE,16,self,@selector(add),0);
+    BOOL filtered=!month&&filter>=0;
+    label(wheel,box(20,drumHeight/2-15,width-40,26),filtered?@"没有符合条件的账单":month?@"本月暂无记录":@"暂无记录",16,.3,MUTED,1);
+    if(filtered)button(wheel,box(30,drumHeight/2+16,width-60,44),@"清除筛选",ORANGE,16,self,@selector(clearFilter),0);
+    else if(!ROWS.count){
+        button(wheel,box(width/2-116,drumHeight/2+16,106,44),@"＋ 记一笔",ORANGE,16,self,@selector(add),0);
+        button(wheel,box(width/2+4,drumHeight/2+16,116,44),@"从钱迹导入",MUTED,15,self,@selector(startImport),0);
+    }else button(wheel,box(30,drumHeight/2+16,width-60,44),@"记一笔",ORANGE,16,self,@selector(add),0);
  }
  y+=drumHeight+1;
  Totals t0=sum(records,nil);
@@ -189,7 +197,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  if(month)[self calendar];else [self timeline];
  scroll.contentSize=(CGSize){width,height};building=NO;
 }
-- (void)startImport{openTransfer(self);}
+- (void)startImport{openImport(self);}
 - (void)makePaper:(RZPaper *)b{
  double w=width-34,h=drumHeight*.618;
  UIView *leaf=block(b,box(0,(step-h)/2,w,h),CLEAR,18);b.paper=leaf;
@@ -235,7 +243,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 - (void)bindPaper:(RZPaper *)b number:(long)i{
  NSDictionary *r=displayed[i];b.tag=i;
  NSString *title=displayRowLabel(r),*account=text(r[@"from"]);
- NSString *metadata=account.length?accountDisplay(account):@"未指定账户";
+ NSString *metadata=rowAccounts(r);
  NSString *v=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
  b.caption.text=title;b.amount.text=v;b.amount.textColor=rowColor(r);
  b.accessibilityLabel=F(@"%@ %@ %@",title,v,metadata);
@@ -385,9 +393,10 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 - (void)timeline{
  rowIcons=[NSMutableArray new];
  double y=53;
- label(list,box(22,5,68,42),@"明细",20,.51,INK,0);
- label(list,box(74,6,90,41),F(@"%lu 笔",displayed.count),14,.04,MUTED,0);
- button(list,box(width-113,5,91,42),filter==-1?@"全部  ≡":(@[@"支出  ≡",@"收入  ≡",@"转账  ≡"])[filter],MUTED,14,self,@selector(filterList),0);
+ label(list,box(22,5,54,42),@"明细",20,.51,INK,0);
+ label(list,box(73,6,width-251,41),F(@"%lu 笔",displayed.count),14,.04,MUTED,0);
+ button(list,box(width-176,5,82,42),@"全部账单",ORANGE,14,self,@selector(all),0);
+ button(list,box(width-90,5,72,42),filter<0?@"筛选 ⌄":F(@"%@ ⌄",ledgerFilters()[filter+1]),filter<0?MUTED:ORANGE,14,self,@selector(filterList),0);
  currentMark=block(list,box(17,y,width-34,68),alpha(ORANGE,dark?.14:.055),16);
  block(currentMark,box(0,25,3,17),ORANGE,2);
  for(long i=0;i<displayed.count&&i<80;i++){
@@ -397,22 +406,22 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    label(b,box(23,21,42,28),piece(r[@"date"],11,5),13,.12,MUTED,0);
    b.mark=tile(b,76,15,39,categoryOf(r));[rowIcons addObject:b.mark];
    b.nameLabel=label(b,box(128,10,width-255,26),displayRowLabel(r),16,.38,INK,0);
-   NSString *meta=accountDisplay(text(r[@"from"]));
-   if(!meta.length)meta=@"未指定账户";
+   NSString *meta=rowAccounts(r);
    label(b,box(128,36,width-260,23),meta,13,.03,MUTED,0);
    b.priceLabel=label(b,box(width-142,17,119,36),F(@"%@%@",moveRow(r)||Hidden?@"":plusRow(r)?@"+":@"−",Hidden?@"••••":decimal(CENTS(r))),17,.47,rowColor(r),2);
    b.accessibilityLabel=F(@"%@ %@ %@",b.nameLabel.text,b.priceLabel.text,meta);
    if(i+1<displayed.count){separator(b,128,69);block(b,box(95,58,1,23),alpha(MUTED,.18),0);}
    y+=70;
  }
- if(!displayed.count){currentMark.hidden=YES;label(list,box(15,y,width-30,42),@"没有记录",16,.1,MUTED,1);y+=48;}
+ if(!displayed.count)currentMark.hidden=YES;
  else [self highlight];
- button(list,box(25,y+7,width-50,46),@"查看全部账单",MUTED,14,self,@selector(all),0);
- list.contentSize=(CGSize){width,y+66};[self revealSelection];
+ if(displayed.count>80){button(list,box(25,y+7,width-50,46),@"查看当日全部明细",ORANGE,14,self,@selector(allHere),0);y+=54;}
+ list.contentSize=(CGSize){width,y+12};[self revealSelection];
 }
 - (void)calendar{
  cells=[NSMutableDictionary new];dayNumbers=[NSMutableDictionary new];
- label(list,box(24,0,width-194,42),F(@"%lu 笔记录",records.count),18,.49,INK,0);
+ UIButton *detail=tap(list,box(21,0,width-184,42),@"查看本月明细",self,@selector(allHere),0);
+ label(detail,detail.bounds,F(@"本月明细  %lu 笔  ›",records.count),16,.36,ORANGE,0);
  monthArrow(list,box(width-159,0,44,41),self,@selector(move:),-1);
  button(list,box(width-113,0,44,41),@"今天",ORANGE,14,self,@selector(move:),0);
  monthArrow(list,box(width-67,0,44,41),self,@selector(move:),1);
@@ -451,8 +460,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    }
  }
  long n=(offset+last+6)/7;
- button(list,box(10,70+n*hh,width-20,42),@"查看本月明细",MUTED,14,self,@selector(allHere),0);
- list.contentSize=(CGSize){width,128+n*hh};
+ list.contentSize=(CGSize){width,84+n*hh};
 }
 @end
 @interface LedgerCalendar:LedgerHome @end

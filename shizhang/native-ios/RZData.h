@@ -51,7 +51,7 @@ static BOOL saveFeedbackEnabled(void){
 }
 static NSString *saveFeedbackTitle(BOOL editing,NSString *type){
     if(!saveFeedbackEnabled())return nil;
-    return editing?@"修改已保存":EQ(type,@"退款")?@"退款已记录":@"已记一笔";
+    return editing?@"修改已保存":EQ(type,@"退款")?@"退款已记录":EQ(type,@"还款")?@"还款已记录":@"已记一笔";
 }
 static NSString *recentAccount(NSString *type,NSString *c,NSString *sub){
     NSString *exact=nil,*parent=nil;long x=-1,p=-1;
@@ -76,6 +76,16 @@ static NSDictionary *accountInfo(NSString *name){
     return @{@"type":@(kind),@"issuer":standardLabel(name),@"paint":@(kind)};
 }
 static NSArray *typeNames(void){return arrayOrEmpty(RZLibrary[@"accountTypes"]);}
+static NSString *accountDisplay(NSString *name){
+    if(!name.length)return @"";
+    NSString *alias=text(dictOrEmpty(dictOrEmpty(Book[@"wallet"])[name])[@"label"]);
+    return alias.length?alias:name;
+}
+static NSString *rowAccounts(NSDictionary *r){
+    NSString *from=text(r[@"from"]).length?accountDisplay(r[@"from"]):@"未指定账户";
+    if(moveRow(r)&&text(r[@"to"]).length)return F(@"%@ → %@",from,accountDisplay(r[@"to"]));
+    return from;
+}
 static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);return k<0||k>=typeNames().count?1:k;}
 static BOOL creditType(long n){return n==2||n==4;}
 static NSString *fundName(long n){return creditType(n)?@"可用额度":@"当前余额";}

@@ -570,6 +570,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @property(copy) NSString *text;
 @property NSInteger searchBarStyle;
 @property(weak) id delegate;
+- (BOOL)becomeFirstResponder;
 - (BOOL)resignFirstResponder;
 @end
 @protocol UISearchBarDelegate @end

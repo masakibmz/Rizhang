@@ -25,6 +25,7 @@ function showReportRows(s,initial=false){
  heading.textContent=title
  section.querySelector('small').textContent=entries.length+' 笔'
  section.querySelector('.backRank').hidden=!g
+ section.querySelector('.monthRows').hidden=!!g
  section.style.setProperty('--tone',g?.color||'transparent')
  section.classList.toggle('isDetail',!!g)
  if(swap)anim(heading,[{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'none'}],245)

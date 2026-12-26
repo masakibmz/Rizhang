@@ -7,7 +7,9 @@ const icon=name=>`<svg class="i" aria-hidden="true"><use href="symbols.svg#${nam
 const btn=(action,content,cls='',label='')=>`<button data-act="${action}" class="${cls}"${label?` aria-label="${label}"`:''}>${content}</button>`
 const obj=categoryIcon
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-const types=['支出','收入','转账']
+const types=['支出','收入','转账','还款']
+// A repayment has transfer accounting and its own label and draft.
+const entryKind=r=>r.t===2&&r.repayment?3:r.t
 const pad=n=>String(n).padStart(2,'0'),stamp=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')
 const date=s=>new Date(s+'T12:00:00'),today=()=>stamp(new Date()),shift=(s,n)=>{const d=date(s); d.setDate(d.getDate()+n);return stamp(d)}
 const prevMonth=(s,n)=>{const d=date(s);d.setDate(1);d.setMonth(d.getMonth()+n);return stamp(d)}
@@ -69,7 +71,8 @@ const anim=(el,frames,ms=300,easing='cubic-bezier(.2,.8,.2,1)')=>el?.animate(fra
 function fit(){scale=matchMedia('(min-width:560px) and (min-height:510px)').matches?Math.min(1,(innerHeight-46)/894,(innerWidth-46)/422):1;document.documentElement.style.setProperty('--fit',scale)}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),1700)}
 function row(r,timeline=false){
- const meta=timeline?esc(accounts[r.a])+(r.t===2?' 转 '+esc(accounts[r.b]):r.note?' · '+esc(r.note):''):dayName(r.s)+' · '+r.h+' · '+esc(accounts[r.a])
+ const names=esc(accounts[r.a])+(r.t===2?' → '+esc(accounts[r.b]):'')
+ const meta=timeline?names+(r.t!==2&&r.note?' · '+esc(r.note):''):dayName(r.s)+' · '+r.h+' · '+names
  return btn('detail/'+r.id,(timeline?`<time>${r.h}</time>`:'')+recordIcon(r)+`<span class="rtext"><b>${esc(itemTitle(r))}</b><small>${meta}</small></span>`+amount(r),'row')
 }
 const list=(rs,timeline=false)=>`<div class="list${timeline?' timeline':''}">${rs.map(r=>row(r,timeline)).join('')}</div>`
@@ -85,8 +88,8 @@ function headings(){
  recap(tab===1?forMonth(monthView):forDay(active))
 }
 function showDay(){
- const a=forDay(active).filter(r=>filter<0||r.t===filter)
- dayEl.innerHTML=`<div class="section"><h2>明细</h2><small>${a.length} 笔</small><div class="end">${btn('filter',(filter===-1?'全部':types[filter])+icon('ListFilter'),filter>=0?'filtered':'','筛选明细')}</div></div>`+(a.length?list(a,true):empty(filter<0?'这一天还没有记录':'没有符合条件的账单',filter<0?btn('add','记一笔','link'):btn('filter/-1','查看全部','link')))
+ const a=forDay(active).filter(r=>filter<0||entryKind(r)===filter)
+ dayEl.innerHTML=`<div class="section"><h2>明细</h2><small>${a.length} 笔</small><div class="end">${btn('allRows','全部账单','filtered')}${btn('filter',(filter===-1?'筛选':types[filter])+icon('ListFilter'),filter>=0?'filtered':'','筛选明细')}</div></div>`+(a.length?list(a,true):'')
  linkRow()
 }
 function dayTotal(n){
@@ -107,7 +110,7 @@ function showMonth(){
     cells+=btn('day/'+d,`<span>${n}</span><span class="cluster">${sprites}</span><small class="${kind}">${a.length?(out?'':inc?'+':'')+dayTotal(net):''}</small>`,`cell ${d===active?'active':''} ${d===today()?'today':''} ${d>today()?'next':''}`,dayName(d)+' '+a.length+' 笔'+(a.length?' 支出 '+yuan(out)+' 收入 '+yuan(inc):''))
  }
  monthEl.style.setProperty('--weeks',Math.ceil((padDays+len)/7))
- monthEl.innerHTML=`<div class="monthnav"><strong>${records.length} 笔记录</strong><div>${btn('month/-1',icon('ChevronLeft'),'','上个月')}${btn('today','今天','link')}${btn('month/1',icon('ChevronRight'),'','下个月')}</div></div><div class="week">${[...week.slice(1),week[0]].map(w=>`<span>${w}</span>`).join('')}</div><div class="grid">${cells}</div>`
+ monthEl.innerHTML=`<div class="monthnav">${btn('monthRows','本月明细 · '+records.length+' 笔'+icon('ChevronRight'),'link')}<div>${btn('month/-1',icon('ChevronLeft'),'','上个月')}${btn('today','今天','link')}${btn('month/1',icon('ChevronRight'),'','下个月')}</div></div><div class="week">${[...week.slice(1),week[0]].map(w=>`<span>${w}</span>`).join('')}</div><div class="grid">${cells}</div>`
 }
 function render(){
  setTheme();headings()
@@ -315,7 +318,7 @@ function colorChoice(swap){
  return `<button class="colorChoice" aria-pressed="${greenOut===swap}" aria-label="${swap?'支出绿色，收入红色':'支出红色，收入绿色'}" data-act="colors/${+swap}"><span class="${red}">支出 <b>−100</b></span><span class="${green}">收入 <b>+100</b></span>${icon('Check')}</button>`
 }
 function prefs(direct=false){
- show('prefs','设置',`<div class="identity"><img src="icon.png" width="55" height="55" alt=""><div><h2>半枚</h2><div class="muted">示例账本 · ${rows.length} 笔</div></div></div><h3>外观</h3><div class="seg">${['浅色','深色','跟随系统'].map((v,i)=>btn('theme/'+i,v,['light','dark','auto'][i]===mode?'sel':'')).join('')}</div>${tintSettings()}<h3>收支颜色</h3><div class="cashColors">${colorChoice(false)}${colorChoice(true)}</div><div class="options">${usageSwitch()}${choice('hide','隐藏金额',hidden)}${btn('reset','重置示例账本','option danger')}</div><p class="caption">示例账本仅保存在此浏览器。</p>`,'',direct)
+ show('prefs','设置',`<div class="identity"><img src="icon.png" width="55" height="55" alt=""><div><h2>半枚</h2><div class="muted">示例账本 · ${rows.length} 笔</div></div></div><h3>外观</h3><div class="seg">${['浅色','深色','跟随系统'].map((v,i)=>btn('theme/'+i,v,['light','dark','auto'][i]===mode?'sel':'')).join('')}</div><details class="paletteOptions"><summary>主题色与收支配色</summary>${tintSettings()}<h3>收支颜色</h3><div class="cashColors">${colorChoice(false)}${colorChoice(true)}</div></details><div class="options">${usageSwitch()}${choice('hide','隐藏金额',hidden)}${btn('reset','重置示例账本','option danger')}</div><p class="caption">示例账本仅保存在此浏览器。</p>`,'',direct)
  sheet.querySelector('.colorTrack input').oninput=e=>{hue=+e.target.value;chooseTint(tints.length)}
 }
 function calendarPicker(){
@@ -326,26 +329,61 @@ let pickingYear
 function detail(id){
  const r=find(id)
  if(!r)return
- const fields=[['类型',types[r.t]],['分类',r.t===2?'转账':esc(cats[r.c]+(r.sub?' / '+r.sub:''))],['账户',esc(accounts[r.a]+(r.t===2?' 转 '+accounts[r.b]:''))],['时间',full(r.s)+' '+r.h],['备注',esc(r.note)]]
+ const fields=[['类型',types[entryKind(r)]],['分类',r.t===2?'':esc(cats[r.c]+(r.sub?' / '+r.sub:''))],['账户',esc(accounts[r.a]+(r.t===2?' 转 '+accounts[r.b]:''))],['时间',full(r.s)+' '+r.h],['备注',esc(r.note)]]
  show('detail','账单详情',`<div class="record">${recordIcon(r)}<h2>${esc(itemTitle(r))}</h2>${amount(r)}</div><div class="options">${fields.filter(p=>p[1]).map(([k,v])=>`<div class="option"><span class="muted">${k}</span><span>${v}</span></div>`).join('')}</div>${btn('remove/'+id,icon('Trash2')+'删除账单','danger wide')}`,btn('edit/'+id,'编辑','link'))
 }
-function search(){
- show('search','搜索账单',`<label class="searchbar">${icon('Search')}<input id="query" placeholder="分类、备注、账户或金额" type="search" aria-label="搜索内容" autocomplete="off"></label><div id="results"></div>`,'',true)
- openSearch()
+function search(browse=false){
+ show('search',browse?'全部账单':'搜索账单',`<label class="searchbar">${icon('Search')}<input id="query" placeholder="分类、备注、账户或金额" type="search" aria-label="搜索内容" autocomplete="off"></label><div id="results"></div>`,'',true)
+ openSearch(!browse)
 }
-function entry(id){
+function monthRows(month){
+ const records=sorted(forMonth(month))
+ show('results',monthName(month+'-01')+'明细',records.length?list(records):empty('本月暂无记录'))
+}
+let kindDrafts,transferChosen
+function changeEntryKind(kind,recipient){
+ const old=entryKind(draft)
+ if(old===kind)return
+ const {a,b,c,sub}=draft
+ kindDrafts[old]={a,b,c,sub}
+ draft.changed=true
+ draft.t=kind===3?2:kind
+ draft.repayment=kind===3
+ if(kindDrafts[kind])Object.assign(draft,kindDrafts[kind])
+ else{
+   draft.c=[0,6,13,13][kind];draft.sub=''
+   if(kind===3){
+     const credit=walletOrder().filter(i=>isCredit(books[i].type))
+     if(old===2&&transferChosen){
+       draft.a=a;draft.b=b
+     }else{
+       const manual=manualAccounts[old]!==undefined
+       draft.b=recipient??(manual&&credit.includes(a)?a:credit.length===1?credit[0]:-1)
+       draft.a=(manual||old===2)&&!credit.includes(a)?a:-1
+     }
+   }else{
+     if(!books[a])draft.a=0
+     if(kind===2&&(!books[b]||draft.a===b))draft.b=(draft.a+1)%accounts.length
+     applyAccountDefault(draft)
+   }
+ }
+}
+function entry(id,repay=false,recipient){
+ kindDrafts=[]
  editorOrder=null;recordedPick="";manualAccounts=[]
  const r=find(id)
+ transferChosen=r?.t===2&&!r.repayment
  draft=r?{...r,raw:(r.n/100).toFixed(2)}:{id:'',s:tab===0?active:today(),h:currentTime(),a:0,b:1,n:0,t:0,c:0,title:'',note:'',raw:''}
  applyAccountDefault(draft)
+ if(repay)changeEntryKind(3,recipient)
  drawEditor()
 }
 function drawEditor(keep=false){
  const oldKind=keep?$('.editor .seg .sel')?.dataset.act:null
- const d=draft
- show('editor',d.id?'编辑账单':'记一笔',`<div class="seg">${types.map((s,i)=>btn('kind/'+i,s,d.t===i?'sel':'')).join('')}</div>
+ const d=draft,kind=entryKind(d)
+ show('editor',d.id?'编辑账单':'记一笔',`<div class="seg">${types.map((s,i)=>btn('kind/'+i,s,kind===i?'sel':'')).join('')}</div>
  <div class="readout">${currentLabel(d)}<span id="digits"></span></div>
- ${d.t===2?`<div class="transfer"><div>转出${accountChip('a',d.a)}</div>${icon('ArrowDownUp')}<div>转入${accountChip('b',d.b)}</div></div>`:`<div class="category">${categorySlots(d)}</div>`}
+ ${d.t===2?`<div class="transfer"><div>${d.repayment?'付款账户':'转出'}${accountChip('a',d.a)}</div>${icon('ChevronRight')}<div>${d.repayment?'还款至':'转入'}${accountChip('b',d.b)}</div>${d.repayment?'<small>仅记账，不实际扣款</small>':''}</div>`:`<div class="category">${categorySlots(d)}</div>`}
  <div class="entryMeta">${d.t===2?'':accountChip('a',d.a)}${btn('dateControl',icon('Calendar')+'<span>'+(d.s===today()?'今天':d.s===shift(today(),-1)?'昨天':d.s.slice(0,4)===today().slice(0,4)?dayName(d.s):d.s.replaceAll('-','/'))+'</span>','select','选择记账日期')}${btn('timeControl',icon('Clock')+d.h,'select clockChoice','选择时间')}</div>
  <input id="note" placeholder="添加备注…" value="${esc(d.note)}" maxlength="90" autocomplete="off" aria-label="备注">
  <div class="pad">${['1','2','3','back','4','5','6','clear','7','8','9','save','.','0','00'].map(k=>btn('key/'+k,k==='back'?icon('Delete'):k==='clear'?'清空':k==='save'?'完成':k,k==='save'?'primary save':k==='clear'?'clear':'',k==='back'?'删除一位':'')).join('')}</div>`,'',keep)
@@ -354,9 +392,9 @@ function drawEditor(keep=false){
  $('.category')?.classList.toggle('incomeGrid',d.t===1)
  const editor=editorLayer?.layer||sheet
  editor.dataset.kind=d.t
- if(keep&&oldKind&&oldKind!=='kind/'+d.t){
+ if(keep&&oldKind&&oldKind!=='kind/'+kind){
    const k=Number(oldKind.split('/')[1])
-   const dir=Math.sign(d.t-k)
+   const dir=Math.sign(kind-k)
    revealPane(editor.querySelector('.category,.transfer'),dir*20)
    revealPane(editor.querySelector('.entryMeta'),dir*8)
    anim(editor.querySelector('.readout .obj'),[{transform:'scale(.78)'},{transform:'none'}],215)
@@ -364,7 +402,7 @@ function drawEditor(keep=false){
    line.style.setProperty('--kind',k)
    void line.offsetWidth
  }
- editor.querySelector('.seg').style.setProperty('--kind',d.t)
+ editor.querySelector('.seg').style.setProperty('--kind',kind)
  if(!keep&&editorLayer)editorLayer.open()
 }
 function readout(){
@@ -385,11 +423,12 @@ function keyTap(k){
  if(k==='save'){
    const n=Math.round(Number(raw)*100)
    if(!n)return toast('请输入金额')
+   if(d.repayment&&(!books[d.a]||!books[d.b]))return toast('请先选择付款账户和还款账户')
    if(d.t===2&&d.a===d.b)return toast('请选择两个不同的账户')
    const prev=find(d.id),id=d.id||'n'+Date.now()
-   const title=d.t===2?'转账':d.sub||(!d.changed&&prev&&prev.c===d.c&&prev.t===d.t?prev.title:cats[d.c])
+   const title=d.t===2?types[entryKind(d)]:d.sub||(!d.changed&&prev&&prev.c===d.c&&prev.t===d.t?prev.title:cats[d.c])
    if(!checkFunds(prev,{...d,n}))return
-   const r={...d,n,id,title};delete r.raw;delete r.changed
+   const r={...d,n,id,title};delete r.raw;delete r.changed;if(!r.repayment)delete r.repayment
    markAccountUse(r,prev)
    if(!persist(prev?rows.map(x=>x.id===id?r:x):[r,...rows]))return
    notePick(d,true);close(true)
@@ -412,6 +451,9 @@ function route(action){
  switch(op){
  case 'pickAccount':accountList(v);break
  case 'newAccount':editAccount();break
+ case 'repay':entry(null,true,v===undefined?undefined:i);break
+ case 'allRows':search(true);break
+ case 'monthRows':monthRows(tab===2?statsView:monthView);break
  case 'editAccount':editAccount(i);break
  case 'dateControl':chooseDate();break
  case 'timeControl':chooseTime();break
@@ -449,7 +491,7 @@ function route(action){
  case 'remove':show('confirm','删除这笔账单？',`<p class="caption">删除后，账户余额会同步更新。</p>${btn('delete/'+v,'确认删除','danger wide')}`,btn('detail/'+v,'取消','link'));break
  case 'delete':if(!checkFunds(find(v),null)||!persist(rows.filter(r=>r.id!==v)))return;close();render();toast('已删除');break
  case 'add':case 'edit':entry(v);break
- case 'kind':if(draft.t!==i){draft.t=i;draft.changed=true;draft.sub="";draft.c=[0,6,13][i];applyAccountDefault(draft);if(i===2&&draft.a===draft.b)draft.b=(draft.a+1)%accounts.length;drawEditor(true)}break
+ case 'kind':if(entryKind(draft)!==i){changeEntryKind(i);drawEditor(true)}break
  case 'cat':catTap(i);break
  case 'allCats':openCategories();break
  case 'chooseSub':openCategories(draft.c);break

@@ -34,9 +34,10 @@
     for(int i=0;i<2;i++){
         NSString *key=entryTransferKey(i,upward);
         BOOL incoming=EQ(key,@"to");
-        NSString *role=incoming?@"转入账户":@"转出账户";
+        BOOL repay=EQ(draft[@"type"],@"还款");
+        NSString *role=repay?(incoming?@"还款至":@"付款账户"):(incoming?@"转入账户":@"转出账户");
         NSString *name=text(draft[key]);
-        NSString *display=name.length?accountDisplay(name):@"选择账户";
+        NSString *display=name.length?accountDisplay(name):repay&&incoming?@"选择还款账户":@"选择账户";
         rows[i].tag=incoming?1:0;
         rows[i].accessibilityLabel=F(@"%@，%@",role,display);
         values[i].text=display;
@@ -71,8 +72,9 @@
         disc.userInteractionEnabled=NO;
         arrow=glyph(disc,disc.bounds,@"arrow.down",face*.53,ORANGE);
     }else{
-        UIView *flow=block(self,box(w*.5-16,h*.5-16,32,32),PAPER,16);flow.userInteractionEnabled=NO;
-        glyph(flow,flow.bounds,@"arrow.down.circle.fill",22,ORANGE);
+        UIView *flow=block(self,box(w*.5-78,h*.5-16,156,32),PAPER,16);flow.userInteractionEnabled=NO;
+        glyph(flow,box(6,0,26,32),@"arrow.down.circle.fill",18,ORANGE);
+        label(flow,box(34,0,116,32),@"仅记账，不实际扣款",12,.10,MUTED,1);
     }
     targetPosition=upward?1:0;
     [self updateRoles:draft upward:upward animated:NO];[self paint:targetPosition];

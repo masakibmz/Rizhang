@@ -28,7 +28,7 @@ static RZCategoryGrid entryGrid(RZEntryLayout s,long count){
     RZCategoryGrid g={0};
     g.inset=s.grid<220?5:7;
     double h=s.grid-2*g.inset;
-    long maxRows=(long)lo(6,hi(3,floor(h/(s.w<330?57:61))));
+    long maxRows=(long)lo(4,hi(3,floor(h/(s.w<330?57:61))));
     // "All" takes one normal slot, including on a partial last row.
     long slots=count+1;
     g.cols=(slots<=4*maxRows&&(slots%4==0||(count>=12&&count<=15)))?4:5;

@@ -2,8 +2,8 @@ const hero=document.querySelector('#summary')
 let journal=[],cursor=0,featured='',scope='',wheel=null
 function recap(a){
  const [out,inc]=totals(a),stampKey=tab===1?monthView:active
- const entries=tab===0&&filter>=0?a.filter(r=>r.t===filter):a
- const effective=entries.length?entries:a
+ const filtered=tab===0&&filter>=0
+ const effective=filtered?a.filter(r=>entryKind(r)===filter):a
  const latest=effective.find(r=>r.t!==2)||effective[0]
  const key=stampKey+'-'+(latest?.id||'')
  if(scope!==key||!effective.some(r=>r.id===featured))featured=latest?.id||''
@@ -15,7 +15,9 @@ function recap(a){
  wheel?.stop();wheel=null
  journal=effective
  if(!journal.length){
-    hero.innerHTML=`<div class="emptyReel">${icon('ReceiptText')}<b>${tab===1?'本月暂无账单':'当天暂无账单'}</b>${btn('add',icon('Plus')+'记一笔','startEntry')}</div>`+summary
+    const message=filtered?'没有符合条件的账单':tab===1?'本月暂无账单':'当天暂无账单'
+    const action=filtered?btn('filter/-1','清除筛选','startEntry'):btn('add',icon('Plus')+'记一笔','startEntry')
+    hero.innerHTML=`<div class="emptyReel">${icon('ReceiptText')}<b>${message}</b>${action}</div>`+summary
     return
  }
  cursor=Math.max(0,journal.findIndex(r=>r.id===featured))
@@ -51,11 +53,11 @@ const seal=`<svg viewBox="0 0 46 23" fill="none" stroke="currentColor" stroke-wi
 function printRow(r,number,total){
  const node=document.createElement('button')
  node.className='reelRow '+cashClass(r.t);node.type='button'
- const title=itemTitle(r),name=r.t===2?accounts[r.a]+' 转 '+accounts[r.b]:accounts[r.a]
+ const title=itemTitle(r),name=r.t===2?accounts[r.a]+' → '+accounts[r.b]:accounts[r.a]
  const price=money(r.n)
  const [whole,frac]=price.split('.')
  const time=r.h
- node.setAttribute('aria-label',`${title}，${types[r.t]} ${yuan(r.n)}，${name}，${time}`)
+ node.setAttribute('aria-label',`${title}，${types[entryKind(r)]} ${yuan(r.n)}，${name}，${time}`)
  const no=String(number+1).padStart(2,'0'),length=String(total).padStart(2,'0')
  const shortDate=tab===1?dayName(r.s)+' · '+time:time
  node.style.setProperty('--priceRatio',price.length>10?'.61':price.length>8?'.73':price.length>6?'.87':'1')

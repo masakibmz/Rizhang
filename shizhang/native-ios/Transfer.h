@@ -10,12 +10,17 @@ static BOOL checkExchange(void){
     return N(previewTable(matrix,r)[@"repeat"])==1;
 }
 @interface FileExchange:LedgerScreen <UIDocumentPickerDelegate>{
-    BOOL busy;
+    @public BOOL importOnOpen;
+    @private BOOL busy;
     UIActivityIndicatorView *spinner;
 }
 @end
 @implementation FileExchange
 - (void)viewDidLoad{[super viewDidLoad];self.title=@"导入与导出";}
+- (void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if(importOnOpen){importOnOpen=NO;[self pickFile:NO];}
+}
 - (void)draw{
     NSArray *items=@[@"从钱迹导入或同步",@"导出新增账单",@"导出全部账单",@"备份完整账本",@"恢复到空账本"];
     NSArray *notes=@[@"选择原始 XLSX 或 UTF-8 CSV，先核对再写入",@"仅本机新增且未标记回导的账单",@"含历史账单，回导时注意重复",@"JSON · 保留时间、退款关联和本机设置",@"支持本应用新旧版本的完整 JSON 备份"];
@@ -68,18 +73,22 @@ static BOOL checkExchange(void){
 }
 - (void)action:(UIButton *)b{
     if(busy)return;
-    if(b.tag==0||b.tag==4){
-        if(b.tag==4&&ROWS.count){notice(self,@"恢复需要空账本",@"为保护现有数据，不会覆盖本机账单。");return;}
-        NSMutableArray *types=[NSMutableArray new];
-        for(NSString *ext in (b.tag?@[@"json"]:@[@"xlsx",@"csv"])){
-            UTType *uti=[UTType typeWithFilenameExtension:ext];if(uti)[types addObject:uti];
-        }
-        if(!types.count){notice(self,@"未识别此文件类型",nil);return;}
-        UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];
-        picker.delegate=self;[self presentViewController:picker animated:YES completion:nil];return;
+    if(b.tag==0||b.tag==4){[self pickFile:b.tag==4];return;}
+    [self exportRows:b.tag];
+}
+- (void)pickFile:(BOOL)restore{
+    if(restore&&ROWS.count){notice(self,@"恢复需要空账本",@"为保护现有数据，不会覆盖本机账单。");return;}
+    NSMutableArray *types=[NSMutableArray new];
+    for(NSString *ext in (restore?@[@"json"]:@[@"xlsx",@"csv"])){
+        UTType *uti=[UTType typeWithFilenameExtension:ext];if(uti)[types addObject:uti];
     }
-    if(b.tag==3){[self share:[NSJSONSerialization dataWithJSONObject:Book options:0 error:0] name:F(@"%@备份-%@.json",appDisplayName(),today()) records:nil];return;}
-    BOOL delta=b.tag==1;
+    if(!types.count){notice(self,@"未识别此文件类型",nil);return;}
+    UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];
+    picker.delegate=self;[self presentViewController:picker animated:YES completion:nil];
+}
+- (void)exportRows:(long)option{
+    if(option==3){[self share:[NSJSONSerialization dataWithJSONObject:Book options:0 error:0] name:F(@"%@备份-%@.json",appDisplayName(),today()) records:nil];return;}
+    BOOL delta=option==1;
     NSMutableArray *list=[NSMutableArray new];long excluded=0,uncertain=0;
     for(NSDictionary *r in ROWS){
         if(delta&&(!EQ(r[@"origin"],@"local")||r[@"sent"]))continue;
@@ -146,4 +155,7 @@ static BOOL checkExchange(void){
     });
 }
 @end
+static void openImport(UIViewController *vc){
+    FileExchange *exchange=[FileExchange new];exchange->importOnOpen=YES;showSheet(vc,exchange);
+}
 static void openTransfer(UIViewController *vc){showSheet(vc,[FileExchange new]);}

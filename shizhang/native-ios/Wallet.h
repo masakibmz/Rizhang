@@ -83,7 +83,12 @@
         NSString *value=hasValue?money(group.cents):group.count?@"未填写":@"—";
         NSString *note=group.count?F(@"%ld 个账户",group.count):@"暂无账户";
         if(hasValue&&group.missing)note=F(@"%@ · %ld 个未填写",note,group.missing);
-        label(worth,box(x,4,column,22),title,14,.14,MUTED,0);
+        BOOL canRepay=i&&group.count;
+        label(worth,box(x,4,column-(canRepay?44:0),22),title,14,.14,MUTED,0);
+        if(canRepay){
+            UIButton *repay=tap(worth,box(w-44,0,44,44),@"记还款",self,@selector(repay),0);
+            label(repay,box(0,4,44,22),@"还款",14,.32,ORANGE,1);
+        }
         UILabel *number=label(worth,box(x,25,column,34),value,hasValue?27:19,.52,hasValue?INK:MUTED,0);
         number.minimumScaleFactor=.45;
         label(worth,box(x,58,column,19),note,12,.08,MUTED,0);
@@ -93,10 +98,10 @@
     UIButton *add=button(worth,box(w-108,83,108,38),@"＋ 新建账户",ORANGE,15,self,@selector(newAccount),0);
     add.backgroundColor=alpha(ORANGE,.09);roundView(add,19);
     fold=tap(scroll,box(19,firstY-47,w-118,42),@"",self,@selector(toggleDeck),0);
-    double actionX=lo(113,W(fold)-84);
-    label(fold,box(2,0,actionX-4,42),F(@"我的账户  %lu",names.count),17,.43,INK,0);
-    foldLabel=label(fold,box(actionX,0,61,42),@"",14,.28,ORANGE,2);
-    chevron=glyph(fold,box(actionX+62,11,20,20),@"chevron.down",12,ORANGE);
+    double actionX=76;
+    label(fold,box(2,0,72,42),@"我的账户",17,.43,INK,0);
+    foldLabel=label(fold,box(actionX,0,40,42),@"",14,.28,ORANGE,2);
+    chevron=glyph(fold,box(actionX+41,11,20,20),@"chevron.down",12,ORANGE);
     fold.userInteractionEnabled=names.count>1;chevron.hidden=names.count<2;
     panel=block(scroll,box(0,0,width,1),plain(),0);panel.hidden=YES;panel.alpha=0;
     for(long i=0;i<names.count;i++){
@@ -135,6 +140,7 @@
        commit(@{@"cardOrder":order});self->added=a;
     });
 }
+- (void)repay{openRepayment(self,opened);}
 - (void)updateAccount{if(opened)editFunds(self,opened,nil);}
 - (NSArray *)related{
     NSMutableArray *rs=[NSMutableArray new];for(NSDictionary *r in ROWS)if(EQ(r[@"from"],opened)||EQ(r[@"to"],opened))[rs addObject:r];
@@ -144,7 +150,10 @@
 - (void)drawInfo{
     empty(panel);panel.hidden=NO;NSArray *rs=[self related];
     double y=0;
-    label(panel,box(142,y,width-254,42),kindTitle(accountKind(opened)),14,.1,MUTED,1);
+    if(creditType(accountKind(opened))){
+        UIButton *pay=button(panel,box(129,y,width-246,42),@"记还款",ORANGE,16,self,@selector(repay),0);
+        pay.backgroundColor=alpha(ORANGE,.10);roundView(pay,20);
+    }else label(panel,box(129,y,width-246,42),kindTitle(accountKind(opened)),14,.1,MUTED,1);
     button(panel,box(width-111,y,94,42),@"编辑账户",ORANGE,15,self,@selector(updateAccount),0);y+=50;
     label(panel,box(21,y,160,37),@"最近流水",19,.47,INK,0);
     if(rs.count)button(panel,box(width-143,y,127,38),F(@"全部 %lu 笔  ›",rs.count),MUTED,14,self,@selector(showAll),0);
@@ -159,7 +168,7 @@
     panel.transform=transform(0,1,0,0);
     panel.frame=box(0,top+82+cardH,width,y+6);
     panel.transform=transform(0,1,0,24);
-    UIButton *back=button(panel,box(14,0,135,42),@"‹  全部账户",ORANGE,15,self,@selector(collapse),0);
+    UIButton *back=button(panel,box(12,0,117,42),@"‹  全部账户",ORANGE,15,self,@selector(collapse),0);
     back.accessibilityLabel=@"返回全部账户";
 }
 - (CGAffineTransform)compactTransform:(double)scale tilt:(double)degrees{
@@ -194,7 +203,8 @@
     placeScroll(scroll,on||folded?0:scrollY);
     double shiftY=scroll.contentOffset.y-oldY;
     footer.frame=box(19,end+5,width-38,46);
-    foldLabel.text=names.count<=1?@"":deck?@"收起":@"展开全部";
+    foldLabel.text=names.count<=1?@"":deck?@"收起":@"展开";
+    chevron.hidden=names.count<=1;
     fold.accessibilityLabel=F(@"%@ %lu 个账户",foldLabel.text,names.count);
     // Front-to-back order is fixed while the passes unfold. A selected
     // pass is elevated only when the grid has no intersections.

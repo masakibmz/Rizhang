@@ -17,8 +17,11 @@ static void seedInteractions(void){
     }
     if([Review containsString:@"-wallet"]){
         NSMutableDictionary *cards=[NSMutableDictionary new];
-        for(NSString *name in @[@"建设银行",@"中国银行",@"工商银行",@"交通银行",@"农业银行",@"浦发银行"])
+        for(NSString *name in @[@"建设银行",@"中国银行",@"工商银行",@"交通银行"])
             cards[name]=@{@"issuer":name,@"type":@1};
+        cards[@"招行信用卡"]=@{@"issuer":@"招商银行",@"type":@2};
+        cards[@"花呗"]=@{@"issuer":@"花呗",@"type":@4};
+        fixture[@"balances"]=@{@"招商银行":@3300000,@"招行信用卡":@1350025,@"花呗":@189900};
         fixture[@"wallet"]=cards;
     }
     if([Review containsString:@"-report"]){

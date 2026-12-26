@@ -35,7 +35,7 @@
 .colorChoice[aria-pressed=true]{box-shadow:inset 0 0 0 1.65px var(--blue);background:var(--chip)}
 .colorChoice[aria-pressed=true] .i{opacity:1;scale:1}
 .editor .seg{position:relative;isolation:isolate}
-.editor .seg:before{content:'';position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/3);border-radius:12px;box-shadow:0 1px 4px var(--shadow);background:var(--bg);transform:translateX(calc(100% * var(--kind,0)));transition:transform .3s var(--curve);z-index:-1}
+.editor .seg:before{content:'';position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/4);border-radius:12px;box-shadow:0 1px 4px var(--shadow);background:var(--bg);transform:translateX(calc(100% * var(--kind,0)));transition:transform .3s var(--curve);z-index:-1}
 .editor .seg .sel{box-shadow:none;background:transparent}
 .editor .seg button{transition:color .2s,transform .18s}
 #sheet,.controlPanel,.controlBody,.sheetHead,.chooser,.optionsScroll,.body{min-width:0}

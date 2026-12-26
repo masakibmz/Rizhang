@@ -11,8 +11,9 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
 // table cells in memory instead of constructing progressively larger view trees.
 @interface LedgerList:LedgerScreen <UISearchBarDelegate,UITableViewDataSource>{
 @public NSArray *records;
+    BOOL searchOnOpen;
     NSArray *filtered,*searchTerms;
-    NSDictionary *indexedCategories;
+    NSDictionary *indexedCategories,*indexedWallet;
     UISearchBar *searchBox;
     UITableView *table;
     UILabel *countLabel;
@@ -30,6 +31,10 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
     table.backgroundColor=PAPER;roundView(table,20);table.clipsToBounds=YES;
     table.dataSource=self;[self.view addSubview:table];scroll.hidden=YES;
     filtered=records;
+}
+- (void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if(searchOnOpen){searchOnOpen=NO;[searchBox becomeFirstResponder];}
 }
 - (void)draw{
     searchBox.frame=box(10,top+4,width-20,53);
@@ -54,11 +59,13 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
 }
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)s{
     NSString *q=s.lowercaseString;
-    if(indexedCategories!=Book[@"categoryPrefs"]){indexedCategories=Book[@"categoryPrefs"];searchTerms=nil;}
+    if(indexedCategories!=Book[@"categoryPrefs"]||indexedWallet!=Book[@"wallet"]){
+        indexedCategories=Book[@"categoryPrefs"];indexedWallet=Book[@"wallet"];searchTerms=nil;
+    }
     if(q.length&&!searchTerms){
         NSMutableArray *indexed=[NSMutableArray new];
         for(NSDictionary *r in records){
-            [indexed addObject:F(@"%@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@",r[@"date"],r[@"type"],r[@"category"],r[@"sub"],r[@"note"],r[@"from"],r[@"to"],r[@"tags"],decimal(CENTS(r)),r[@"id"],r[@"ref"],text(r[@"extra"][@"记账者"]),text(r[@"extra"][@"账本"]),rowCategoryTitle(r,NO),rowCategoryTitle(r,YES)).lowercaseString];
+            [indexed addObject:F(@"%@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@",r[@"date"],r[@"type"],r[@"category"],r[@"sub"],r[@"note"],r[@"from"],r[@"to"],r[@"tags"],decimal(CENTS(r)),r[@"id"],r[@"ref"],text(r[@"extra"][@"记账者"]),text(r[@"extra"][@"账本"]),rowCategoryTitle(r,NO),rowCategoryTitle(r,YES),rowAccounts(r)).lowercaseString];
         }
         searchTerms=indexed;
     }
@@ -73,6 +80,9 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
 @end
 static void openList(UIViewController *vc,NSArray *list,NSString *title){
     LedgerList *l=[LedgerList new];l->records=list;l.title=title;showSheet(vc,l);
+}
+static void searchLedger(UIViewController *vc){
+    LedgerList *l=[LedgerList new];l->records=ROWS;l.title=@"搜索账单";l->searchOnOpen=YES;showSheet(vc,l);
 }
 @interface DayPicker:LedgerScreen{UIDatePicker *picker;}@end
 @implementation DayPicker
@@ -92,7 +102,7 @@ static void budgetPrompt(UIViewController *vc){
         refreshPage();if([vc isKindOfClass:[LedgerScreen class]])[(LedgerScreen *)vc reload];
     });
 }
-@interface LedgerSettings:LedgerScreen @end
+@interface LedgerSettings:LedgerScreen {BOOL colorsExpanded;} @end
 @implementation LedgerSettings
 - (void)viewDidLoad{[super viewDidLoad];self.title=@"设置";}
 - (void)draw{
@@ -114,7 +124,7 @@ static void budgetPrompt(UIViewController *vc){
         y+=97;
     }
     NSArray *names=@[@"导入与导出",@"月度预算",@"默认账户"];
-    NSArray *values=@[@"钱迹 / 备份",N(Book[@"budget"])?money(N(Book[@"budget"])):@"未设置",text(Book[@"account"]).length?Book[@"account"]:@"最近使用"];
+    NSArray *values=@[@"备份 · 恢复",N(Book[@"budget"])?money(N(Book[@"budget"])):@"未设置",text(Book[@"account"]).length?accountDisplay(Book[@"account"]):@"最近使用"];
     UIView *card=block(scroll,box(18,y,w,174),PAPER,21);
     for(int i=0;i<3;i++){
         if(i)separator(card,62,i*58);
@@ -129,30 +139,38 @@ static void budgetPrompt(UIViewController *vc){
     UISegmentedControl *m=[[UISegmentedControl alloc]initWithItems:@[@"自动",@"浅色",@"深色"]];m.frame=box(83,18,w-98,35);
     m.selectedSegmentIndex=[@[@"auto",@"light",@"dark"] indexOfObject:Book[@"theme"]];
     [m addTarget:self action:@selector(appearance:) forControlEvents:changedEvent];[style addSubview:m];
-    y+=86;
-    label(scroll,box(23,y,w,25),@"主题色",16,.39,INK,0);y+=31;
-    UIView *swatches=block(scroll,box(18,y,w,59),PAPER,18);
-    double size=lo(30,(w-16)/10);
-    for(long i=0;i<=8;i++){
-       UIButton *b=button(swatches,box(8+(i+.5)*(w-16)/9-size/2,(59-size)/2,size,size),N(Book[@"tint"])==i?@"✓":i==8?@"+":@"",WHITE,16,self,@selector(tint:),i);
-       b.backgroundColor=i==8?[UIColor colorWithHue:N(Book[@"hue"])/360. saturation:.65 brightness:.8 alpha:1]:rgb(accents[i]);
-       roundView(b,size/2);b.accessibilityLabel=(@[@"海蓝",@"紫罗兰",@"玫瑰",@"朱红",@"琥珀",@"松绿",@"湖青",@"石墨",@"自定义"])[i];
+    y+=84;
+    UIButton *colors=tap(scroll,box(18,y,w,54),@"主题色与收支配色",self,@selector(toggleColors),0);
+    colors.backgroundColor=PAPER;roundView(colors,18);
+    label(colors,box(16,0,w-90,54),@"主题色与收支配色",16,.2,INK,0);
+    block(colors,box(w-65,18,18,18),ORANGE,9).userInteractionEnabled=NO;
+    glyph(colors,box(w-40,5,30,44),colorsExpanded?@"chevron.up":@"chevron.down",14,MUTED);
+    y+=68;
+    if(colorsExpanded){
+        label(scroll,box(23,y,w,25),@"主题色",16,.39,INK,0);y+=31;
+        UIView *swatches=block(scroll,box(18,y,w,59),PAPER,18);
+        double size=lo(30,(w-16)/10);
+        for(long i=0;i<=8;i++){
+           UIButton *b=button(swatches,box(8+(i+.5)*(w-16)/9-size/2,(59-size)/2,size,size),N(Book[@"tint"])==i?@"✓":i==8?@"+":@"",WHITE,16,self,@selector(tint:),i);
+           b.backgroundColor=i==8?[UIColor colorWithHue:N(Book[@"hue"])/360. saturation:.65 brightness:.8 alpha:1]:rgb(accents[i]);
+           roundView(b,size/2);b.accessibilityLabel=(@[@"海蓝",@"紫罗兰",@"玫瑰",@"朱红",@"琥珀",@"松绿",@"湖青",@"石墨",@"自定义"])[i];
+        }
+        y+=70;
+        if(N(Book[@"tint"])==8){
+           UISlider *hue=[UISlider new];hue.frame=box(30,y,w-24,34);hue.value=N(Book[@"hue"])/360.;hue.continuous=NO;hue.tintColor=ORANGE;
+           [hue addTarget:self action:@selector(hue:) forControlEvents:changedEvent];[scroll addSubview:hue];y+=45;
+        }
+        label(scroll,box(23,y,w,26),@"收支颜色",16,.39,INK,0);y+=33;
+        for(long i=0;i<2;i++){
+           BOOL selected=i==N(Book[@"greenOut"]);double cw=(w-9)/2;
+           UIButton *b=tap(scroll,box(18+i*(cw+9),y,cw,72),i?@"支出绿，收入红":@"支出红，收入绿",self,@selector(swap:),i);
+           b.backgroundColor=selected?alpha(ORANGE,.1):PAPER;roundView(b,19);
+           if(selected){b.layer.borderWidth=1.3;b.layer.borderColor=ORANGE.CGColor;glyph(b,box(cw-38,21,26,30),@"checkmark.circle.fill",19,ORANGE);}
+           label(b,box(13,9,cw-54,25),@"支出  −100",14,.35,receiptTint(selected?NO:YES),0);
+           label(b,box(13,37,cw-54,25),@"收入  +100",14,.35,receiptTint(selected?YES:NO),0);
+        }
+        y+=87;
     }
-    y+=70;
-    if(N(Book[@"tint"])==8){
-       UISlider *hue=[UISlider new];hue.frame=box(30,y,w-24,34);hue.value=N(Book[@"hue"])/360.;hue.continuous=NO;hue.tintColor=ORANGE;
-       [hue addTarget:self action:@selector(hue:) forControlEvents:changedEvent];[scroll addSubview:hue];y+=45;
-    }
-    label(scroll,box(23,y,w,26),@"收支颜色",16,.39,INK,0);y+=33;
-    for(long i=0;i<2;i++){
-       BOOL selected=i==N(Book[@"greenOut"]);double cw=(w-9)/2;
-       UIButton *b=tap(scroll,box(18+i*(cw+9),y,cw,72),i?@"支出绿，收入红":@"支出红，收入绿",self,@selector(swap:),i);
-       b.backgroundColor=selected?alpha(ORANGE,.1):PAPER;roundView(b,19);
-       if(selected){b.layer.borderWidth=1.3;b.layer.borderColor=ORANGE.CGColor;glyph(b,box(cw-38,21,26,30),@"checkmark.circle.fill",19,ORANGE);}
-       label(b,box(13,9,cw-54,25),@"支出  −100",14,.35,receiptTint(selected?NO:YES),0);
-       label(b,box(13,37,cw-54,25),@"收入  +100",14,.35,receiptTint(selected?YES:NO),0);
-    }
-    y+=87;
     UIView *toggles=block(scroll,box(18,y,w,176),PAPER,21);
     for(int i=0;i<3;i++){
        if(i)separator(toggles,16,54*i);
@@ -176,6 +194,9 @@ static void budgetPrompt(UIViewController *vc){
     }
     [self reload];refreshPage();feedback();
 }
+- (void)toggleColors{
+    colorsExpanded=!colorsExpanded;[self reload];feedback();
+}
 - (void)tint:(UIButton *)b{[self update:@{@"tint":@(b.tag)}];}
 - (void)swap:(UIButton *)b{[self update:@{@"greenOut":@(b.tag)}];}
 - (void)hue:(UISlider *)b{[self update:@{@"hue":@((long)round(b.value*360))}];}
@@ -194,7 +215,8 @@ static void budgetPrompt(UIViewController *vc){
 - (void)setting:(UIButton *)b{
     if(!b.tag){openTransfer(self);return;}
     if(b.tag==1){budgetPrompt(self);return;}
-    choose(self,@"默认账户",[accounts() arrayByAddingObject:@"最近使用"],^(NSString *a){
+    NSMutableArray *opts=[accounts() mutableCopy];[opts insertObject:@"最近使用" atIndex:0];
+    choices(self,@"默认账户",opts,text(Book[@"account"]).length?Book[@"account"]:@"最近使用",YES,^(NSString *a){
         if(commit(@{@"account":EQ(a,@"最近使用")?@"":a}))[self reload];else notice(self,@"未保存账户",ReadError);
     });
 }

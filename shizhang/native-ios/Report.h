@@ -48,6 +48,7 @@
     for(int i=0;i<3;i++){
        UIButton *b=tap(strip,box(5+i*w,5,w,65),(@[@"支出",@"收入",@"结余"])[i],self,@selector(selectKind:),i);
        label(b,box(1,7,w-2,20),b.accessibilityLabel,13,.16,MUTED,1);
+       if(i==2)b.accessibilityLabel=@"结余，查看本月明细";
        UILabel *v=label(b,box(4,29,w-8,28),@"",16,.44,i==2?INK:receiptTint(i),1);
        [metrics addObject:v];roundView(b,17);
     }
@@ -64,7 +65,7 @@
     [self updateMonth];feedback();
 }
 - (void)selectKind:(UIButton *)b{
-    if(b.tag==2){openList(self,records,period);return;}
+    if(b.tag==2){[self monthDetails];return;}
     if(income!=(b.tag==1))window=nil;
     income=b.tag==1;focus=nil;[self updateMonth];feedback();
 }
@@ -145,6 +146,7 @@
     for(NSDictionary *p in graph->parts)if(EQ(p[@"name"],focus))return p;
     return grouped[focus];
 }
+- (void)monthDetails{openList(self,records,F(@"%@ 明细",period));}
 - (void)full{openList(self,[self section][@"rows"],reportTitle(focus,income));}
 - (void)updateRows{
    [leaving removeFromSuperview];leaving=details;
@@ -160,6 +162,7 @@
      }
      if(rs.count>12){button(details,box(18,y,width-36,48),F(@"全部 %lu 笔",rs.count),ORANGE,15,self,@selector(full),0);y+=48;}
    }else{
+     button(details,box(width-131,2,115,42),@"本月明细  ›",ORANGE,15,self,@selector(monthDetails),0);
      if(!ranking.count){label(details,box(20,y,width-40,50),@"本月暂无记录",15,.12,MUTED,1);y+=50;}
      long j=0;double total=N(window[graph->active][@"total"]);
      for(NSString *c in ranking){
@@ -170,7 +173,8 @@
        label(b,box(55,9,width-212,25),F(@"%@   %.1f%%",reportTitle(c,income),frac*100),15,.3,INK,0);
        block(b,box(55,43,width-218,5),alpha(MUTED,.15),2.5);
        if(frac>0)block(b,box(55,43,(width-218)*frac,5),color,2.5);
-       label(b,box(W(b)-115,14,112,36),money(value),16,.4,receiptTint(income),2);
+       label(b,box(W(b)-115,14,98,36),money(value),16,.4,receiptTint(income),2);
+       glyph(b,box(W(b)-15,14,15,36),@"chevron.right",11,MUTED);
        y+=68;j++;
      }
    }

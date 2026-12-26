@@ -117,16 +117,19 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
         item[@"from"]=accounts().firstObject;
     }
     drafts=[NSMutableDictionary new];
+    accountPicked=editing&&moveRow(item);
     [self suggestAccount];
     originalTime=item[@"date"];
     digits=(editing||CENTS(item)>0)?decimal(CENTS(item)):[Review hasSuffix:@"-entry"]?@"26.80":@"";
-    NSArray *kinds=@[@"支出",@"收入",@"转账"];
+    NSArray *kinds=entryKinds();
     mode=[[UISegmentedControl alloc]initWithItems:kinds];
-    mode.frame=box(0,0,lo(214,hi(174,W(self.view)-126)),34);
-    mode.selectedSegmentIndex=moveRow(item)?2:EQ(item[@"type"],@"收入")?1:0;
+    mode.frame=box(0,0,lo(252,hi(184,W(self.view)-134)),34);
     [mode addTarget:self action:@selector(switchType) forControlEvents:changedEvent];
-    if([kinds containsObject:item[@"type"]])self.navigationItem.titleView=mode;else self.title=item[@"type"];
-    self.navigationItem.rightBarButtonItem=navButton(@"ellipsis",self,@selector(more));
+    if([kinds containsObject:item[@"type"]]){
+        mode.selectedSegmentIndex=[kinds indexOfObject:item[@"type"]];
+        self.navigationItem.titleView=mode;
+    }else self.title=item[@"type"];
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"选项" style:0 target:self action:@selector(more)];
     note=[UITextField new];note.text=item[@"note"];note.placeholder=@"添加备注…";note.font=[UIFont systemFontOfSize:15 weight:0];
     note.returnKeyType=9;[note addTarget:self action:@selector(endNote) forControlEvents:1<<19];
     [note addTarget:self action:@selector(noteFocus) forControlEvents:(1<<16)|(1<<18)];
@@ -144,11 +147,12 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
 }
 - (void)switchType{
     NSInteger n=mode.selectedSegmentIndex;
-    if(n<0||n>2)return;
-    NSInteger prior=moveRow(item)?2:EQ(item[@"type"],@"收入")?1:0;
-    NSString *target=(@[@"支出",@"收入",@"转账"])[n];
+    NSArray *kinds=entryKinds();
+    if(n<0||n>=kinds.count)return;
+    NSInteger prior=[kinds indexOfObject:item[@"type"]];
+    NSString *target=kinds[n];
     BOOL returning=drafts[target]!=nil;
-    NSString *fallback=returning?nil:n==2?categoriesFor(@"转账").firstObject:defaultCategory(n==1);
+    NSString *fallback=returning||n==3?nil:n==2?categoriesFor(@"转账").firstObject:defaultCategory(n==1);
     if(!entrySwitch(item,drafts,target,fallback,&accountPicked))return;
     if(!returning)[self suggestAccount];
     feedback();
@@ -209,7 +213,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     quickButtons=[NSMutableArray new];activeCategory=value;
     for(long j=0;j<=quickNames.count;j++){
         BOOL last=j==quickNames.count;
-        NSString *c=last?@"全部":quickNames[j];
+        NSString *c=last?@"全部分类":quickNames[j];
         double x=entryCellX(grid,j),y=grid.inset+j/grid.cols*grid.cellH;
         UIButton *b=tap(body,box(x,y,grid.cellW,grid.cellH),c,self,@selector(category:),last?-1:j);
         if(!last){
@@ -339,16 +343,20 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
 }
 - (void)account:(UIButton *)sender{
     [self endNote];
-    NSString *key=sender.tag?@"to":@"from";NSMutableArray *opts=[accounts() mutableCopy];
+    BOOL incoming=sender.tag!=0,repay=EQ(item[@"type"],@"还款");
+    NSString *key=incoming?@"to":@"from";
+    NSArray *names=repay?repaymentAccounts(incoming,item[incoming?@"from":@"to"]):accounts();
+    NSMutableArray *opts=[names mutableCopy];
     if(!moveRow(item))[opts addObject:@"不指定账户"];
     [opts addObject:@"＋ 新建账户"];
-    NSString *title=moveRow(item)?(sender.tag?@"转入账户":@"转出账户"):@"选择账户";
+    NSString *title=repay?(incoming?@"还款至":@"付款账户"):moveRow(item)?(incoming?@"转入账户":@"转出账户"):@"选择账户";
     choices(self,title,opts,item[key],YES,^(NSString *s){
        Choice apply=^(NSString *a){
-           entryChooseAccount(self->item,key,a);self->accountPicked=YES;
+           entryChooseAccount(self->item,key,a);
+           if(incoming||!EQ(self->item[@"type"],@"转账"))self->accountPicked=YES;
            if(moveRow(self->item))[self drawBody];else [self updateTools];
        };
-       if([s hasPrefix:@"＋"])editFunds(self,nil,apply);
+       if([s hasPrefix:@"＋"])newAccountOfKind(self,repay&&incoming?2:1,apply);
        else apply(EQ(s,@"不指定账户")?@"":s);
     });
 }
@@ -461,20 +469,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
 - (void)more{
     NSMutableArray *options=[NSMutableArray array];
     if(!moveRow(item)&&!EQ(item[@"type"],@"退款"))[options addObject:@"二级分类"];
-    if(moveRow(item)){
-        [options addObject:EQ(item[@"type"],@"还款")?@"改为转账":@"记为信用卡还款"];
-        [options addObject:@"手续费"];
-    }
+    if(moveRow(item))[options addObject:@"手续费"];
     if(EQ(item[@"type"],@"支出"))[options addObject:@"优惠券"];
     [options addObjectsFromArray:@[@"标签",@"账单标记"]];
     choose(self,@"更多选项",options,^(NSString *v){
         if(EQ(v,@"二级分类")){[self performSelector:@selector(pickSub) withObject:nil afterDelay:.32];return;}
-        if(EQ(v,@"记为信用卡还款")||EQ(v,@"改为转账")){
-            self->item[@"type"]=EQ(v,@"改为转账")?@"转账":@"还款";
-            self->transferUpward=NO;
-            if(!self.navigationItem.titleView)self.title=self->item[@"type"];
-            [self updateCaption];[self drawBody];return;
-        }
         if(EQ(v,@"账单标记")){
             choose(self,v,@[@"正常计入",@"不计收支",@"不计预算",@"不计收支&预算"],^(NSString *flag){self->item[@"flag"]=EQ(flag,@"正常计入")?@"":flag;});return;
         }
@@ -514,8 +513,14 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     if(committed)return;
     long n=[self result];
     if(n<1||n>999999999999||N(item[@"fee"])>n+N(item[@"coupon"])){notice(self,@"请核对金额和手续费",nil);return;}
-    if(moveRow(item)&&(!text(item[@"from"]).length||!text(item[@"to"]).length||EQ(item[@"from"],item[@"to"]))){
-        notice(self,@"转出和转入账户不能相同",nil);return;
+    if(moveRow(item)){
+        BOOL repay=EQ(item[@"type"],@"还款");
+        if(!text(item[@"from"]).length||!text(item[@"to"]).length){
+            notice(self,repay?@"请先选择付款账户和还款账户":@"请选择转出和转入账户",nil);return;
+        }
+        if(EQ(item[@"from"],item[@"to"])){
+            notice(self,repay?@"付款账户和还款账户不能相同":@"转出和转入账户不能相同",nil);return;
+        }
     }
     long refunded=refundedAmount(item);
     if(refunded&&(!EQ(item[@"type"],@"支出")||n<refunded)){
@@ -561,6 +566,12 @@ static void openEntry(UIViewController *vc,NSDictionary *record){
     Entry *entry=[Entry new];entry->item=[record mutableCopy];entry->editing=record!=nil;
     showSheet(vc,entry);
 }
+static void openRepayment(UIViewController *vc,NSString *recipient){
+    Entry *entry=[Entry new];
+    entry->item=newRow();
+    prepareRepayment(entry->item,recipient,@"");
+    showSheet(vc,entry);
+}
 @protocol RZRecordClosing
 - (void)returnFromDetail;
 @end
@@ -587,13 +598,18 @@ static void openEntry(UIViewController *vc,NSDictionary *record){
     metaPanel=block(scroll,box(0,fieldY,width,1),CLEAR,0);y=0;
     NSDictionary *meta=record[@"extra"];
     long totalRefund=refundedAmount(record);
+    if(EQ(record[@"type"],@"支出")&&CENTS(record)>totalRefund){
+        UIButton *refund=button(metaPanel,box(17,y,width-34,46),@"记录退款",ORANGE,16,self,@selector(refund),0);
+        refund.backgroundColor=alpha(ORANGE,.09);roundView(refund,16);y+=58;
+    }
     NSMutableArray *values=[NSMutableArray array];
     [values addObject:@[@"时间",record[@"date"]]];
     [values addObject:@[@"类型",record[@"type"]]];
     if(text(record[@"category"]).length)[values addObject:@[@"一级分类",rowCategoryTitle(record,NO)]];
     if(text(record[@"sub"]).length)[values addObject:@[@"二级分类",rowCategoryTitle(record,YES)]];
-    [values addObject:@[moveRow(record)?@"转出账户":@"账户",text(record[@"from"]).length?record[@"from"]:@"未指定账户"]];
-    if(text(record[@"to"]).length)[values addObject:@[@"转入账户",record[@"to"]]];
+    BOOL repay=EQ(record[@"type"],@"还款");
+    [values addObject:@[repay?@"付款账户":moveRow(record)?@"转出账户":@"账户",text(record[@"from"]).length?accountDisplay(record[@"from"]):@"未指定账户"]];
+    if(text(record[@"to"]).length)[values addObject:@[repay?@"还款至":@"转入账户",accountDisplay(record[@"to"])]];
     if(N(record[@"coupon"])){
         [values addObject:@[@"优惠前",money(CENTS(record)+N(record[@"coupon"]))]];
         [values addObject:@[@"优惠券",money(N(record[@"coupon"]))]];
@@ -629,10 +645,6 @@ static void openEntry(UIViewController *vc,NSDictionary *record){
         NSString *caption=F(@"%@   %@   %@   ›",original?@"查看原支出":@"关联退款",prefix(r[@"date"],10),money(CENTS(r)));
         UIButton *link=button(metaPanel,box(17,y,width-34,51),caption,INK,15,self,@selector(linked:),0);
         link.accessibilityLabel=r[@"id"];link.backgroundColor=PAPER;roundView(link,16);y+=61;
-    }
-    if(EQ(record[@"type"],@"支出")&&CENTS(record)>totalRefund){
-        UIButton *refund=button(metaPanel,box(17,y,width-34,51),@"记录退款",GREEN,16,self,@selector(refund),0);
-        refund.backgroundColor=PAPER;roundView(refund,16);y+=61;
     }
     if(record[@"source"]){
         UIButton *source=button(metaPanel,box(17,y,width-34,51),@"查看原表字段",ORANGE,16,self,@selector(sourceFields),0);
