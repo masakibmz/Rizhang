@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@capacitor/core": "8.7.2",
+    "@capacitor/filesystem": "8.1.7",
+    "@capacitor/ios": "8.7.2",
+    "@capacitor/keyboard": "8.0.7",
+    "@capacitor/share": "8.0.4",
+    "@capacitor/status-bar": "8.0.5",
+    "lucide-react": "^1.96.0",
+    "papaparse": "^5.7.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.32"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright-core": "^1.66.1",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
+    "vite": "^8.4.6"
+  },
+  "name": "shizhang",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test",
+    "preview": "vite preview",
+    "ios": "npm run build && cap sync ios"
+  }
+}

@@ -1,0 +1,73 @@
+/* 真机以 UIGlassEffect 为准。只有桌面和低版本系统走 CSS 后备路径。 */
+.app:not(.ios-glass) [data-glass]{-webkit-backdrop-filter:blur(22px) saturate(1.55);backdrop-filter:blur(22px) saturate(1.55)}
+.app:not(.ios-glass) .mask{-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px)}
+.ios-glass [data-glass]{opacity:0!important;box-shadow:none!important;transition:none}
+.ios-glass [data-glass]:active,.ios-glass [data-glass] button:active{transform:none!important}
+.navWrap nav{border-radius:36px}
+.navWrap nav button,.segment button{min-width:0}
+.modal>header{display:flex;justify-content:center;gap:9px;padding:17px 15px 10px;isolation:isolate}
+.modal>header>.circle{width:42px;height:42px}
+.modal>header>strong,.modalAction{background:var(--glass);border-radius:25px;display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 17px;max-width:calc(100% - 140px);font-size:16px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.modal>header>strong{flex:1;text-align:center}
+.modalAction{flex-shrink:0;font-size:15px;padding:0 12px}
+.modalAction:empty{display:none}
+.modalbody{padding:17px 16px max(22px,calc(var(--bottom) + 6px));min-height:0;border-radius:26px}
+.modalbody>.headline:first-child{margin-top:1px}
+.mask{bottom:var(--keyboard,0px)}
+.ios-glass.sheet-open,.ios-glass.sheet-open .mask,.ios-glass.sheet-open .modal,.ios-glass.sheet-open .modalbody,.ios-glass.sheet-open>.entry{background:transparent;box-shadow:none}
+.ios-glass.sheet-open .mask:not(.front),.ios-glass.sheet-open>.scroller,.ios-glass.sheet-open>.navWrap,.ios-glass.sheet-open>.entry>:not(.mask){visibility:hidden}
+.ios-glass.sheet-open .mask.front{visibility:visible}
+.ios-glass .mask{animation:none}
+.ios-glass .modal{animation:lift .24s cubic-bezier(.16,.75,.2,1)}
+.ios-glass .modal .hint{color:var(--fg)}
+.ios-glass .working{inset:auto 50% 45% auto;transform:translateX(50%);border-radius:30px}
+@keyframes lift{from{transform:translateY(38px)}to{transform:none}}
+
+/* Touch response. Keep hit testing independent from any floating UIKit material. */
+.hero{--collapse:0}
+.light{background:radial-gradient(ellipse 68% 63% at 48% 54%,#ffcf994a,transparent 75%),radial-gradient(ellipse 66% 52% at 98% 5%,var(--daycolor),transparent);opacity:.46;transition:background .3s}
+.dark .light{opacity:.14}
+.hero .deck{transform:translateY(calc(var(--collapse)*-66px)) scale(calc(1 - var(--collapse)*.17));opacity:calc(1 - var(--collapse)*.82)}
+.hero .backcard{translate:calc(var(--pull,0px)*-.065) 0;rotate:calc(var(--tilt,0deg)*-.35);transition:rotate .22s,translate .22s}
+.hero .pulling .backcard{transition:none}
+.behind{position:absolute;height:calc(var(--paperH)*.96);width:calc(var(--paperW)*.95);top:calc(50% - var(--paperH)*.48 - 4px);background:#fff9f6;border-radius:23px;box-shadow:0 6px 12px #6b1e1315;display:flex;justify-content:center;padding-top:22px;opacity:var(--advance);transform:translateX(calc(var(--pull)*-.17))}
+.ticketIntro{animation:reveal .3s cubic-bezier(.17,.83,.24,1.15)}
+.ticketTail .amount{font-variant-numeric:proportional-nums}
+.bigTicket .ticketTail .amount{font-size:calc(var(--paperW)*.132)}
+.ruler{overflow:hidden;position:relative;display:block}
+.ruler .belt{display:flex;position:absolute;inset:0 0 0 -66.666667%;width:233.333334%;transition:transform .22s ease-out}
+.ruler button{flex:0 0 calc(100% / 21);transition:color .2s,opacity .2s}
+.ruler .ticks{pointer-events:none}
+.ruler:after{content:'';position:absolute;left:calc(50% - 1.5px);height:22px;width:3px;background:white;border-radius:4px;top:0;pointer-events:none}
+.now .ticks:after{display:none}
+.saved .drawer .sumTop>div>.amount,.selectedCat .tile,.categoryGrid .chosen>span{animation:pop .24s cubic-bezier(.13,.79,.3,1.4)}
+.entryValue>div{animation:digit .12s ease-out;max-width:96%;white-space:nowrap}
+.entryValue>div.longNum{font-size:clamp(20px,6vw,33px)}
+.categoryGrid button:active span,.keyboard button:active{transform:scale(.93);transition-duration:.06s}
+.dark .ticket{background:linear-gradient(155deg,#3b3334,#252328);color:#fff9f6;box-shadow:inset 0 1px 2px #fff2}
+.dark .ticketTop small{color:#c2b9b2}.dark .ticketTail:before{opacity:.48}.dark .backcard{filter:brightness(.47);box-shadow:inset 0 1px 2px #fff6,0 6px 11px #32151275}
+.dark .behind{background:#3a3232}.dark .entryTop .segment .selected{background:#f8f2ed;color:#723b2b}
+.dark .tile.large,.dark .emptyLogo{box-shadow:inset 0 2px 2px #ffffff55,0 0 0 3px #ffffff1c}
+.dark .drawer,.dark .navWrap nav{box-shadow:0 4px 25px #06040c38,inset 0 1px 1px #ffffff26}
+.dark .grip{background:#9e9a9e6b}
+.dark .navWrap nav button.active{background:#ff803427}
+.dark .heroHead .circle{background:#fff2e61f}
+.dark .budget{background:linear-gradient(100deg,#44395d,#313039)}
+.dark .entrySheet{background:linear-gradient(#261f1c,var(--bg) 40%)}
+@keyframes reveal{from{opacity:.52;transform:translateX(var(--enter,18px)) translateY(6px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(.9);opacity:.68}65%{transform:scale(1.025)}100%{transform:none}}
+@keyframes digit{from{opacity:.83;transform:translateY(2px) scale(.986)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{transition-duration:0s!important;animation:none!important}}
+body.native-body{background:transparent}
+.ios-glass .navWrap{background:transparent}
+.ios-glass:not(.sheet-open) .mask{visibility:hidden}
+
+/* Keep chart labels and amounts clear of the solid card edges. */
+.page .box.stats{padding:17px 18px}
+.page .box.stats+.stats{margin-top:14px}
+.page .chartTitle{margin-bottom:3px}
+.page1 .pageHead .circle{background:#ffffff28}
+.ios-glass .mask .modalbody{overscroll-behavior:contain}
+.ios-glass .mask .modalbody .hint{font-weight:500}
+.ios-glass .modal .grip{background:#b3a9aa99}
+.ios-glass .modal .modalAction{min-width:54px}

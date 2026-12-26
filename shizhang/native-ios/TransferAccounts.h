@@ -1,0 +1,89 @@
+#pragma once
+// Keep both accounts in place. The single arrow and the role of each row
+// change together. All selection targets refer to the live draft fields.
+@interface RZTransferAccounts:UIView{
+    UIButton *rows[2],*swap;
+    UILabel *roles[2],*values[2];
+    UIImageView *arrow;
+    CADisplayLink *clock;
+    double progress,start,targetPosition,began,duration;
+}
+- (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner;
+- (void)reverseWithDraft:(NSDictionary *)draft upward:(BOOL)upward;
+@end
+@implementation RZTransferAccounts
+- (void)paint:(double)t{
+    progress=t;
+    arrow.transform=transform(transferArrowAngle(t),1-.1*sin(t*3.141592653589793),0,0);
+}
+- (void)finish{
+    [clock invalidate];clock=nil;[self paint:targetPosition];
+}
+- (void)didMoveToWindow{
+    [super didMoveToWindow];
+    if(!self.window&&clock)[self finish];
+}
+- (void)advance:(CADisplayLink *)link{
+    if(link!=clock)return;
+    double k=hi(0,(link.targetTimestamp-began)/duration);
+    if(k>=1||!self.window||!easeOn()){[self finish];return;}
+    double u=1-k;
+    [self paint:start+(targetPosition-start)*(1-u*u*u*(1+2.25*k))];
+}
+- (void)updateRoles:(NSDictionary *)draft upward:(BOOL)upward animated:(BOOL)animated{
+    for(int i=0;i<2;i++){
+        NSString *key=entryTransferKey(i,upward);
+        BOOL incoming=EQ(key,@"to");
+        NSString *role=incoming?@"转入账户":@"转出账户";
+        NSString *name=text(draft[key]);
+        NSString *display=name.length?accountDisplay(name):@"选择账户";
+        rows[i].tag=incoming?1:0;
+        rows[i].accessibilityLabel=F(@"%@，%@",role,display);
+        values[i].text=display;
+        UILabel *caption=roles[i];
+        if(animated)[UIView transitionWithView:caption duration:.17 options:(5<<20)|6 animations:^{
+            caption.text=role;
+        } completion:nil];
+        else caption.text=role;
+    }
+    swap.accessibilityLabel=F(@"切换转账方向，当前从%@转到%@",values[upward?1:0].text,values[upward?0:1].text);
+}
+- (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner{
+    double w=W(self),h=H(self),side=transferIconSide(h);
+    BOOL transfer=EQ(draft[@"type"],@"转账");
+    upward=transfer&&upward;
+    for(int i=0;i<2;i++){
+        double cy=i?h*.5-transferRowCenter(h):transferRowCenter(h);
+        UIButton *b=tap(self,box(0,h*.5*i,w,h*.5),@"",owner,@selector(account:),i);
+        rows[i]=b;
+        tile(b,17,cy-side*.5,side,badgeName(text(draft[entryTransferKey(i,upward)]))).userInteractionEnabled=NO;
+        roles[i]=label(b,box(31+side,cy-(h<210?22:26),w-78-side,h<210?19:22),@"",14,.05,MUTED,0);
+        values[i]=label(b,box(31+side,cy-3,w-78-side,h<210?25:30),@"",h<210?18:20,.43,INK,0);
+        glyph(b,box(w-39,0,29,H(b)),@"chevron.right",15,MUTED);
+    }
+    UIView *rule=block(self,box(17,h*.5-.25,w-34,.5),alpha([UIColor separatorColor],.54),0);
+    rule.userInteractionEnabled=NO;
+    if(transfer){
+        double hit=transferButtonSide(h),face=hit-12;
+        swap=tap(self,box((w-hit)*.5,(h-hit)*.5,hit,hit),@"切换转账方向",owner,@selector(reverseTransfer:),0);
+        swap.backgroundColor=PAPER;roundView(swap,hit*.5);
+        UIView *disc=block(swap,box(6,6,face,face),alpha(ORANGE,isNight()?.2:.12),face*.5);
+        disc.userInteractionEnabled=NO;
+        arrow=glyph(disc,disc.bounds,@"arrow.down",face*.53,ORANGE);
+    }else{
+        UIView *flow=block(self,box(w*.5-16,h*.5-16,32,32),PAPER,16);flow.userInteractionEnabled=NO;
+        glyph(flow,flow.bounds,@"arrow.down.circle.fill",22,ORANGE);
+    }
+    targetPosition=upward?1:0;
+    [self updateRoles:draft upward:upward animated:NO];[self paint:targetPosition];
+}
+- (void)reverseWithDraft:(NSDictionary *)draft upward:(BOOL)upward{
+    targetPosition=upward?1:0;
+    BOOL animate=easeOn()&&self.window;
+    [self updateRoles:draft upward:upward animated:animate];
+    if(!animate||fabs(progress-targetPosition)<.001){[self finish];return;}
+    start=progress;began=CACurrentMediaTime();
+    duration=hi(.12,.275*fabs(targetPosition-start));
+    if(!clock)clock=motionClock(self,@selector(advance:));
+}
+@end

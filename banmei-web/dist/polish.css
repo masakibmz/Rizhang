@@ -1,0 +1,154 @@
+/* Use one pair of semantic colors throughout all accounting views. */
+:root{--coral:#c83946;--mint:#07835c;--expense:var(--coral);--income:var(--mint);--stock:#fffefb;--rule:#22396212;--round:19px;--panel-radius:30px}
+:root.dark{--coral:#ff858c;--mint:#55ddab;--stock:color-mix(in srgb,var(--chip) 45%,#20212a);--rule:#ffffff18}
+:root[data-out=green]{--expense:var(--mint);--income:var(--coral)}
+.expense,.reportTotals button:first-child strong,.reportTotals button:first-child[aria-pressed=true] span,.reportTotals button:first-child[aria-pressed=true] strong,.reportPage[data-kind="0"] :is(.dialAmount,.rankRow .amt),.editor [data-act="kind/0"].sel{color:var(--expense)}
+.income,.reportTotals button:nth-child(2) strong,.reportTotals button:nth-child(2)[aria-pressed=true] span,.reportTotals button:nth-child(2)[aria-pressed=true] strong,.reportPage[data-kind="1"] :is(.dialAmount,.rankRow .amt),.editor [data-act="kind/1"].sel{color:var(--income)}
+.neutral{color:var(--ink)}
+#month .cell small.expense{color:var(--expense)}
+#month .cell small.income{color:var(--income)}
+#month .cell small{font-variant-numeric:tabular-nums;white-space:nowrap}
+.controlPanel,.chooser,#sheet,.focusRecord,#editLayer{border-radius:var(--panel-radius) var(--panel-radius) 0 0}
+.options,.sheetOptions,.calendarPlate,.roller,.kindGrid,.groupGrid,.subGrid,.funds,.passIdentity,.reportTotals,.tintSettings,.editor .category{border-radius:var(--round)}
+.accountExtras,.reportHeading,.section,.sheetHead,.controlHead,.catTop,.fundAlert,.rtext,.optionBody,.dayTotal{letter-spacing:-.1px}
+.section h2,.reportPage .section h2{font-size:19px;font-weight:650}
+#title h1,#title .title{font-size:25px;font-weight:670}
+.sheetHead h2,.controlHead h2,.catTop h2{font-size:18px;font-weight:640}
+.amt,.rankRow .amt,.recordRows .amt{font-size:17px;font-weight:600;letter-spacing:-.4px}
+.rankRow .obj,.recordRows .obj,.timeline .row .obj,.accountExtras .obj,.list>.row .obj{width:39px;height:39px;border-radius:13px}
+.timeline .row:not(:last-child):before{left:73px}
+.list .rtext b,.ranking .rtext b{font-size:16px;font-weight:580}
+.rankRow .rtext small,.rtext small{font-size:13px}
+.cap,.reportTotals strong{font-variant-numeric:tabular-nums}
+.fundAlert .primary,.wide,.addAccount,.newCat{font-size:16px;font-weight:590}
+.fundAlert h2{letter-spacing:-.32px}
+.subGrid .child{min-height:55px}
+.subGrid .child,.acctOption,.option,.catGroup,.newCat,.kindGrid button,.issuerGrid button{transition:background-color .19s,transform .18s var(--curve),box-shadow .2s}
+.reportTotals button,.seg button,.option,.catTop button,.controlHead button,.sheetHead button{touch-action:manipulation}
+.selectedCat .obj,.slot,.option .obj,.rtext .obj,.walletBadge,.accountSelect .obj{flex-shrink:0}
+.row:not(.rankRow) .amt.large{font-size:clamp(13px,3.95cqw,17px)}
+.coral{color:var(--coral)}.mint{color:var(--mint)}
+.cashColors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 16px}
+.colorChoice{background:var(--bg);display:grid;grid-template-columns:minmax(0,1fr) 20px;justify-items:start;gap:6px;padding:13px;border-radius:18px;position:relative;box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .2s,background .2s}
+.colorChoice span{font-size:14px;white-space:nowrap}.colorChoice b{margin-left:5px;font-weight:620}
+.colorChoice .i{grid-row:1/3;grid-column:2;align-self:center;background:var(--blue);color:var(--bg);width:20px;height:20px;border-radius:50%;padding:3px;stroke-width:3;opacity:0;scale:.55;transition:opacity .2s,scale .28s var(--curve)}
+.colorChoice[aria-pressed=true]{box-shadow:inset 0 0 0 1.65px var(--blue);background:var(--chip)}
+.colorChoice[aria-pressed=true] .i{opacity:1;scale:1}
+.editor .seg{position:relative;isolation:isolate}
+.editor .seg:before{content:'';position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/3);border-radius:12px;box-shadow:0 1px 4px var(--shadow);background:var(--bg);transform:translateX(calc(100% * var(--kind,0)));transition:transform .3s var(--curve);z-index:-1}
+.editor .seg .sel{box-shadow:none;background:transparent}
+.editor .seg button{transition:color .2s,transform .18s}
+#sheet,.controlPanel,.controlBody,.sheetHead,.chooser,.optionsScroll,.body{min-width:0}
+.sheetHead,.controlHead{grid-template-columns:minmax(42px,auto) minmax(0,1fr) minmax(42px,auto)}
+.sheetHead h2,.controlHead h2,.catTop h2{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3;text-align:center}
+.sheetHead>div{min-width:0}.sheetHead .link{min-width:39px;min-height:40px}
+.controlBody,.body,.optionsScroll,.passDetails,#day,#month,#morePage{scrollbar-width:none;scroll-padding-block-end:24px}
+#day,#month,#morePage,.passDetails{scroll-padding-bottom:calc(var(--dock) + 12px)}
+.controlBody,.body,.optionsScroll{min-height:0;overflow-anchor:none}
+.controlShade,.catOverlay{overflow:clip}
+.kindGrid button,.issuerGrid button,.category button,.catGroup,.child,.parentOnly{text-align:center;white-space:normal;line-height:1.3;overflow-wrap:anywhere}
+.kindGrid button{min-width:0;min-height:48px;padding:6px 3px;gap:6px}
+.kindGrid button .i{display:block;width:18px;height:18px}
+.issuerGrid button{min-width:0;padding:9px 3px;gap:6px}
+.issuerGrid .obj{flex:none}
+.child,.parentOnly{text-align:left}.child span:nth-child(2){min-width:0}
+.fundLine{min-height:56px;gap:7px}
+.amountField{align-items:baseline}
+.amountField.unfilled:not(:focus-within)>i{display:none}
+.amountField.unfilled #accountBalance:not(:focus){width:6em;min-width:3.7em;max-width:100%;font-size:17px;letter-spacing:0}
+#accountBalance.longAmount{font-size:clamp(14px,4.3cqw,18px)}
+.balanceHint:empty{display:none}.funds:has(.balanceHint:empty){padding-bottom:2px}
+.fundBank{display:flex;align-items:center;max-width:100%;gap:8px;justify-content:center;color:var(--muted);font-size:14px;margin-bottom:14px}
+.fundBank .obj,.fundBank .walletBadge{width:28px;height:28px;border-radius:8px}
+.fundBank span:last-child{min-width:0;overflow-wrap:anywhere}
+.fundAlert{padding:22px 20px 7px;border-radius:29px;max-width:calc(100% - 32px)}
+.fundAlert h2{font-size:21px;letter-spacing:-.3px}
+.fundAlert p{font-size:15px;color:var(--ink);line-height:1.55;overflow-wrap:anywhere;margin:7px 0 8px}
+.fundAlert .primary{margin-top:11px;font-weight:590}
+.fundActions{display:flex;width:100%;align-items:center;margin-top:6px}
+.fundActions button{flex:1;min-height:48px}.fundActions .fundStay{border-top:0;color:var(--muted)}
+.fundActions:before{content:'';width:1px;height:19px;background:var(--line);order:1}
+.fundActions .link{order:2}
+.passHeader b,.passAmount b,.rtext b{line-height:1.35}
+.passHeader{gap:8px}.passHeader b{min-width:0;flex:0 1 auto;max-width:none}.passHeader .cardKind{flex:none}
+.passCount{max-width:21%;white-space:nowrap}
+.passAmount{max-width:73%}
+.worth>div:first-child{min-width:0;flex:1}
+.worth .big.tiny{font-size:7cqw}.worth .big.huge{font-size:5.5cqw}
+.walletActions{flex:none}
+.passDetails{padding-bottom:calc(var(--dock) + 22px)}
+.accountExtras>span{min-width:0;overflow-wrap:anywhere}.accountExtras button{flex:none}
+.optionBody b{line-height:1.35}.balanceChoice{flex:none;max-width:48%}
+.sheetOptions .optionBody{min-width:54px}.acctOption .optionBody b{white-space:normal;overflow-wrap:anywhere;line-height:1.28}
+.record h2{overflow-wrap:anywhere;line-height:1.35}
+.focusRecord .record h2{white-space:normal;overflow-wrap:anywhere}
+.child .i{flex:none}
+#toast{white-space:normal;max-width:calc(100% - 42px);width:max-content;text-align:center;overflow-wrap:anywhere;line-height:1.5}
+@container(max-width:365px){
+ .timeline .row:not(:last-child):before{left:64px}
+ .amt,.rankRow .amt,.recordRows .amt{font-size:15px}
+ .list .rtext b,.ranking .rtext b{font-size:15px}
+ .section h2,.reportPage .section h2{font-size:18px}
+ .kindGrid{gap:5px}.kindGrid button{gap:4px;font-size:13px}.kindGrid button .i{width:16px;height:16px}
+ .issuerGrid{gap:6px}.issuerGrid button{font-size:12.5px}
+ .controlBody{padding-inline:13px}.body{padding-inline:14px}
+ .colorChoice{gap:5px;padding:10px}.colorChoice span{font-size:13px}
+ .fundAlert{padding-inline:14px}.fundAlert p{font-size:14px}
+ .passHeader b{font-size:16px}.walletActions .newWallet{padding-inline:8px}
+ .sheetOptions .acctOption{gap:7px;padding-inline:12px}.acctOption .obj,.acctOption .walletBadge{width:32px;height:32px}
+ .acctOption .balanceChoice{max-width:43%;font-size:12px}
+ .passAmount b.largeNumber{font-size:4.8cqw}
+}
+@media(prefers-reduced-motion:reduce){.editor .seg:before{transition:none}}
+.prefs h3{display:flex;justify-content:space-between;align-items:center}
+.prefs h3 small{font-weight:500;font-size:13px;color:var(--blue)}
+.tintSettings{background:var(--bg);border-radius:19px;padding:6px 8px}
+.tintRow{display:flex;justify-content:space-between}
+.tintRow button{min-width:0;flex:1;min-height:42px;border-radius:24px}
+.tintRow button span{display:grid;place-items:center;width:clamp(23px,7.3cqw,30px);aspect-ratio:1;box-shadow:inset 0 0 0 1px #0001;background:var(--swatch);border-radius:50%;transition:scale .22s}
+.tintRow .i{width:16px;height:16px;stroke-width:3;color:white;scale:0;transition:scale .24s var(--curve)}
+.tintRow button[aria-pressed=true] span{scale:.87;outline:1.5px solid var(--blue);outline-offset:3px}
+.tintRow button[aria-pressed=true] .i{scale:1}
+.tintRow .customTint span{background:conic-gradient(#f53944,#ffbe30,#3fc556,#0ec3c5,#466ddd,#ab4bdf,#f53944)}
+.tintRow .customTint[aria-pressed=true] span{background:var(--solid)}
+.colorTrack{display:grid;align-items:center;min-height:0;height:37px;padding-inline:8px}
+.colorTrack input{-webkit-appearance:none;appearance:none;width:100%;height:13px;border-radius:14px;background:linear-gradient(90deg,#f23b42,#f2d43b,#29bc60,#08b7c1,#1f64fa,#ad3beb,#f23b42);cursor:pointer}
+.colorTrack input::-webkit-slider-thumb{appearance:none;width:24px;height:24px;box-shadow:0 1px 4px #0004;background:var(--solid);border:3px solid white;border-radius:50%}
+.add,.primary{background:linear-gradient(155deg,color-mix(in srgb,var(--solid) 75%,white),var(--solid) 54%,color-mix(in srgb,var(--solid) 88%,black));box-shadow:0 6px 16px color-mix(in srgb,var(--solid) 25%,transparent),inset 0 1.5px 2px #ffffff65,inset 0 0 0 1px #ffffff20;color:white}
+.dateGrid .active,.shortcutRow button.on,[aria-checked=true] .toggleSlider,.fundAlert .primary,.colorChoice .i{background:var(--solid);color:white}
+#morePage:has(.reportPage),.dark #morePage:has(.reportPage){--rSoft:var(--chip)}
+.trendRows .active .pillar{background:var(--solid);box-shadow:0 3px 8px color-mix(in srgb,var(--solid) 14%,transparent)}
+.reportPage .reportEye{margin-right:0;width:32px}
+.reportPage .rTools,.reportPage .reportTotals{margin-inline:0}
+.reportPage .rMonth{margin-inline-start:-9px}
+.sheetOptions .acctOption .balanceChoice{max-width:none;font-size:clamp(12px,3.55cqw,15px)}
+.worth.short{padding-bottom:4px}
+.worth.short>div:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:1px;justify-content:center}
+.worth.short .eyebtn{height:23px;font-size:13px;white-space:nowrap}
+.worth.short .big{font-size:min(6.5cqw,24px);white-space:nowrap}
+.worth.short .big.huge{font-size:5.4cqw}
+.worth.short .walletActions{gap:3px}
+.worth .walletActions .newWallet{white-space:nowrap}
+.worth .eyebtn{white-space:nowrap}
+.worth .big.huge{letter-spacing:-.85px}
+.controlBody.composeAccount{padding-bottom:max(28px,var(--safeB))}
+.composeAccount .kindGrid button{min-height:43px}
+.composeAccount h3{margin-top:14px;margin-bottom:8px}
+.issuerGrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.issuerGrid button{min-height:60px;line-height:1.35;padding:7px 2px;gap:4px}
+.issuerGrid .obj{width:26px;height:26px}
+.controlBody,.optionsScroll,.body{scrollbar-gutter:auto}
+.reportPage .section .end{gap:3px}
+.category .obj{max-height:100%}
+.rtext small,.rtext b{padding-block:1px;line-height:1.35}
+.amt,.price,.balanceChoice{font-variant-numeric:tabular-nums}
+@container(max-width:365px){
+.colorChoice span{font-size:13px}.tintSettings{padding-inline:5px}.tintRow .i{height:14px;width:14px}
+.issuerGrid{gap:5px}.issuerGrid button{font-size:12px;min-height:57px}.issuerGrid .obj{height:24px;width:24px}
+.worth .big.huge{font-size:5.2cqw}.worth .walletActions .newWallet{font-size:12px;padding-inline:7px}
+.worth>div:first-child{max-width:calc(100% - 94px)}
+.accountSelect .obj,.select .walletBadge{width:18px;height:18px}
+.entryMeta .accountSelect{max-width:37%}
+.editor .select{padding-inline:5px}
+.reportTotals .large strong{font-size:3.35cqw;letter-spacing:-.4px}
+}

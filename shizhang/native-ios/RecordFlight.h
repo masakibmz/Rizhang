@@ -1,0 +1,186 @@
+#pragma once
+#import "RecordMotion.h"
+
+// Present over the existing list, without stacking another system sheet.
+// Keep UIKit's navigation bar, scroll view and edit/refund controllers.
+@interface RZRecordFlight:UIViewController<RZRecordClosing,UIGestureRecognizerDelegate>{
+ @public Detail *detail;
+    UIView *source[3];
+    double sheetTop;
+ @private UINavigationController *nav;
+    UIView *dimmer,*moving[3],*originalAmount;
+    CGPoint start[3],end[3];
+    double ratio[3],sourceAlpha[3],progress,initial,goal,began,duration,grip;
+    BOOL ready,down,interactive,exiting,offscreen;
+    CADisplayLink *clock;
+}
+@end
+// A row's title is left-aligned and the amount is right-aligned. Use the
+// actual text extents, not the centres of the two fixed-width columns.
+static CGPoint elementPoint(UIView *v,UIView *host,double *size){
+    double x=W(v)*.5;
+    *size=W(v);
+    if([v isKindOfClass:[UILabel class]]){
+        UILabel *l=(UILabel *)v;
+        double natural=hi(1,[l sizeThatFits:(CGSize){4096,H(l)}].width);
+        double scale=hi(l.minimumScaleFactor,lo(1,W(l)/natural));
+        double ink=lo(W(l),natural*scale);
+        if(l.textAlignment==0)x=ink*.5;
+        if(l.textAlignment==2)x=W(l)-ink*.5;
+        *size=l.font.pointSize*scale;
+    }
+    return [v convertPoint:(CGPoint){x,H(v)*.5} toView:host];
+}
+static UILabel *recordCopy(UIView *host,UILabel *l){
+    double w=hi(1,lo(W(l),[l sizeThatFits:(CGSize){4096,H(l)}].width+1));
+    UILabel *copy=label(host,box(0,0,w,H(l)),l.text,l.font.pointSize,0,l.textColor,1);
+    copy.font=l.font;copy.minimumScaleFactor=l.minimumScaleFactor;return copy;
+}
+@implementation RZRecordFlight
+- (void)viewDidLoad{
+    [super viewDidLoad];
+    self.view.backgroundColor=CLEAR;self.view.tintColor=ORANGE;
+    dimmer=block(self.view,self.view.bounds,[UIColor blackColor],0);dimmer.alpha=0;
+    detail.flightOwner=self;
+    nav=[[UINavigationController alloc]initWithRootViewController:detail];
+    [self addChildViewController:nav];
+    nav.view.tintColor=ORANGE;nav.view.alpha=0;
+    roundView(nav.view,30);nav.view.layer.maskedCorners=3;nav.view.clipsToBounds=YES;
+    [self.view addSubview:nav.view];[nav didMoveToParentViewController:self];
+    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(returnPan:)];
+    pan.delegate=self;[self.view addGestureRecognizer:pan];
+    [detail.view layoutIfNeeded];
+    [detail->scroll.panGestureRecognizer requireGestureRecognizerToFail:pan];
+}
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    double y=sheetTop>0?sheetTop:self.view.safeAreaInsets.top+8;
+    dimmer.frame=self.view.bounds;nav.view.frame=box(0,y,W(self.view),H(self.view)-y);
+}
+- (UIView *)target:(long)i{return i==0?detail->mark:i==1?detail->nameLabel:detail->priceLabel;}
+- (void)measure{
+    [self.view layoutIfNeeded];[nav.view layoutIfNeeded];[detail.view layoutIfNeeded];
+    for(int i=0;i<3;i++){
+        UIView *a=source[i],*b=[self target:i];double sourceSize=1,endSize=1;
+        if(a.window||!ratio[i]){
+           start[i]=elementPoint(a,self.view,&sourceSize);
+           sourceAlpha[i]=a.alpha;
+        }
+        end[i]=elementPoint(b,self.view,&endSize);
+        if(a.window||!ratio[i])ratio[i]=sourceSize/hi(1,endSize);
+        // Recreate only the three actors after a return from editing
+        // or a layout change. The source table stays in the hierarchy.
+        [moving[i] removeFromSuperview];
+        moving[i]=i?recordCopy(self.view,(UILabel *)b):tile(self.view,0,0,56,categoryOf(detail->record));
+        moving[i].userInteractionEnabled=NO;
+        a.alpha=0;b.alpha=0;
+    }
+    offscreen=end[0].y<nav.view.frame.origin.y+18;
+    [originalAmount removeFromSuperview];originalAmount=nil;
+    UILabel *price=(UILabel *)source[2];
+    if(!EQ(price.text,detail->priceLabel.text))originalAmount=recordCopy(self.view,price);
+}
+- (void)reveal{
+    for(int i=0;i<3;i++){
+        source[i].alpha=sourceAlpha[i];[self target:i].alpha=1;
+        [moving[i] removeFromSuperview];moving[i]=nil;
+    }
+    [originalAmount removeFromSuperview];originalAmount=nil;
+}
+- (void)paint:(double)p{
+    progress=recordClamp(p);double t=progress;
+    dimmer.alpha=.23*t;nav.view.alpha=recordClamp(t*1.82);
+    double f=recordClamp((t-.23)/.77),u=1-f;
+    detail->metaPanel.alpha=f;
+    detail->metaPanel.transform=(CGAffineTransform){1,0,0,1,0,35*u*u};
+    double alpha=offscreen?recordClamp((1-t)*6):1;
+    for(int i=0;i<3;i++){
+        double s=ratio[i]+(1-ratio[i])*t;
+        moving[i].center=recordPosition(start[i],end[i],t,i);
+        moving[i].transform=(CGAffineTransform){s,0,0,s,0,0};
+        moving[i].alpha=alpha;
+    }
+    // The compact row may show a sign or omit ¥. Blend the two formats at
+    // the same position, rather than replacing the amount on the last frame.
+    if(originalAmount){
+        double mix=recordClamp((t-.16)/.31);
+        double s=1+(1/hi(.08,ratio[2])-1)*t;
+        originalAmount.center=moving[2].center;
+        originalAmount.transform=(CGAffineTransform){s,0,0,s,0,0};
+        originalAmount.alpha=alpha*(1-mix);moving[2].alpha=alpha*mix;
+    }
+}
+- (void)complete{
+    [clock invalidate];clock=nil;
+    [self paint:goal];[self reveal];
+    if(goal<.5){
+        exiting=YES;
+        [self dismissViewControllerAnimated:NO completion:nil];
+    }else{
+        nav.view.userInteractionEnabled=YES;
+    }
+}
+- (void)advance:(CADisplayLink *)link{
+    if(!self.view.window){[self complete];return;}
+    double k=recordClamp((link.targetTimestamp-began)/duration);
+    if(k>=1){[self complete];return;}
+    [self paint:initial+(goal-initial)*recordEase(k)];
+}
+- (void)driveTo:(double)to{
+    if(exiting)return;
+    if(!moving[0])[self measure];
+    initial=progress;goal=to;began=CACurrentMediaTime();
+    duration=recordDuration(initial,goal);
+    nav.view.userInteractionEnabled=NO;
+    if(!easeOn()||fabs(initial-to)<.001){[self complete];return;}
+    [self paint:initial];
+    if(!clock)clock=motionClock(self,@selector(advance:));
+}
+- (void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if(ready)return;
+    ready=YES;
+    [self driveTo:1];
+}
+- (void)viewDidDisappear:(BOOL)animated{
+    [super viewDidDisappear:animated];
+    if(clock||moving[0]){
+        [clock invalidate];clock=nil;[self paint:1];[self reveal];nav.view.userInteractionEnabled=YES;
+    }
+}
+- (void)returnFromDetail{[self driveTo:0];}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{
+    if(!ready||exiting||self.presentedViewController||detail.presentedViewController)return NO;
+    CGPoint v=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];
+    double y=[gesture locationInView:self.view].y;
+    down=v.y>fabs(v.x)&&(y<nav.view.frame.origin.y+78||detail->scroll.contentOffset.y<.5);
+    return down||v.x>fabs(v.y)*1.25;
+}
+- (void)returnPan:(UIPanGestureRecognizer *)pan{
+    if(pan.state==1){
+        [clock invalidate];clock=nil;
+        if(!moving[0])[self measure];
+        grip=progress;interactive=YES;
+    }
+    if(!interactive)return;
+    CGPoint delta=[pan translationInView:self.view];
+    [self paint:grip-(down?delta.y/236:delta.x/249)];
+    if(pan.state<3)return;
+    interactive=NO;
+    CGPoint velocity=[pan velocityInView:self.view];
+    BOOL back=pan.state==3&&(progress<.68||(down?velocity.y:velocity.x)>650);
+    [self driveTo:back?0:1];
+}
+@end
+static void openDetailFrom(UIViewController *vc,NSDictionary *record,UIView *icon,UILabel *title,UILabel *amount){
+    if(vc.presentedViewController)return;
+    if(!icon.window||!title.window||!amount.window||!easeOn()){openDetail(vc,record);return;}
+    RZRecordFlight *flight=[RZRecordFlight new];
+    flight->detail=[Detail new];flight->detail->record=record;
+    flight->source[0]=icon;flight->source[1]=title;flight->source[2]=amount;
+    UIView *sheet=vc.navigationController.view;
+    if(sheet.window)flight->sheetTop=[sheet convertPoint:(CGPoint){0,0} toView:AppWindow].y;
+    flight.modalPresentationStyle=5; // UIModalPresentationOverFullScreen
+    [vc.view endEditing:YES];
+    [vc presentViewController:flight animated:NO completion:nil];
+}

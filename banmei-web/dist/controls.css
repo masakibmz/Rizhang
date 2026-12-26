@@ -1,0 +1,101 @@
+.obj.official,.dark .obj.official{background:transparent;border-radius:24%;overflow:hidden}
+.obj.official img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;-webkit-user-drag:none;border-radius:inherit}
+.obj.official{box-shadow:0 1px 2px #15234114,inset 0 0 0 1px #7a829614}
+.dark .obj.official{background:#fff}
+.child .obj.official{height:32px;width:32px}
+.editor .category .obj.official{width:clamp(23px,3.7cqh,32px);height:clamp(23px,3.7cqh,32px)}
+.select .obj.official,.select .walletBadge{width:21px;height:21px;flex:none}
+.usageToggle{justify-content:space-between;gap:8px;font-size:15px;align-items:center}
+.toggleSlider{position:relative;flex:none;width:45px;height:27px;border-radius:20px;background:var(--weak);transition:background .25s}
+.toggleSlider:before{content:"";position:absolute;left:2px;top:2px;width:23px;height:23px;background:#fff;border-radius:50%;box-shadow:0 1px 4px #17335138;transition:transform .28s var(--curve)}
+[aria-checked="true"] .toggleSlider{background:#29bf68}
+[aria-checked="true"] .toggleSlider:before{transform:translateX(18px)}
+.usageToggle.mini{font-size:13px;flex:none;gap:6px;min-height:42px}
+.mini .toggleSlider{width:37px;height:22px}
+.mini .toggleSlider:before{width:18px;height:18px}
+.mini[aria-checked="true"] .toggleSlider:before{transform:translateX(15px)}
+.categoryBar{display:flex;align-items:center;gap:11px}
+.categoryBar .searchbar{min-width:0;flex:auto}
+.controlShade{position:absolute;z-index:13;inset:0;background:rgba(8,17,38,.28);display:flex;align-items:end;overflow:clip}
+.controlPanel{width:100%;border-radius:32px 32px 0 0;display:flex;max-height:calc(100% - var(--safeT) - 17px);flex-direction:column;background:var(--fill);overflow:clip;box-shadow:inset 0 1px 0 var(--glassEdge),0 -14px 40px #060a1c19}
+.controlHead{flex:none;display:grid;grid-template-columns:56px auto 56px;align-items:center;margin:0 18px 9px;min-height:45px;touch-action:none}
+.controlHead h2{text-align:center;font-size:18px}
+.controlHead .link{justify-self:end;min-height:42px;font-size:16px;min-width:40px}
+.controlBody{overflow:auto;padding:5px 18px max(22px,var(--safeB));overscroll-behavior:contain}
+.sheetOptions,.calendarPlate,.roller{border-radius:22px;background:var(--bg);overflow:hidden}
+.acctOption{display:flex;justify-content:flex-start;position:relative;width:100%;padding:11px 16px;text-align:left;gap:12px;border-radius:16px}
+.acctOption:not(:last-child):after{content:"";position:absolute;bottom:0;right:16px;left:68px;border-bottom:1px solid var(--line)}
+.walletBadge,.acctOption .obj{width:39px;height:39px;flex:none;border-radius:25%;display:grid;place-items:center}
+.walletBadge{color:white;background:var(--paint)}
+.acctOption>.i{color:var(--blue)}
+.optionBody{flex:1;min-width:0;display:grid;gap:4px}
+.optionBody b{font-size:16px;font-weight:580;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.optionBody small{color:var(--muted);font-size:13px}
+.addAccount,.newWallet{height:47px;color:var(--blue);font-weight:570;background:var(--bg);border-radius:17px;width:100%;margin-top:12px}
+.walletActions{display:grid;justify-items:end;gap:6px}
+.newWallet{margin:0;height:37px;gap:4px;box-shadow:0 2px 10px var(--shadow);font-size:14px;padding:0 13px;border-radius:22px}
+.newWallet .i{width:18px}
+.worth .walletActions small{font-size:13px;padding-right:6px}
+.worth.short .walletActions{flex:none}
+.accountExtras{display:flex;justify-content:space-between;align-items:center;min-height:42px;gap:6px;font-size:14px;color:var(--muted)}
+.accountExtras .link{gap:5px;min-height:41px;font-size:14px}
+.accountExtras .i{width:16px}
+.controlBody h3{margin:19px 4px 10px;display:flex;justify-content:space-between}
+.controlBody h3 small{font-weight:400;color:var(--muted)}
+.kindGrid,.issuerGrid{display:grid;gap:7px}
+.kindGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kindGrid button,.issuerGrid button{border-radius:13px;min-height:44px;background:var(--bg);font-size:14px;gap:6px}
+.kindGrid .i{width:18px;color:var(--muted)}
+.issuerGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.issuerGrid button{flex-direction:column;font-size:13px;min-height:73px}
+.issuerGrid .obj{width:29px;height:29px}
+.kindGrid .active,.issuerGrid .active{color:var(--blue);background:var(--chip);box-shadow:inset 0 0 0 1.5px var(--blue)}
+.kindGrid .active .i{color:inherit}
+.paintList{display:flex;gap:6px;justify-content:space-between;background:var(--bg);border-radius:18px;padding:8px}
+.paintList button{flex:1;height:43px}
+.paintList span{display:grid;width:32px;height:32px;border-radius:50%;color:white;place-items:center}
+.paintList .i{stroke-width:2.7}
+.pass4{background:linear-gradient(126deg,#ad7aef,#7f49d2 52%,#5843b7)}
+.pass5{background:linear-gradient(126deg,#36bfc4,#126d89 58%,#163853)}
+.passHeader .obj,.passHeader .walletBadge{width:30px;height:30px;flex:none;border-radius:25%;background:#fff}
+.passHeader .walletBadge{background:transparent}
+.passHeader b{max-width:56%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.cardKind{font-size:12px;color:#ffffffed}
+#walletPage:has(.pocket.focused){overflow:hidden}
+.editor .select{min-width:0}
+.select .walletBadge .i{width:14px;height:14px;color:#fff}
+.select span:not(.obj,.walletBadge){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor .accountSelect{max-width:39%}
+.transfer>div{min-width:0}
+.transfer .accountSelect{display:flex;max-width:100%;width:100%}
+.select .i{flex:none}
+.entryMeta .clockChoice{flex-shrink:0}
+.dateNav,.dateNav span{display:flex;justify-content:space-between;align-items:center}
+.calendarPlate{padding:8px 12px 12px}
+.dateNav button{font-weight:620;font-size:17px;height:45px;min-width:40px}
+.dateNav .i{height:19px;width:19px;color:var(--blue)}
+.dateNav>button{padding-left:5px}
+.dateGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:3px}
+.dateGrid button{font-size:16px;aspect-ratio:1;width:100%;max-width:42px;justify-self:center;border-radius:50%;font-weight:510}
+.dateGrid .dim{color:var(--weak)}
+.dateGrid .now{color:var(--blue);background:var(--chip);font-weight:640}
+.dateGrid .active,.shortcutRow button.on{background:#2458ee;color:white}
+.shortcutRow{display:flex;gap:10px;margin-top:14px;justify-content:center}
+.shortcutRow button{height:44px;flex:1;border-radius:15px;background:var(--bg);font-size:15px;color:var(--blue)}
+.roller{position:relative;display:grid;grid-template-columns:1fr 24px 1fr;align-items:center;padding:0 9%;text-align:center;isolation:isolate}
+.roller:before{content:"";position:absolute;inset:88px 12px;height:44px;background:var(--fill);border-radius:13px;z-index:-1}
+.roller b{font-weight:600;font-size:23px}
+.timeWheel{height:220px;overflow-y:scroll;overscroll-behavior:contain;scroll-snap-type:y mandatory;mask-image:linear-gradient(transparent,#000 36% 64%,transparent);cursor:grab;touch-action:pan-y;position:relative}
+.timeWheel:before,.timeWheel:after{content:"";display:block;height:88px}
+.timeWheel:active{cursor:grabbing}
+.timeWheel div{height:44px;display:grid;place-items:center;scroll-snap-align:center;font-size:22px;letter-spacing:.3px;color:var(--muted);transition:color .15s,scale .15s}
+.timeWheel .selected{color:var(--ink);font-size:25px;font-weight:620}
+@container(max-width:365px){.worth{padding-inline:17px}.newWallet{font-size:13px;padding-inline:8px}.editor .select{font-size:13px;gap:3px}.clockChoice .i{display:none}.kindGrid button{font-size:13px;gap:3px}.usageToggle.mini{font-size:12px}}
+.gameTitle{display:flex;align-items:center;justify-content:space-between;padding:3px 3px 7px}
+.gameTitle h3{margin:0}
+.gameTitle button{min-height:39px}
+.gameTitle .i{width:17px}
+.categoryBar .link{font-size:14px;flex:none;padding:0 4px}
+.pin .i{color:var(--blue);width:16px}
+.pin.added{color:var(--muted)}
+.pin.added .i{color:var(--green)}

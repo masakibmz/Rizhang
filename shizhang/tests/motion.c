@@ -1,0 +1,233 @@
+// Standalone checks of the exact geometry functions used by the UIKit app.
+#include <stdlib.h>
+#include <math.h>
+#include <stdio.h>
+// Keep real checks in optimized Zig builds (-O2 defines NDEBUG).
+#define VERIFY_MOTION(expr) do { if(!(expr)){fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#expr);exit(2);} } while(0)
+typedef struct {double x,y;} CGPoint;
+static double lo(double a,double b){return a<b?a:b;}
+static double hi(double a,double b){return a>b?a:b;}
+#include "../native-ios/WalletLayout.h"
+#include "../native-ios/ReelMotion.h"
+#include "../native-ios/ReportShape.h"
+#include "../native-ios/RecordMotion.h"
+#include "../native-ios/EntryLayout.h"
+#include "../native-ios/ChoiceMotion.h"
+static void checkChoiceActions(void){
+    for(int width=288;width<=408;width++){
+        for(int custom=0;custom<2;custom++){
+            RZChoiceSize s=choiceSize(width,custom);
+            VERIFY_MOTION(s.button>=50&&s.span<s.threshold);
+            for(int x=-50;x<=width+80;x++){
+                for(int checked=0;checked<2;checked++){
+                    RZChoicePose p=choicePose(width,x,custom,checked);
+                    // The icon is at 14..48, title begins at 60. Even five
+                    // full-size Chinese characters fit throughout the swipe.
+                    VERIFY_MOTION(p.titleWidth>=80&&60+p.titleWidth+10<=p.renameX+.001);
+                    if(x>=s.span){
+                        VERIFY_MOTION(p.renameX>=150);
+                        double end=custom?p.deleteX+p.deleteWidth:p.renameX+s.button;
+                        VERIFY_MOTION(fabs(end-(width-10))<.001);
+                    }
+                    if(!custom)VERIFY_MOTION(choiceDestination(width,x,-1500,custom)!=2);
+                }
+            }
+            VERIFY_MOTION(choiceDestination(width,5,0,custom)==0);
+            VERIFY_MOTION(choiceDestination(width,s.span,0,custom)==1);
+            VERIFY_MOTION(choiceDestination(width,s.span,650,custom)==0);
+            VERIFY_MOTION(choiceDestination(width,s.threshold,0,custom)==(custom?2:1));
+        }
+    }
+    puts("PASS: 121 picker widths, fixed text and icon, rename, full swipe and protected rows.");
+}
+static void checkDirectReel(void){
+    const long counts[]={1,2,3,6,7,8,60,500,12000};
+    for(int n=0;n<9;n++)for(int size=75;size<=105;size+=5){
+        long count=counts[n];double step=size,limit=(count-1)*step;
+        for(int hz=60;hz<=120;hz+=30){
+            RZReelDrag d=reelBegin(65,200,0,0,0);
+            VERIFY_MOTION(reelMove(&d,65,198,.001,step,count,1)==0&&!d.moved&&!d.noTap);
+            double first=reelMove(&d,65,197,.006,step,count,1);
+            if(count==1){VERIFY_MOTION(first==0&&!d.moved);continue;}
+            VERIFY_MOTION(first==3&&d.noTap);
+            for(int k=1;k<=hz;k++){
+                double t=(double)k/hz;
+                double y=197-(step-4)*t;
+                VERIFY_MOTION(fabs(reelMove(&d,65,y,.006+t,step,count,1)-(200-y))<1e-6);
+            }
+            VERIFY_MOTION(reelReleaseVelocity(d,d.time+.1,limit)==0);
+            d=reelBegin(65,200,0,0,0);
+            for(int k=1;k<=hz/20;k++)reelMove(&d,65,200-2600.*k/hz,k/(double)hz,step,count,1);
+            double v=reelReleaseVelocity(d,d.time,limit),goal=reelDestination(d.offset,v,step,count);
+            if(count<=6)VERIFY_MOTION(goal==limit);
+            if(count>=6){
+                reelMove(&d,65,d.lastY+.75,d.time+.005,step,count,1);
+                VERIFY_MOTION(reelReleaseVelocity(d,d.time,limit)>1800);
+                reelMove(&d,65,d.lastY+11,d.time+.01,step,count,1);
+                VERIFY_MOTION(reelReleaseVelocity(d,d.time,limit)<-900);
+            }
+            RZReelDrag top=reelBegin(10,0,0,0,0);
+            for(int k=1;k<=hz;k++)reelMove(&top,10,200.*k/hz,(double)k/hz,step,count,1);
+            VERIFY_MOTION(fabs(top.offset-reelEdge(-200))<1e-7);
+            double was=top.offset;
+            VERIFY_MOTION(fabs(reelMove(&top,10,198,1.01,step,count,1)-(was+2))<1e-7);
+            VERIFY_MOTION(fabs(reelMove(&top,10,180,1.02,step,count,1)-(was+20))<1e-7);
+            RZReelDrag reverse=reelBegin(20,150,limit,.30,0);
+            double pulled=reelMove(&reverse,20,0,.5,step,count,1);
+            VERIFY_MOTION(pulled-limit<12&&pulled>limit);
+            VERIFY_MOTION(fabs(reelMove(&reverse,20,4,.52,step,count,1)-(pulled-4))<1e-6);
+            VERIFY_MOTION(reelReleaseVelocity(reverse,.52,limit)==0);
+            for(int speed=-8000;speed<=8000;speed+=215){
+                double from=limit*.45;
+                goal=reelDestination(from,speed,step,count);
+                VERIFY_MOTION(goal>=0&&goal<=limit&&fabs(goal/step-round(goal/step))<1e-7);
+                RZReelGlide g=reelGlide(from,goal,speed,step,1);
+                double last=from;
+                for(int k=0;k<=hz;k++){
+                    double offset=reelAt(g,1+k/(double)hz);
+                    VERIFY_MOTION((offset-last)*(goal-from)>=-1e-5);
+                    VERIFY_MOTION(offset>=lo(from,goal)-1e-6&&offset<=hi(from,goal)+1e-6);
+                    // A second finger-down during a coast preserves the displayed position.
+                    RZReelDrag caught=reelBegin(50,150,offset,3,1);
+                    VERIFY_MOTION(caught.noTap&&caught.offset==offset);
+                    if(offset>=6)VERIFY_MOTION(fabs(reelMove(&caught,50,156,3.01,step,count,1)-(offset-6))<1e-6);
+                    last=offset;
+                }
+                VERIFY_MOTION(last==goal);
+            }
+        }
+    }
+    puts("PASS: direct touch, flick, edge reversal, re-grab and exact stops at simulated 60/90/120 Hz.");
+}
+static void checkTransferPath(void){
+    for(int h=160;h<=500;h++){
+        double cy=transferRowCenter(h),side=transferIconSide(h),hit=transferButtonSide(h);
+        double textH=h<210?22:27;
+        VERIFY_MOTION(hit>=44&&cy-textH>0&&cy+textH<=(h-hit)*.5);
+        VERIFY_MOTION(cy-side*.5>0&&17+side<(294-hit)*.5);
+        VERIFY_MOTION(transferArrowAngle(0)==0&&transferArrowAngle(1)==180);
+        for(int k=0;k<120;k++)VERIFY_MOTION(transferArrowAngle(k/120.)<transferArrowAngle((k+1)/120.));
+    }
+    puts("PASS: single direction arrow, fixed account positions and control bounds, panel heights 160-500.");
+}
+static void checkEntry(void){
+    // Measurements inside the presented sheet, excluding nav and safe areas.
+    const int widths[]={320,375,390,393,402,414,430,440};
+    for(int i=0;i<8;i++){
+        for(int height=468;height<=855;height++){
+            RZEntryLayout s=entryLayout(widths[i],height);
+            VERIFY_MOTION(s.end<=height+.001&&s.keysY>s.head+s.grid+2*s.meta);
+            VERIFY_MOTION(s.keyH>=42&&s.keyH+s.keyGap>=46&&s.w>=290);
+            if(height>=690)VERIFY_MOTION(s.grid>=height*.5);
+            for(int n=0;n<75;n++){
+                RZCategoryGrid g=entryGrid(s,n);
+                VERIFY_MOTION(g.visible<=n&&g.visible>=lo(14,n));
+                VERIFY_MOTION(g.rows>=1&&g.rows<=6&&g.cellH>=49&&g.cellW>=53);
+                VERIFY_MOTION(g.icon+g.caption+g.gutter+5<=g.cellH);
+                VERIFY_MOTION(fabs(g.cellH*g.rows+2*g.inset-s.grid)<.001);
+                VERIFY_MOTION(g.rows*g.cols>=g.visible+1&&(g.rows-1)*g.cols<g.visible+1);
+                for(int k=0;k<=g.visible;k++){
+                    double x=entryCellX(g,k);
+                    VERIFY_MOTION(x>=g.inset&&x+g.cellW<=s.w-g.inset+.001);
+                    if(k%g.cols)VERIFY_MOTION(fabs(entryCellX(g,k-1)+g.cellW-x)<.001);
+                    else VERIFY_MOTION(x==g.inset);
+                    double remaining=(g.cols-1-k%g.cols)*g.cellW;
+                    VERIFY_MOTION(fabs(x+g.cellW+remaining-(s.w-g.inset))<.001);
+                    VERIFY_MOTION(k/g.cols<g.rows);
+                }
+            }
+            for(int dropdown=0;dropdown<2;dropdown++)for(int price=36;price<=370;price+=4){
+                for(int name=15;name<500;name+=38){
+                    RZReadout r=entryReadout(s,name,price,dropdown);
+                    VERIFY_MOTION(r.name<=name&&r.name>=lo(name,26));
+                    VERIFY_MOTION(r.icon+8+r.name+3==r.caret);
+                    VERIFY_MOTION(r.caret+(dropdown?14:0)<r.amountX);
+                    VERIFY_MOTION(s.w-r.amountX>=price*.34);
+                }
+            }
+        }
+    }
+    RZEntryLayout tall=entryLayout(440,810);
+    RZCategoryGrid g=entryGrid(tall,13);
+    VERIFY_MOTION(g.rows==4&&g.visible==13&&entryCellX(g,12)==g.inset);
+    VERIFY_MOTION(entryCellX(g,13)==entryCellX(g,1)&&entryCellX(g,13)+g.cellW<tall.w-g.inset);
+    puts("PASS: one-slot All, left aligned last row, entry headers and keypad, 8 widths x 388 heights.");
+}
+static void checkReelWindow(void){
+    for(long n=1;n<=305;n++){
+        long slot[RZReelCapacity],binds=0;
+        for(long i=0;i<RZReelCapacity;i++)slot[i]=-1;
+        for(long k=0;k<2*n;k++){
+            long selected=k<n?k:n*2-1-k;
+            long a=reelWindowStart(selected,n),end=(long)lo(n,a+RZReelCapacity);
+            VERIFY_MOTION(a>=0&&end<=n&&a<=selected&&end>selected);
+            VERIFY_MOTION(a<=hi(0,selected-2)&&end>=lo(n,selected+3));
+            for(long i=a;i<end;i++){
+                long j=i%RZReelCapacity;
+                if(slot[j]!=i){slot[j]=i;binds++;}
+            }
+            for(long i=a;i<end;i++)VERIFY_MOTION(slot[i%RZReelCapacity]==i);
+            if(n<=RZReelCapacity)VERIFY_MOTION(binds==n);
+        }
+    }
+    puts("PASS: bounded reel, no rebinding for the full six-receipt round trip.");
+}
+int main(void){
+    checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
+    VERIFY_MOTION(recordDuration(0,1)==.500&&recordDuration(1,0)==.420);
+    for(int i=0;i<3;i++){
+        CGPoint a={30+i*145.,720-i*48.},b={220,130+i*55.};
+        CGPoint first=recordPosition(a,b,0,i),end=recordPosition(a,b,1,i);
+        VERIFY_MOTION(fabs(first.x-a.x)+fabs(first.y-a.y)<1e-7);
+        VERIFY_MOTION(fabs(end.x-b.x)+fabs(end.y-b.y)<1e-7);
+        for(int n=0;n<=100;n++){
+            double at=n/100.,prev=at;
+            for(int k=0;k<=120;k++){
+                double f=recordEase(k/120.);
+                double returning=at*(1-f),cancelled=at+(1-at)*f;
+                VERIFY_MOTION(returning<=prev+1e-8&&returning>=0&&cancelled>=at&&cancelled<=1);
+                prev=returning;
+            }
+            VERIFY_MOTION(fabs(prev)<1e-7);
+        }
+    }
+    puts("PASS: record positions, entry and return timing, 101 partial-swipe offsets.");
+    const double phones[][4]={{320,568,20,49},{375,812,44,83},{390,844,47,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
+    for(int p=0;p<6;p++){
+        double width=phones[p][0],height=phones[p][1],top=phones[p][2],bottom=phones[p][3];
+        for(int n=2;n<=31;n++){
+            RZWalletGrid g=walletGrid(width,height,top+188,bottom,n);
+            VERIFY_MOTION(g.h>=84 && g.w>130);
+            if(n<=10&&width>=375)VERIFY_MOTION(walletSlot(g,n-1).y+g.h*.5<=height-bottom-16);
+            for(int i=0;i<n;i++)for(int j=0;j<n;j++){
+                CGPoint a=walletSlot(g,i),b=walletSlot(g,j);
+                VERIFY_MOTION(a.x-g.w*.5>=18&&a.x+g.w*.5<width-18);
+                VERIFY_MOTION(i==j||fabs(a.x-b.x)>=g.w+g.gap||fabs(a.y-b.y)>=g.h+g.gap);
+                VERIFY_MOTION(walletDestination(g,n,i,b)==j);
+                long used[31]={0};
+                for(int k=0;k<n;k++){
+                    long v=walletNeighbor(k,i,j);VERIFY_MOTION(v>=0&&v<n);VERIFY_MOTION(!used[v]++);
+                }
+            }
+        }
+        double w=width-40,h=lo(300,width*.71),bw=lo(34,w*.09);
+        for(int c=0;c<6;c++)for(int j=0;j<=1000;j++){
+            double x=w*(c+.5)/6,bh=c%2?6:h-104,y=h-40-bh*.5;
+            RZRibbon s=rzProject(w,h,x,y,bw,bh,phaseRZ(.001*j,.01,.88));
+            for(int i=0;i<=60;i++)for(int side=-1;side<=1;side+=2){
+                CGPoint a=rzAt(s,i/60.,side*s.edge);
+                VERIFY_MOTION(a.x>=0&&a.x<=w&&a.y>=0&&a.y<=h);
+                if(j==1000)VERIFY_MOTION(fabs(a.x-(x-side*bw*.5))<.001&&fabs(a.y-(h-40-bh*i/60.))<.001);
+            }
+        }
+    }
+    for(int n=1;n<300;n++)for(int v=-5000;v<5000;v+=43){
+        double step=102.45,now=step*(n-1)*.4;
+        double y=reelTarget(now,now+v,step,n);
+        VERIFY_MOTION(y>=0&&y<=(n-1)*step&&fabs(round(y/step)-y/step)<1e-6);
+        VERIFY_MOTION(reelTarget(0,-1000,step,n)==0);
+        VERIFY_MOTION(reelTarget((n-1)*step,100000,step,n)==(n-1)*step);
+        VERIFY_MOTION(fabs(reelEdge(v))<12);
+    }
+    puts("PASS: 6 phone sizes, 2-31 cards, every reorder, 36,036 graph frames, finite reel and edge damping.");
+}

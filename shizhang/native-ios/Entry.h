@@ -1,0 +1,674 @@
+#pragma once
+#import "Kit.h"
+typedef void (^Choice)(NSString *);
+static void choose(UIViewController *vc,NSString *title,NSArray *options,Choice action){
+    UIAlertController *picker=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:0];
+    for(NSString *s in options)[picker addAction:[UIAlertAction actionWithTitle:s style:0 handler:^(UIAlertAction *a){action(s);}]];
+    [picker addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [vc presentViewController:picker animated:YES completion:nil];
+}
+static void inputText(UIViewController *vc,NSString *title,NSString *old,BOOL number,Choice save){
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:1];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.text=old;f.keyboardType=number?8:0;}];
+    UITextField *input=a.textFields.firstObject;
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *x){save(input.text?:@"");}]];
+    [vc presentViewController:a animated:YES completion:nil];
+}
+static void dismissToRoot(void){
+    [Tabs dismissViewControllerAnimated:YES completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];refreshPage();}];
+    refreshPage();
+}
+// This view is transient and does not receive touches. Do not include the
+// amount, account or category, even when the ledger is unmasked.
+static UIView *saveConfirmation;
+static void showSaveConfirmation(NSString *title){
+    if(!title.length||!Tabs.view.window||Tabs.presentedViewController||Tabs.selectedIndex!=0)return;
+    [saveConfirmation removeFromSuperview];
+    UIView *host=Tabs.view;
+    double bottom=[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
+    if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
+    double w=72+title.length*16;
+    UIView *pill=block(host,box((W(host)-w)*.5,bottom-59,w,44),rgb(isNight()?0xECF1FB:0x20283A),22);
+    saveConfirmation=pill;pill.userInteractionEnabled=NO;
+    roundedShadow(pill,22,11,4,.18);
+    UIView *mark=block(pill,box(13,10,24,24),rgb(isNight()?0x087955:0x6AE0B5),12);
+    glyph(mark,mark.bounds,@"checkmark",14,isNight()?WHITE:rgb(0x15372D));
+    label(pill,box(46,0,w-59,44),title,16,.41,isNight()?rgb(0x142038):WHITE,1);
+    BOOL motion=easeOn();
+    pill.alpha=0;
+    if(motion){pill.transform=transform(0,.90,0,13);mark.transform=transform(-14,.45,0,0);}
+    [UIView animateWithDuration:motion?.33:.13 delay:0 usingSpringWithDamping:.82 initialSpringVelocity:0 options:6 animations:^{
+        pill.transform=transform(0,1,0,0);pill.alpha=1;
+    } completion:^(BOOL done){
+        if(pill!=saveConfirmation)return;
+        [UIView animateWithDuration:.21 delay:.86 usingSpringWithDamping:1 initialSpringVelocity:0 options:6 animations:^{
+            pill.alpha=0;if(motion)pill.transform=transform(0,.97,0,5);
+        } completion:^(BOOL finished){
+            [pill removeFromSuperview];if(pill==saveConfirmation)saveConfirmation=nil;
+        }];
+    }];
+    if(motion)[UIView animateWithDuration:.34 delay:.06 usingSpringWithDamping:.61 initialSpringVelocity:0 options:6 animations:^{
+        mark.transform=transform(0,1,0,0);
+    } completion:nil];
+}
+#import "Pickers.h"
+#import "EntryLayout.h"
+#import "EntryDraft.h"
+#import "EntryPicker.h"
+#import "TransferAccounts.h"
+
+static void entryArrival(UIView *view,double dx){
+    if(!easeOn()||!view)return;
+    view.transform=transform(0,1,dx,0);view.alpha=.22;
+    [UIView animateWithDuration:.25 delay:0 usingSpringWithDamping:.92 initialSpringVelocity:0 options:6 animations:^{
+        view.transform=transform(0,1,0,0);view.alpha=1;
+    } completion:nil];
+}
+static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL all){
+    NSString *c=standardLabel(text(name));
+    NSString *asset=all?nil:RZLibrary[@"logos"][c];
+    if(asset){
+        picture(v,frame,[UIImage imageNamed:asset],frame.size.width*.27);return;
+    }
+    UIColor *color=all?MUTED:selected?ORANGE:iconColor(c);
+    if(!all&&!selected&&isNight()){
+        CGFloat r,g,b,a;
+        if([color getRed:&r green:&g blue:&b alpha:&a])
+            color=[UIColor colorWithRed:r*.6+.4 green:g*.6+.4 blue:b*.6+.4 alpha:a];
+    }
+    NSString *key=all?@"Grid2X2":RZLibrary[@"marks"][c];
+    UIImage *mask=key?[UIImage imageNamed:F(@"rz-%@",key)]:nil;
+    if(mask)picture(v,frame,[mask imageWithTintColor:color renderingMode:1],0);
+    else glyph(v,frame,all?@"square.grid.2x2":iconName(c),frame.size.height*.81,color);
+}
+@interface Entry:LedgerScreen{
+@public
+    NSMutableDictionary *item;
+    NSString *digits,*op;
+    long accumulator;
+    BOOL editing,accountPicked;
+    NSString *originalTime;
+    UISegmentedControl *mode;
+    UITextField *note;
+    UILabel *amount;
+@private
+    NSMutableDictionary *drafts;
+    BOOL committed,transferUpward;
+    RZEntryLayout layout;
+    RZCategoryGrid grid;
+    UIButton *caption;
+    UIView *captionIcon,*body,*meta,*tools;
+    UILabel *captionText;
+    UIImageView *caret;
+    NSArray *allNames,*quickNames;
+    NSMutableArray *quickButtons;
+    NSString *activeCategory;
+}
+- (void)pressKey:(NSString *)key;
+- (void)save;
+@end
+@implementation Entry
+- (void)viewDidLoad{
+    [super viewDidLoad];
+    if(!item){
+        item=newRow();item[@"category"]=defaultCategory(NO);
+        item[@"date"]=F(@"%@ %@",Day,piece(stamp([NSDate date]),11,8));
+        item[@"from"]=accounts().firstObject;
+    }
+    drafts=[NSMutableDictionary new];
+    [self suggestAccount];
+    originalTime=item[@"date"];
+    digits=(editing||CENTS(item)>0)?decimal(CENTS(item)):[Review hasSuffix:@"-entry"]?@"26.80":@"";
+    NSArray *kinds=@[@"支出",@"收入",@"转账"];
+    mode=[[UISegmentedControl alloc]initWithItems:kinds];
+    mode.frame=box(0,0,lo(214,hi(174,W(self.view)-126)),34);
+    mode.selectedSegmentIndex=moveRow(item)?2:EQ(item[@"type"],@"收入")?1:0;
+    [mode addTarget:self action:@selector(switchType) forControlEvents:changedEvent];
+    if([kinds containsObject:item[@"type"]])self.navigationItem.titleView=mode;else self.title=item[@"type"];
+    self.navigationItem.rightBarButtonItem=navButton(@"ellipsis",self,@selector(more));
+    note=[UITextField new];note.text=item[@"note"];note.placeholder=@"添加备注…";note.font=[UIFont systemFontOfSize:15 weight:0];
+    note.returnKeyType=9;[note addTarget:self action:@selector(endNote) forControlEvents:1<<19];
+    [note addTarget:self action:@selector(noteFocus) forControlEvents:(1<<16)|(1<<18)];
+}
+- (void)endNote{[note resignFirstResponder];}
+- (void)noteFocus{[self.view setNeedsLayout];}
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    if(!meta)return;
+    double keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
+    double offset=note.firstResponder&&keyboard>0?hi(0,meta.frame.origin.y+H(meta)+9-keyboard):0;
+    double h=hi(height+offset,top+layout.end+hi(10,bottom));
+    if(scroll.contentSize.height!=h)scroll.contentSize=(CGSize){width,h};
+    if(h<=height||offset>0)placeScroll(scroll,offset);
+}
+- (void)switchType{
+    NSInteger n=mode.selectedSegmentIndex;
+    if(n<0||n>2)return;
+    NSInteger prior=moveRow(item)?2:EQ(item[@"type"],@"收入")?1:0;
+    NSString *target=(@[@"支出",@"收入",@"转账"])[n];
+    BOOL returning=drafts[target]!=nil;
+    NSString *fallback=returning?nil:n==2?categoriesFor(@"转账").firstObject:defaultCategory(n==1);
+    if(!entrySwitch(item,drafts,target,fallback,&accountPicked))return;
+    if(!returning)[self suggestAccount];
+    feedback();
+    [self updateCaption];[self drawBody];[self updateTools];
+    entryArrival(body,n>prior?16:-16);entryArrival(tools,n>prior?7:-7);
+}
+- (void)suggestAccount{
+    if(!editing&&!accountPicked&&!moveRow(item)&&!EQ(item[@"type"],@"退款"))
+        item[@"from"]=recentAccount(item[@"type"],item[@"category"],item[@"sub"]);
+}
+- (void)updateAmount{
+    NSString *s=digits.length?digits:@"0";
+    if(![s containsString:@"."])s=F(@"%@.00",s);
+    amount.text=op?F(@"¥%@ %@ %@",decimal(accumulator),op,s):F(@"¥%@",s);
+    amount.textColor=digits.length?rowColor(item):MUTED;
+    double name=[captionText sizeThatFits:(CGSize){4096,layout.head}].width+1;
+    double price=[amount sizeThatFits:(CGSize){4096,layout.head}].width+1;
+    RZReadout r=entryReadout(layout,name,price,!caret.hidden);
+    double h=layout.head;
+    caption.frame=box(layout.pad,top,r.amountX-3,h);
+    double scale=r.icon/W(captionIcon);
+    captionIcon.transform=transform(0,scale,0,0);
+    captionIcon.center=(CGPoint){r.icon*.5,h*.5};
+    captionText.frame=box(r.icon+8,0,r.name,h);
+    caret.frame=box(r.caret,0,14,h);
+    amount.frame=box(layout.pad+r.amountX,top,layout.w-r.amountX,h);
+}
+- (void)updateCaption{
+    BOOL dropdown=!moveRow(item)&&!EQ(item[@"type"],@"退款");
+    caption.userInteractionEnabled=dropdown;caret.hidden=!dropdown;
+    captionText.text=displayRowLabel(item);
+    caption.accessibilityLabel=dropdown?F(@"选择细项，当前%@",captionText.text):captionText.text;
+    [captionIcon removeFromSuperview];
+    captionIcon=tile(caption,0,0,lo(46,layout.head*.70),categoryOf(item));
+    [self updateAmount];
+}
+- (void)paintCategory:(UIButton *)b name:(NSString *)name selected:(BOOL)on all:(BOOL)last{
+    NSString *display=last?name:categoryTitle(rowCategoryKind(item),nil,name);
+    empty(b);b.accessibilityLabel=last?@"全部分类":on?F(@"%@，已选中",display):display;
+    double w=W(b),h=H(b);
+    double y=(h-grid.icon-grid.caption-grid.gutter)*.5;
+    if(on){
+        UIView *bg=block(b,box(1.5,1.5,w-3,h-3),alpha(ORANGE,dark?.21:.105),lo(17,h*.25));
+        bg.userInteractionEnabled=NO;
+    }
+    entryMark(b,box((w-grid.icon)*.5,y,grid.icon,grid.icon),on?categoryOf(item):name,on,last);
+    double font=w<60||grid.cellH<56?12:width>=410?14:13.5;
+    UILabel *title=label(b,box(2,y+grid.icon+grid.gutter,w-4,grid.caption),display,font,on?.44:.2,on?ORANGE:INK,1);
+    title.minimumScaleFactor=.8;
+}
+- (void)drawCategories{
+    allNames=categories(EQ(item[@"type"],@"收入"));
+    NSString *value=item[@"category"];
+    if(categoryRemoved(rowCategoryKind(item),nil,value))value=@"";
+    long count=(long)allNames.count+(value.length&&![allNames containsObject:value]);
+    grid=entryGrid(layout,count);
+    quickNames=entryQuickNames(allNames,value,grid.visible);
+    quickButtons=[NSMutableArray new];activeCategory=value;
+    for(long j=0;j<=quickNames.count;j++){
+        BOOL last=j==quickNames.count;
+        NSString *c=last?@"全部":quickNames[j];
+        double x=entryCellX(grid,j),y=grid.inset+j/grid.cols*grid.cellH;
+        UIButton *b=tap(body,box(x,y,grid.cellW,grid.cellH),c,self,@selector(category:),last?-1:j);
+        if(!last){
+            [quickButtons addObject:b];
+            UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc]initWithTarget:self action:@selector(manageCategory:)];
+            swipe.direction=2;[b addGestureRecognizer:swipe];
+        }
+        [self paintCategory:b name:c selected:!last&&EQ(value,c) all:last];
+    }
+}
+- (void)refreshCategory{
+    [self updateCaption];
+    NSString *selected=categoryRemoved(rowCategoryKind(item),nil,item[@"category"])?@"":item[@"category"];
+    NSArray *next=entryQuickNames(allNames,selected,grid.visible);
+    if(next.count!=quickButtons.count){
+        [self drawBody];[self updateTools];return;
+    }
+    for(NSInteger i=0;i<quickButtons.count;i++){
+        NSString *value=next[i];BOOL on=EQ(value,item[@"category"]);
+        if(!on&&!EQ(activeCategory,quickNames[i])&&EQ(value,quickNames[i]))continue;
+        UIButton *b=quickButtons[i];
+        [self paintCategory:b name:value selected:on all:NO];
+        if(on&&easeOn())pop(b);
+    }
+    activeCategory=item[@"category"];quickNames=next;
+    [self updateTools];
+}
+- (void)reverseTransfer:(UIButton *)sender{
+    if(![body isKindOfClass:[RZTransferAccounts class]]||sender.superview!=body)return;
+    if(!entryReverseTransfer(item,&transferUpward)){
+        notice(self,@"请选择两个不同的账户",nil);return;
+    }
+    accountPicked=YES;
+    [(RZTransferAccounts *)body reverseWithDraft:item upward:transferUpward];
+    feedback();
+}
+- (void)drawBody{
+    [body removeFromSuperview];
+    double w=layout.w,h=layout.grid;
+    quickButtons=nil;allNames=quickNames=nil;
+    CGRect frame=box(layout.pad,top+layout.head,w,h);
+    if(moveRow(item)){
+        RZTransferAccounts *accountsView=[[RZTransferAccounts alloc]initWithFrame:frame];
+        accountsView.backgroundColor=PAPER;roundView(accountsView,lo(24,w*.062));
+        [scroll addSubview:accountsView];body=accountsView;
+        [accountsView configure:item upward:transferUpward target:self];return;
+    }
+    body=block(scroll,frame,PAPER,lo(24,w*.062));
+    if(EQ(item[@"type"],@"退款")){
+        NSDictionary *parent=catalog()[@"byId"][item[@"ref"]];
+        label(body,box(16,h*.5-40,w-32,26),parent?displayRowLabel(parent):@"原单不在当前账本",17,.36,INK,0);
+        if(parent)label(body,box(16,h*.5-7,w-32,31),F(@"支出 %@    已退 %@",money(CENTS(parent)),money(refundedAmount(parent))),16,.08,MUTED,0);
+    }else [self drawCategories];
+}
+- (void)metaButton:(CGRect)frame tag:(NSInteger)tag value:(NSString *)value title:(NSString *)title{
+    BOOL account=tag==0;
+    SEL action=account?@selector(account:):@selector(pickDate:);
+    UIButton *b=tap(tools,frame,F(@"%@，%@",title,value),self,action,tag);
+    double w=W(b),h=H(b),icon=account?21:16,arrow=account?14:0,gap=width<365?4:6;
+    if(width<365&&tag==2){icon=0;gap=0;}
+    UILabel *l=label(b,b.bounds,value,width<365?13:14.5,.24,INK,1);
+    double textW=lo(w-icon-gap-arrow-10,[l sizeThatFits:(CGSize){1000,h}].width+1);
+    double x=(w-icon-gap-textW-arrow)*.5;
+    if(account){
+        NSString *a=text(item[@"from"]);
+        if(a.length)tile(b,x,(h-icon)*.5,icon,badgeName(a));
+        else glyph(b,box(x,0,icon,h),@"wallet.bifold",16,MUTED);
+        glyph(b,box(x+icon+gap+textW+2,0,12,h),@"chevron.down",10,MUTED);
+    }else if(icon)glyph(b,box(x,0,icon,h),tag==1?@"calendar":@"clock",14,MUTED);
+    l.frame=box(x+icon+gap,0,textW,h);l.minimumScaleFactor=.82;
+}
+- (void)updateTools{
+    empty(tools);
+    NSString *d=prefix(item[@"date"],10);
+    NSString *day=dayName(d);
+    if(!EQ(prefix(d,4),prefix(today(),4))&&![day hasSuffix:@"天"])
+        day=[d stringByReplacingOccurrencesOfString:@"-" withString:@"/"];
+    double w=layout.w,h=layout.meta,aw=moveRow(item)?0:round(w*.385);
+    double timeW=round((w-aw)*.45);
+    if(aw){
+        NSString *a=text(item[@"from"]);
+        [self metaButton:box(0,0,aw,h) tag:0 value:a.length?accountDisplay(a):@"未指定" title:@"选择账户"];
+        block(tools,box(aw,(h-17)*.5,.5,17),alpha([UIColor separatorColor],.5),0);
+    }
+    [self metaButton:box(aw,0,w-timeW-aw,h) tag:1 value:day title:@"选择日期"];
+    block(tools,box(w-timeW,(h-17)*.5,.5,17),alpha([UIColor separatorColor],.5),0);
+    [self metaButton:box(w-timeW,0,timeW,h) tag:2 value:piece(item[@"date"],11,5) title:@"选择时间"];
+}
+- (void)pickDate:(UIButton *)button{
+    [self endNote];
+    entryPicker(self,item[@"date"],button.tag==2,^(NSString *picked){
+        self->item[@"date"]=picked;[self updateTools];
+    });
+}
+- (void)draw{
+    self.view.backgroundColor=BG;
+    layout=entryLayout(width,height-top-hi(10,bottom));
+    double w=layout.w,h=layout.head,pad=layout.pad;
+    caption=tap(scroll,box(pad,top,w*.5,h),@"",self,@selector(pickSub),0);
+    captionText=label(caption,caption.bounds,@"",width<365?15:17,.4,INK,0);
+    captionText.minimumScaleFactor=.8;
+    caret=glyph(caption,box(0,0,14,h),@"chevron.down",12,MUTED);
+    amount=label(scroll,box(pad,top,w,h),@"",lo(42,h*.69),.56,INK,2);
+    amount.minimumScaleFactor=.34;
+    [self updateCaption];
+    [self drawBody];
+    double row=layout.meta;
+    meta=block(scroll,box(pad,top+h+layout.grid+layout.gap,w,row*2),PAPER,17);
+    tools=block(meta,box(0,0,w,row),CLEAR,0);
+    [self updateTools];
+    separator(meta,13,row);
+    glyph(meta,box(13,row,20,row),@"square.and.pencil",15,MUTED);
+    note.frame=box(41,row,w-54,row);[meta addSubview:note];
+
+    double gap=layout.keyGap,keyH=layout.keyH,kw=(w-gap*3)/4,y=top+layout.keysY;
+    NSArray *keys=@[@"1",@"2",@"3",@"删除",@"4",@"5",@"6",@"清空",@"7",@"8",@"9",@"完成",@".",@"0",@"00"];
+    for(int j=0;j<15;j++){
+        NSString *k=keys[j];BOOL ok=j==11;
+        CGRect frame=box(pad+j%4*(kw+gap),y+j/4*(keyH+gap),kw,ok?keyH*2+gap:keyH);
+        UIButton *b=button(scroll,frame,j==3?@"":k,ok?(dark?rgb(0x101629):WHITE):INK,ok||j==7?17:keyH<44?22:25,self,@selector(key:),j);
+        b.accessibilityLabel=k;
+        b.backgroundColor=ok?ORANGE:PAPER;roundView(b,lo(16,keyH*.31));
+        if(j==3){[b setImage:symbol(@"delete.left",21) forState:0];b.tintColor=INK;}
+    }
+    scroll.delaysContentTouches=NO;
+    scroll.contentSize=(CGSize){width,hi(height,top+layout.end+hi(10,bottom))};
+}
+- (void)account:(UIButton *)sender{
+    [self endNote];
+    NSString *key=sender.tag?@"to":@"from";NSMutableArray *opts=[accounts() mutableCopy];
+    if(!moveRow(item))[opts addObject:@"不指定账户"];
+    [opts addObject:@"＋ 新建账户"];
+    NSString *title=moveRow(item)?(sender.tag?@"转入账户":@"转出账户"):@"选择账户";
+    choices(self,title,opts,item[key],YES,^(NSString *s){
+       Choice apply=^(NSString *a){
+           entryChooseAccount(self->item,key,a);self->accountPicked=YES;
+           if(moveRow(self->item))[self drawBody];else [self updateTools];
+       };
+       if([s hasPrefix:@"＋"])editFunds(self,nil,apply);
+       else apply(EQ(s,@"不指定账户")?@"":s);
+    });
+}
+- (void)categoriesChanged{
+    NSString *kind=rowCategoryKind(item),*c=item[@"category"];
+    // Leave a historic bill untouched if its category is no longer offered.
+    // Only a new, unsaved selection needs a live replacement.
+    NSDictionary *original=editing?catalog()[@"byId"][item[@"id"]]:nil;
+    BOOL historic=original&&EQ(original[@"type"],item[@"type"])&&EQ(original[@"category"],c);
+    if(!historic&&categoryRemoved(kind,nil,c)){
+        item[@"category"]=defaultCategory(EQ(kind,@"收入"));item[@"sub"]=@"";[self suggestAccount];
+    }else if((!historic||!EQ(original[@"sub"],item[@"sub"]))&&categoryRemoved(kind,c,item[@"sub"])){
+        item[@"sub"]=@"";[self suggestAccount];
+    }
+    [self drawBody];[self updateCaption];[self updateTools];
+    generation=Generation;
+}
+- (CategorySync)syncPicker:(BOOL)child{
+    // The chooser is modal. Restore its one pending deletion together with
+    // the active selection and suggested account, without saving the draft.
+    __block NSDictionary *prior=nil;
+    NSString *field=child?@"sub":@"category";
+    return ^NSString *(RZCategoryAction change,NSString *key){
+        NSMutableDictionary *draft=self->item;
+        if(change==RZCatDelete){
+            prior=EQ(draft[field],key)?@{@"category":draft[@"category"],@"sub":draft[@"sub"],@"from":draft[@"from"]}:nil;
+        }else if(change==RZCatRestore&&prior&&EQ(prior[field],key)){
+            [draft addEntriesFromDictionary:prior];prior=nil;
+        }
+        [self categoriesChanged];
+        if(change==RZCatRename)refreshPage();
+        return draft[field];
+    };
+}
+- (void)manageCategory:(UISwipeGestureRecognizer *)swipe{
+    NSInteger ix=swipe.view.tag;
+    if(ix<0||ix>=quickNames.count||self.presentedViewController)return;
+    [self endNote];
+    NSString *key=quickNames[ix],*kind=rowCategoryKind(item);
+    BOOL fixed=defaultCategoryKey(kind,nil,key);
+    NSString *message=fixed?@"内置分类可修改显示名称":@"删除后，历史账单仍会保留。";
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:categoryTitle(kind,nil,key) message:message preferredStyle:0];
+    [menu addAction:[UIAlertAction actionWithTitle:@"改名" style:0 handler:^(UIAlertAction *action){
+        renameCategory(self,kind,nil,key,^{[self categoriesChanged];refreshPage();});
+    }]];
+    if(!fixed)[menu addAction:[UIAlertAction actionWithTitle:@"删除分类" style:2 handler:^(UIAlertAction *action){
+        NSString *why=nil;
+        if(!changeCategory(kind,nil,key,nil,RZCatDelete,&why)){notice(self,@"未能删除",why);return;}
+        [self categoriesChanged];feedback();
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [self presentViewController:menu animated:YES completion:nil];
+}
+- (void)addCategory:(NSString *)parent apply:(Choice)apply{
+    NSString *kind=rowCategoryKind(item);
+    inputText(self,parent.length?@"自定义细项":@"自定义分类",@"",NO,^(NSString *value){
+        NSString *why=nil;
+        NSString *key=changeCategory(kind,parent,nil,value,RZCatAdd,&why);
+        if(!key){notice(self,@"未能添加",why);return;}
+        apply(key);
+    });
+}
+- (void)pickSub{
+    if(moveRow(item)||EQ(item[@"type"],@"退款"))return;
+    [self endNote];
+    NSString *c=item[@"category"],*kind=rowCategoryKind(item);
+    if(!c.length){[self showAllCategories];return;}
+    NSMutableArray *a=[itemsInCategory(kind,c) mutableCopy];[a insertObject:@"" atIndex:0];
+    if(EQ(c,@"游戏"))[a insertObject:@"＋ 添加游戏" atIndex:1];
+    [a addObject:@"＋ 自定义细项"];
+    Choice apply=^(NSString *sub){self->item[@"sub"]=sub;[self suggestAccount];[self refreshCategory];};
+    categoryChoices(self,kind,c,a,item[@"sub"],[self syncPicker:YES],^(NSString *s){
+        if(EQ(s,@"＋ 添加游戏")){
+            choices(self,@"游戏库",RZLibrary[@"gameLibrary"],@"",NO,^(NSString *game){
+                NSString *why=nil;
+                if(categoryRemoved(kind,c,game)){
+                    if(!changeCategory(kind,c,game,nil,RZCatRestore,&why)){notice(self,@"未能恢复",why);return;}
+                }else{
+                    NSMutableArray *g=[arrayOrEmpty(Book[@"myGames"]) mutableCopy];mergeNames(g,@[game]);
+                    if(!commit(@{@"myGames":g})){notice(self,@"未能添加",ReadError);return;}
+                }
+                apply(game);
+            });
+        }else if(EQ(s,@"＋ 自定义细项"))[self addCategory:c apply:apply];
+        else apply(s);
+    });
+}
+- (void)useCategory:(NSString *)s{
+    BOOL same=EQ(s,item[@"category"]),added=![allNames containsObject:s];
+    if(!same){
+        item[@"category"]=s;item[@"sub"]=@"";[self suggestAccount];feedback();
+    }
+    if(added){[self drawBody];[self updateCaption];[self updateTools];}
+    else if(!same)[self refreshCategory];
+    if((same&&!added)||EQ(s,@"游戏")||EQ(s,@"AI 订阅")||EQ(standardLabel(s),@"会员订阅"))[self pickSub];
+}
+- (void)showAllCategories{
+    NSString *kind=rowCategoryKind(item);
+    __weak Entry *owner=self;
+    categoryChoices(self,kind,nil,[allNames arrayByAddingObject:@"＋ 自定义分类"],item[@"category"],[self syncPicker:NO],^(NSString *s){
+        if(EQ(s,@"＋ 自定义分类"))[self addCategory:nil apply:^(NSString *name){[owner useCategory:name];}];
+        else [self useCategory:s];
+    });
+}
+- (void)category:(UIButton *)b{
+    [self endNote];
+    if(b.tag==-1)[self showAllCategories];
+    else if((NSUInteger)b.tag<quickNames.count)[self useCategory:quickNames[b.tag]];
+}
+- (void)more{
+    NSMutableArray *options=[NSMutableArray array];
+    if(!moveRow(item)&&!EQ(item[@"type"],@"退款"))[options addObject:@"二级分类"];
+    if(moveRow(item)){
+        [options addObject:EQ(item[@"type"],@"还款")?@"改为转账":@"记为信用卡还款"];
+        [options addObject:@"手续费"];
+    }
+    if(EQ(item[@"type"],@"支出"))[options addObject:@"优惠券"];
+    [options addObjectsFromArray:@[@"标签",@"账单标记"]];
+    choose(self,@"更多选项",options,^(NSString *v){
+        if(EQ(v,@"二级分类")){[self performSelector:@selector(pickSub) withObject:nil afterDelay:.32];return;}
+        if(EQ(v,@"记为信用卡还款")||EQ(v,@"改为转账")){
+            self->item[@"type"]=EQ(v,@"改为转账")?@"转账":@"还款";
+            self->transferUpward=NO;
+            if(!self.navigationItem.titleView)self.title=self->item[@"type"];
+            [self updateCaption];[self drawBody];return;
+        }
+        if(EQ(v,@"账单标记")){
+            choose(self,v,@[@"正常计入",@"不计收支",@"不计预算",@"不计收支&预算"],^(NSString *flag){self->item[@"flag"]=EQ(flag,@"正常计入")?@"":flag;});return;
+        }
+        NSString *k=EQ(v,@"二级分类")?@"sub":EQ(v,@"手续费")?@"fee":EQ(v,@"优惠券")?@"coupon":@"tags";
+        BOOL num=EQ(k,@"coupon")||EQ(k,@"fee");
+        inputText(self,num?F(@"%@金额（记账金额填实付）",v):v,num?decimal(N(self->item[k])):self->item[k],num,^(NSString *value){
+            if(num){long n=parseAmount(value);if(n<0){notice(self,@"请输入正确的金额",nil);return;}self->item[k]=@(n);}
+            else self->item[k]=value;
+        });
+    });
+}
+- (long)result{
+    long n=parseAmount(digits.length?digits:@"0");
+    return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
+}
+- (void)key:(UIButton *)b{if(easeOn())pop(b);[self pressKey:b.accessibilityLabel];}
+- (void)pressKey:(NSString *)k{
+    [note resignFirstResponder];
+    if(EQ(k,@"完成")){[self save];return;}
+    if(EQ(k,@"删除")){
+        if(digits.length)digits=prefix(digits,digits.length-1);
+        else if(op){digits=decimal(accumulator);op=nil;}
+    }else if(EQ(k,@"清空")){digits=@"";op=nil;}
+    else if(EQ(k,@"+")||EQ(k,@"−")){
+        if(digits.length||!op){long n=[self result];if(n<0||n>999999999999)return;accumulator=n;}
+        op=k;digits=@"";
+    }else if(EQ(k,@".")){if(![digits containsString:@"."])digits=digits.length?F(@"%@.",digits):@"0.";}
+    else{
+        NSString *next=EQ(digits,@"0")?k:F(@"%@%@",digits,k);
+        if(EQ(next,@"00"))next=@"0";
+        if(parseAmount(next)<0)return;digits=next;
+    }
+    [self updateAmount];if(easeOn())pop(amount);
+}
+- (void)altAccount{[self account:nil];}
+- (void)save{
+    if(committed)return;
+    long n=[self result];
+    if(n<1||n>999999999999||N(item[@"fee"])>n+N(item[@"coupon"])){notice(self,@"请核对金额和手续费",nil);return;}
+    if(moveRow(item)&&(!text(item[@"from"]).length||!text(item[@"to"]).length||EQ(item[@"from"],item[@"to"]))){
+        notice(self,@"转出和转入账户不能相同",nil);return;
+    }
+    long refunded=refundedAmount(item);
+    if(refunded&&(!EQ(item[@"type"],@"支出")||n<refunded)){
+        notice(self,@"已有退款关联",@"原支出不能低于已退款金额，也不能改为其他类型。");return;
+    }
+    if(EQ(item[@"type"],@"退款")){
+        NSDictionary *parent=catalog()[@"byId"][item[@"ref"]];
+        long prior=editing?CENTS(catalog()[@"byId"][item[@"id"]]):0;
+        if(parent&&refundedAmount(parent)-prior+n>CENTS(parent)){notice(self,@"退款超过原支出",@"请核对可退金额。");return;}
+    }
+    if(editing&&EQ(prefix(originalTime,16),prefix(item[@"date"],16)))item[@"date"]=originalTime;
+    item[@"amount"]=@(n);item[@"note"]=note.text?:@"";
+    NSDictionary *previous=editing?catalog()[@"byId"][item[@"id"]]:nil;
+    if(editing&&!previous){notice(self,@"账单已变动",@"请返回后重新打开这笔账单。");return;}
+    // A round trip through the segments must not mark an import as edited,
+    // reorder records with equal timestamps or initialize a recipient balance.
+    if(previous&&[item isEqual:previous]){
+        Day=prefix(previous[@"date"],10);lastSavedRecord=previous[@"id"];Tabs.selectedIndex=0;dismissToRoot();return;
+    }
+    NSDictionary *err=shortfall(previous,item);
+    if(err){
+        Choice swap=nil;
+        if(EQ(err[@"name"],item[@"from"])&&!plusRow(item))
+            swap=^(NSString *name){ [self performSelector:@selector(altAccount) withObject:nil afterDelay:.35]; };
+        warnBalance(self,err,swap,nil);
+        return;
+    }
+    NSMutableDictionary *saving=[item mutableCopy];
+    if(editing&&(EQ(item[@"origin"],@"qianji")||item[@"sent"]))saving[@"edited"]=@YES;
+    if(!previous||!EQ(previous[@"category"],item[@"category"])||!EQ(previous[@"sub"],item[@"sub"])||!EQ(previous[@"from"],item[@"from"])||!EQ(previous[@"type"],item[@"type"]))saving[@"accountUse"]=@(N(Book[@"revision"])+1);
+    if(!saveRow(saving,NO)){notice(self,@"未保存",ReadError?:@"请检查本机存储空间。");return;}
+    committed=YES;
+    NSString *message=saveFeedbackTitle(editing,item[@"type"]);
+    if(message)impact();
+    lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
+    refreshPage();
+    [Tabs dismissViewControllerAnimated:YES completion:^{
+        [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message);
+    }];
+}
+@end
+static void openEntry(UIViewController *vc,NSDictionary *record){
+    Entry *entry=[Entry new];entry->item=[record mutableCopy];entry->editing=record!=nil;
+    showSheet(vc,entry);
+}
+@protocol RZRecordClosing
+- (void)returnFromDetail;
+@end
+@interface Detail:LedgerScreen{
+@public NSDictionary *record;
+    UIView *mark,*metaPanel;
+    UILabel *nameLabel,*priceLabel;
+}
+@property(weak) id<RZRecordClosing> flightOwner;
+@end
+@implementation Detail
+- (void)viewDidLoad{
+    [super viewDidLoad];self.title=@"账单详情";
+    if(self.flightOwner)self.navigationItem.leftBarButtonItem=navButton(@"chevron.left",self,@selector(close));
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"编辑" style:0 target:self action:@selector(edit)];
+}
+- (void)close{if(self.flightOwner)[self.flightOwner returnFromDetail];else [super close];}
+- (void)draw{
+    double y=top+24;
+    mark=tile(scroll,(width-56)/2,y,56,categoryOf(record));
+    nameLabel=label(scroll,box(16,y+67,width-32,26),displayRowLabel(record),18,.4,INK,1);
+    priceLabel=label(scroll,box(16,y+95,width-32,48),money(CENTS(record)),36,.55,rowColor(record),1);
+    double fieldY=y+165;
+    metaPanel=block(scroll,box(0,fieldY,width,1),CLEAR,0);y=0;
+    NSDictionary *meta=record[@"extra"];
+    long totalRefund=refundedAmount(record);
+    NSMutableArray *values=[NSMutableArray array];
+    [values addObject:@[@"时间",record[@"date"]]];
+    [values addObject:@[@"类型",record[@"type"]]];
+    if(text(record[@"category"]).length)[values addObject:@[@"一级分类",rowCategoryTitle(record,NO)]];
+    if(text(record[@"sub"]).length)[values addObject:@[@"二级分类",rowCategoryTitle(record,YES)]];
+    [values addObject:@[moveRow(record)?@"转出账户":@"账户",text(record[@"from"]).length?record[@"from"]:@"未指定账户"]];
+    if(text(record[@"to"]).length)[values addObject:@[@"转入账户",record[@"to"]]];
+    if(N(record[@"coupon"])){
+        [values addObject:@[@"优惠前",money(CENTS(record)+N(record[@"coupon"]))]];
+        [values addObject:@[@"优惠券",money(N(record[@"coupon"]))]];
+        [values addObject:@[@"实付",money(CENTS(record))]];
+    }
+    if(N(record[@"fee"]))[values addObject:@[@"手续费",money(N(record[@"fee"]))]];
+    if(totalRefund){
+        [values addObject:@[totalRefund==CENTS(record)?@"已全额退回":@"已部分退回",money(totalRefund)]];
+        [values addObject:@[@"净支出",money(CENTS(record)-totalRefund)]];
+    }
+    if(text(record[@"note"]).length)[values addObject:@[@"备注",record[@"note"]]];
+    if(text(record[@"flag"]).length)[values addObject:@[@"账单标记",record[@"flag"]]];
+    if(text(record[@"tags"]).length)[values addObject:@[@"标签",record[@"tags"]]];
+    for(NSString *k in @[@"账本",@"币种",@"记账者",@"已报销"])if(text(meta[k]).length)[values addObject:@[k,meta[k]]];
+    if(EQ(record[@"origin"],@"qianji")){
+        [values addObject:@[@"来源",record[@"edited"]?@"钱迹 · 本机已编辑":@"钱迹导入"]];
+        if(record[@"external"])[values addObject:@[@"原账单 ID",record[@"id"]]];
+    }else [values addObject:@[@"来源",record[@"sent"]?F(@"%@ · 已回导",appDisplayName()):appDisplayName()]];
+    UIView *card=block(metaPanel,box(17,y,width-34,1),PAPER,21);
+    double yy=0;
+    for(NSArray *pair in values){
+        if(yy)separator(card,15,yy);
+        NSString *v=pair[1];
+        double h=EQ(pair[0],@"备注")?hi(48,24+22*(1+v.length/12)):48;
+        label(card,box(16,yy,84,h),pair[0],15,.1,MUTED,0);
+        UILabel *detail=label(card,box(101,yy+5,width-152,h-10),v,15,.19,INK,2);
+        detail.numberOfLines=0;yy+=h;
+    }
+    card.frame=box(17,y,width-34,yy);y+=yy+15;
+    NSDictionary *original=catalog()[@"byId"][record[@"ref"]];
+    NSArray *links=original?@[original]:catalog()[@"refunded"][record[@"id"]];
+    for(NSDictionary *r in links){
+        NSString *caption=F(@"%@   %@   %@   ›",original?@"查看原支出":@"关联退款",prefix(r[@"date"],10),money(CENTS(r)));
+        UIButton *link=button(metaPanel,box(17,y,width-34,51),caption,INK,15,self,@selector(linked:),0);
+        link.accessibilityLabel=r[@"id"];link.backgroundColor=PAPER;roundView(link,16);y+=61;
+    }
+    if(EQ(record[@"type"],@"支出")&&CENTS(record)>totalRefund){
+        UIButton *refund=button(metaPanel,box(17,y,width-34,51),@"记录退款",GREEN,16,self,@selector(refund),0);
+        refund.backgroundColor=PAPER;roundView(refund,16);y+=61;
+    }
+    if(record[@"source"]){
+        UIButton *source=button(metaPanel,box(17,y,width-34,51),@"查看原表字段",ORANGE,16,self,@selector(sourceFields),0);
+        source.backgroundColor=PAPER;roundView(source,16);y+=61;
+    }
+    UIButton *b=button(metaPanel,box(17,y,width-34,52),@"删除账单",[UIColor systemRedColor],17,self,@selector(askDelete),0);b.backgroundColor=PAPER;roundView(b,18);
+    metaPanel.frame=box(0,fieldY,width,y+60);
+    [self finish:fieldY+y+60];
+}
+- (void)linked:(UIButton *)sender{
+    NSDictionary *r=catalog()[@"byId"][sender.accessibilityLabel];if(r)openDetail(self,r);
+}
+- (void)sourceFields{
+    if(Hidden){notice(self,@"金额已隐藏",@"请先在首页打开金额显示。");return;}
+    NSDictionary *fields=record[@"source"];NSMutableArray *lines=[NSMutableArray new];
+    for(NSString *key in @[@"ID",@"时间",@"账本",@"分类",@"二级分类",@"类型",@"金额",@"币种",@"账户1",@"账户2",@"备注",@"已报销",@"手续费",@"优惠券",@"记账者",@"账单标记",@"标签",@"账单图片",@"关联账单"])
+        if(fields[key])[lines addObject:F(@"%@  %@",key,text(fields[key]).length?fields[key]:@"—")];
+    notice(self,@"来自原始表格",[lines componentsJoinedByString:@"\n"]);
+}
+- (void)refund{
+    Entry *e=[Entry new];NSMutableDictionary *r=newRow();
+    r[@"type"]=@"退款";r[@"ref"]=record[@"id"];r[@"amount"]=@(CENTS(record)-refundedAmount(record));
+    for(NSString *k in @[@"category",@"sub",@"from",@"flag"])r[k]=record[k];
+    e->item=r;showSheet(self,e);
+}
+- (void)edit{openEntry(self,record);}
+- (void)askDelete{
+    for(NSDictionary *other in ROWS)if(EQ(other[@"ref"],record[@"id"])){notice(self,@"有退款关联",@"请先核对关联退款。");return;}
+    UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"删除这笔账单？" message:@"仅删除本机记录。" preferredStyle:0];
+    [ask addAction:[UIAlertAction actionWithTitle:@"确认删除" style:2 handler:^(UIAlertAction *a){
+        NSDictionary *err=shortfall(self->record,nil);
+        if(err){warnBalance(self,err,nil,nil);return;}
+        if(saveRow(self->record,YES)){impact();dismissToRoot();}else notice(self,@"未能删除",ReadError);
+    }]];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[self presentViewController:ask animated:YES completion:nil];
+}
+@end
+static void openDetail(UIViewController *vc,NSDictionary *record){Detail *d=[Detail new];d->record=record;showSheet(vc,d);}
+#import "RecordFlight.h"

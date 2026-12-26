@@ -1,0 +1,39 @@
+.pocket{position:absolute;inset:0;overflow:hidden;isolation:isolate;--g:19px;--head:64px}
+.worth{display:flex;align-items:center;justify-content:space-between;padding:0 25px 13px;position:absolute;top:0;left:0;right:0}
+.worth small{font-size:14px;color:var(--muted);align-self:center}
+.worth .big{font-size:36px;letter-spacing:-1px}.worth .tiny{font-size:30px}
+.worth.short{padding-bottom:4px}.worth.short>div{display:flex;align-items:center;gap:12px}.worth.short .big{font-size:23px}.worth.short small{display:none}
+.pass{--gx:32%;display:block;position:absolute;left:var(--g);right:var(--g);top:0;width:calc(100% - 2 * var(--g));aspect-ratio:1.605;color:white;text-align:left;overflow:hidden;isolation:isolate;touch-action:none;-webkit-touch-callout:none;transform-origin:center 28%;transition:box-shadow .26s;will-change:transform,opacity;border-radius:5.6cqw;
+ box-shadow:0 -1px 2px #0b123016,0 6px 14px -7px #02081472,0 3px 6px #0d18321f}
+.pass:active{opacity:1}
+.pass:after{content:"";position:absolute;inset:0;box-shadow:inset 0 1px 1px #ffffff70,inset 0 -1px 1px #0001,inset 0 0 0 1px #ffffff14;border-radius:inherit;pointer-events:none}
+.pass.pressed{box-shadow:0 6px 20px #0c12283d}
+.pass.lifted{box-shadow:0 11px 37px #0c122875,0 4px 12px #0c122849}
+.pass0{background:linear-gradient(128deg,#12be82 5%,#08a867 40%,#008978)}
+.pass1{background:linear-gradient(133deg,#26a3ff 4%,#076bf4 56%,#1839dc)}
+.pass2{background:linear-gradient(120deg,#3a4051,#171a27 48%,#363d51)}
+.pass3{background:linear-gradient(126deg,#ff9f42,#fa6d37 52%,#e54349)}
+.passArt,.shine{position:absolute;inset:0;height:100%;width:100%;pointer-events:none;z-index:-1}
+.shine{background:radial-gradient(ellipse 70% 160% at var(--gx) 0%,#fff3,transparent);mix-blend-mode:overlay;opacity:.6;transition:opacity .22s}
+.pressed .shine{opacity:1}
+.passHeader{position:absolute;inset:0 5.6% auto;display:flex;align-items:center;gap:10px;height:var(--head);text-shadow:0 1px 1px #0001}
+.passHeader b{font-size:19px;letter-spacing:.2px;font-weight:600}
+.passHeader .contact{width:27px;height:27px;opacity:.94;margin-left:auto}
+.passHeader .chats{width:32px;height:30px}
+.passHeader .i{width:29px;height:29px;stroke-width:1.85}
+.stamp{display:grid;place-items:center;width:27px;height:27px;font-size:20px;font-weight:700;color:#1778f8;background:#fff;border-radius:8px;text-shadow:none;line-height:1}
+.pass:before{content:"";position:absolute;inset:30% 0 0;background:linear-gradient(0deg,#00000038,transparent 87%);z-index:0;pointer-events:none}
+.pass2:before{inset:37% 0 0;background:radial-gradient(ellipse 85% 77% at 14% 82%,#10131f 0%,#111421de 42%,#11142100 87%),linear-gradient(0deg,#090d1899,transparent 74%)}
+.passAmount{position:absolute;left:6%;bottom:10.4%;display:grid;gap:4px;text-shadow:0 1px 3px #0002}
+.passAmount small,.passCount{font-size:13px;letter-spacing:.2px;color:#ffffffdc}
+.passAmount b{font-size:6.7cqw;line-height:1.1;letter-spacing:-.8px;font-weight:570}
+.passCount{position:absolute;right:6%;bottom:11%;font-size:14px}.pass2 .passCount,.pass2 .passAmount{color:#ffedc2}
+.chip{width:10.5%;position:absolute;top:31%;left:6.3%;filter:drop-shadow(0 1px 1px #0003)}
+.footNote{position:absolute;width:100%;color:var(--muted);font-size:13px;text-align:center}
+.passDetails{position:absolute;left:0;right:0;bottom:0;padding:0 var(--inset) calc(var(--dock) + 6px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;opacity:0}
+.passDetails:empty{display:none}.passDetails .section{min-height:56px}.passDetails .row{--row:69px}
+@container(max-width:365px){.pocket{--g:15px}.passHeader b{font-size:17px}.passHeader .i{width:25px}.passHeader .stamp{width:23px;height:23px;font-size:17px}.passHeader .chats{width:27px}}
+@media(max-height:619px) and (max-width:559px){.pocket .pass{aspect-ratio:1.85}.pocket .footNote{display:none}}
+#walletPage{position:absolute;inset:var(--app-header) 0 0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;contain:layout paint}
+#walletPage[aria-hidden="true"],#walletPage:not(.prepared){visibility:hidden;pointer-events:none}
+.passHeader .official img{background:transparent}

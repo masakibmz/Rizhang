@@ -1,0 +1,105 @@
+/* Only the mark positions, numbers and row order change with the month. */
+#morePage:has(.reportPage){overflow-anchor:none;--rSoft:#edf2ff}
+.dark #morePage:has(.reportPage){--rSoft:#222e50}
+.reportPage{touch-action:pan-y;position:relative}
+.rTools,.rMonth,.chartModes{display:flex;align-items:center}
+.rTools{justify-content:space-between;gap:4px;height:52px;margin:2px -3px 0 -11px}
+.rMonth button{height:43px;min-width:37px}
+.rMonth b{font-size:18px;min-width:5.1em;letter-spacing:-.45px;font-weight:650;white-space:nowrap}
+.rMonth .i{width:19px;height:19px;stroke-width:2.2}
+.rMonth b+.i{color:var(--muted);width:15px;height:15px}
+.chartModes{position:relative;padding:3px;isolation:isolate;box-shadow:0 2px 8px var(--shadow),inset 0 0 0 1px var(--glassEdge)}
+.chartModes button{width:41px;height:31px;color:var(--muted)}
+.chartModes .i{width:19px;height:19px}
+.chartModes:before{content:'';inset:3px auto 3px 3px;position:absolute;width:41px;border-radius:50px;z-index:-1;transform:translateX(calc(var(--mode,0)*100%));transition:transform .3s var(--curve);background:var(--rSoft)}
+.chartModes [aria-pressed=true]{color:var(--blue)}
+.reportGraph{--size:clamp(221px,71cqw,295px);height:var(--size);position:relative;margin:1px auto 11px;isolation:isolate}
+.reportGraph:after{content:'';position:absolute;z-index:-1;inset:-7px 0;pointer-events:none;background:radial-gradient(ellipse at 50% 56%,var(--rSoft),transparent 69%);opacity:.8}
+.ringScene{position:relative;display:flex;height:100%;align-items:center;justify-content:center}
+.dial{position:relative;width:var(--size);height:var(--size);touch-action:none;cursor:grab}
+.dial:active{cursor:grabbing}
+.dial .wheelSVG,.dialIcons{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.wheelSVG{color:var(--muted)}
+.arcGroup{filter:drop-shadow(0 4px 4px #17295916)}
+.dialDepth{filter:brightness(.82)}
+.track{stroke:var(--line)}
+.pieceLabel{position:absolute;color:white;line-height:0;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 1.5px #0001)}
+.pieceLabel .i{width:calc(var(--size) * .070);height:calc(var(--size) * .070);stroke-width:2.1}
+.dialRead{position:absolute;inset:24.5%;border-radius:50%;display:flex;flex-direction:column;gap:6px;justify-content:center;align-items:center;background:var(--glass);box-shadow:0 4px 14px #1b39630c,inset 0 0 0 1px var(--glassEdge)}
+.dialRead:disabled{opacity:1}
+.dialAmount{font-size:min(6.7cqw,28px);line-height:1.22;letter-spacing:-1.05px;font-weight:690}
+.dialAmount.long{font-size:min(5.48cqw,23px);letter-spacing:-.85px}
+.dialAmount.tiny{font-size:min(4.55cqw,18px);letter-spacing:-.6px}
+.dialLabel,.dialRead small{color:var(--muted);max-width:88%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dialLabel{font-size:14px;font-weight:590}.dialRead small{font-size:13px;font-weight:480}
+.dialClear{position:absolute;bottom:13px;right:0;width:35px;height:35px;background:var(--fill);border-radius:50%}
+.dialClear .i{width:17px}
+.reportTotals{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));isolation:isolate;background:color-mix(in srgb,var(--tint) 49%,var(--bg));border-radius:22px;padding:5px;margin:0 -4px;box-shadow:inset 0 0 0 1px var(--line)}
+.reportTotals:before{content:'';position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/3);transform:translateX(calc(var(--choice)*100%));border-radius:17px;background:var(--bg);box-shadow:0 2px 8px var(--shadow);z-index:-1;transition:transform .35s var(--curve)}
+.reportTotals button{height:62px;flex-direction:column;gap:6px;min-width:0}
+.reportTotals span{font-size:13px;color:var(--muted);font-weight:510;display:flex;align-items:center;gap:4px}
+.reportTotals strong{font-size:clamp(14px,4.1cqw,17px);font-weight:625;letter-spacing:-.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.reportTotals .large strong{font-size:3.44cqw}
+.reportTotals button[aria-pressed=true] span,.reportTotals button[aria-pressed=true] strong{color:var(--blue)}
+.reportTotals button:nth-child(2)[aria-pressed=true] span,.reportTotals button:nth-child(2)[aria-pressed=true] strong{color:var(--green)}
+.reportPage .section{margin-top:15px;min-height:44px}
+.reportPage .section h2{font-size:19px}
+.reportPage .reportEye{width:39px;margin-right:-8px}.reportPage .reportEye .i{width:19px;height:19px}
+.reportHeading h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.reportHeading small,.reportHeading .end{flex:none}
+.reportHeading.isDetail h2:before{content:'';display:inline-block;background:var(--tone);width:4px;height:16px;vertical-align:-1px;border-radius:3px;margin-right:8px}
+.reportHeading .backRank{color:var(--blue);font-weight:530}
+.reportLists{position:relative;isolation:isolate}
+.reportLists .listOut{position:absolute;left:0;right:0;top:0;pointer-events:none;transform-origin:top}
+.recordRows .row{--row:68px}
+.recordRows .amt{font-size:16px}
+.recordRows .obj{width:39px;height:39px}
+.recordRows .rtext small{font-size:13px}
+.recordRows .row:after{left:53px}
+.ranking{display:flex;flex-direction:column;position:relative}
+.rankRow{--row:67px;gap:12px;border-radius:16px;transition:background-color .21s}
+.rankRow:after{display:none}
+.rankRow .obj{--inkTone:var(--tone)!important;width:39px;height:39px}
+.rankRow .rtext{gap:5px}
+.rankRow .rtext b{display:flex;align-items:baseline;gap:7px}
+.rankRow .rtext small{font-weight:450}
+.rankRow .amt{font-size:16px;letter-spacing:-.3px}
+.rankRow .meter{height:5px;margin:1px 0;width:96%;border-radius:20px;background:var(--line)}
+.rankRow .meter span{width:100%;border-radius:20px;background:var(--tone);transform-origin:left;transition:transform .48s var(--curve)}
+.trendScene{height:100%;padding:15px 0 11px;display:flex;flex-direction:column;gap:10px}
+.chartTop{display:flex;align-items:baseline;justify-content:space-between;width:100%;gap:6px}
+.chartTop span{font-size:18px;font-weight:630}
+.chartTop small{font-size:13px;color:var(--muted)}
+.trendRows{position:relative;flex:1;display:flex;align-items:stretch;justify-content:space-between;isolation:isolate}
+.trendRows:after{content:'';position:absolute;inset:20px 0 36px;z-index:-1;background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%)}
+.trendRows button{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;color:var(--muted);gap:10px}
+.trendRows .pillar{display:block;width:54%;max-width:34px;position:relative;border-radius:9px 9px 4px 4px;background:color-mix(in srgb,var(--blue) 25%,var(--bg));transition:height .48s var(--curve),background .3s}
+.trendRows em{font-style:normal;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;letter-spacing:-.3px}
+.trendRows button b{font-weight:540;font-size:13px;line-height:26px}
+.trendRows button.active{color:var(--blue)}
+.trendRows .active .pillar{background:linear-gradient(165deg,#5f88ff,#2049da);box-shadow:0 3px 8px #3158f02b}
+.trendRows{touch-action:pan-y}
+.trendRows button{touch-action:pan-y;cursor:ew-resize}
+.trendRows button:active{transform:none;opacity:1}
+.barColors{position:absolute;inset:0;border-radius:inherit;display:flex;flex-direction:column-reverse;overflow:hidden;opacity:.53;transition:opacity .18s}
+.barColors i{min-height:0;box-shadow:inset 0 1px 0 #ffffff6e}
+.barColors .secondaryBar{opacity:.38}
+.barColors .pickedBar{opacity:1}
+.trendRows .active .pillar:has(.secondaryBar){background:var(--rSoft)}
+.chartTop small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:65%}
+.reportGraph.unfold .ringScene,.reportGraph.unfold .trendScene{position:absolute;inset:0;pointer-events:none}
+.unfold .arcGroup{visibility:hidden}
+.unfold .ringScene{opacity:var(--ring-visible,0)}
+.unfold .dialIcons{opacity:var(--icons-visible,0)}
+.unfold .dialRead,.unfold .dialClear{transition:none}
+.unfold .dialRead{transform:scale(var(--read-scale,.90))}
+.unfold .trendRows button{transform-origin:center calc(100% - 36px);transition:none}
+.unfold .trendRows .pillar{transition:none}
+.unfold .trendRows .active .pillar{background:transparent;box-shadow:none}
+.unfold .active .barColors{visibility:hidden}
+.unfold .chartTop,.unfold .trendRows:after,.unfold .trendRows .active em,.unfold .trendRows .active b{opacity:var(--appear)}
+.graphFlight{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible;filter:drop-shadow(0 3px 3px #182f5d1a)}
+.active .barColors{opacity:1}
+.trendRows .active b{background:var(--chip);padding:0 8px;border-radius:12px}
+@media(max-width:559px) and (max-height:755px){.reportGraph{--size:clamp(214px,32dvh,255px);margin-bottom:7px}.dialAmount{font-size:min(5.8cqw,23px)}.dialAmount.long{font-size:4.55cqw}.reportTotals button{height:54px}.reportPage .section{margin-top:8px}.rTools{height:45px}.trendRows .pillar{max-height:calc(100% - 57px)}.rankRow{--row:61px}}
+@container(max-width:350px){.rMonth b{font-size:16px}.rMonth button{min-width:31px}.chartModes button,.chartModes:before{width:36px}.reportTotals strong{font-size:3.9cqw}.dialLabel{font-size:13px}.dialRead small{font-size:12px}.rankRow .amt{font-size:15px}}

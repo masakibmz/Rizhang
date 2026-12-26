@@ -1,0 +1,67 @@
+#pragma once
+// All dimensions are UIKit points. The navigation bar and bottom safe area
+// have already been deducted from the available height.
+typedef struct {
+    double pad,w,head,gap,meta,keyGap,keyH,grid,keysY,end;
+} RZEntryLayout;
+static RZEntryLayout entryLayout(double width,double available){
+    RZEntryLayout s={0};
+    s.pad=lo(18,hi(12,round(width*.04)));
+    s.w=width-2*s.pad;
+    s.head=lo(70,hi(46,round(available*.081)));
+    s.meta=lo(44,hi(36,round(available*.057)));
+    s.gap=lo(9,hi(5,round(available*.010)));
+    s.keyGap=lo(7,hi(4,round(available*.0085)));
+    double frame=s.head+2*(s.meta+s.gap)+3*s.keyGap;
+    // Reserve half for categories whenever the minimum key hit area permits.
+    s.keyH=lo(57,hi(available<540?42:44,floor((available*.5-frame)*.5)*.5));
+    s.grid=hi(160,available-frame-4*s.keyH);
+    s.keysY=s.head+s.grid+2*(s.meta+s.gap);
+    s.end=s.keysY+4*s.keyH+3*s.keyGap;
+    return s;
+}
+typedef struct {
+    long cols,rows,visible;
+    double inset,cellW,cellH,icon,caption,gutter;
+} RZCategoryGrid;
+static RZCategoryGrid entryGrid(RZEntryLayout s,long count){
+    RZCategoryGrid g={0};
+    g.inset=s.grid<220?5:7;
+    double h=s.grid-2*g.inset;
+    long maxRows=(long)lo(6,hi(3,floor(h/(s.w<330?57:61))));
+    // "All" takes one normal slot, including on a partial last row.
+    long slots=count+1;
+    g.cols=(slots<=4*maxRows&&(slots%4==0||(count>=12&&count<=15)))?4:5;
+    g.visible=(long)lo(count,g.cols*maxRows-1);
+    g.rows=(g.visible+g.cols)/g.cols;
+    g.cellW=(s.w-2*g.inset)/g.cols;
+    g.cellH=h/g.rows;
+    g.caption=s.w<318||g.cellH<56?16:18;
+    g.gutter=g.cellH<60?2:g.cellH<71?4:5;
+    g.icon=lo(36,lo(g.cellW*.54,hi(24,round(g.cellH*.46))));
+    return g;
+}
+static double entryCellX(RZCategoryGrid g,long index){
+    // A partial last row starts on exactly the same column as all other rows.
+    return g.inset+index%g.cols*g.cellW;
+}
+static double transferIconSide(double height){return lo(52,height*.26);}
+static double transferButtonSide(double height){return lo(56,hi(48,height*.17));}
+static double transferRowCenter(double h){
+    return lo(h*.25,(h-transferButtonSide(h))*.5-(h<210?23:28));
+}
+static double transferArrowAngle(double progress){return 180*progress;}
+// Let the amount borrow space from the category. The chevron belongs to
+// the visible end of the caption, even for a two-character category.
+typedef struct {
+    double icon,name,caret,amountX;
+} RZReadout;
+static RZReadout entryReadout(RZEntryLayout s,double name,double price,int dropdown){
+    double arrow=dropdown?18:0;
+    double natural=lo(46,s.head*.70);
+    double icon=lo(natural,hi(32,natural-(price-s.w*.52)*.38));
+    double room=hi(icon+8+36+arrow,s.w-price-12);
+    double title=lo(name,lo(s.w*.53,room)-icon-8-arrow);
+    double edge=icon+8+title;
+    return (RZReadout){icon,title,edge+3,edge+arrow+10};
+}

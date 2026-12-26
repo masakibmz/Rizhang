@@ -1,0 +1,192 @@
+#pragma once
+#import "ReportGraph.h"
+
+@interface LedgerReport:LedgerScreen<UIGestureRecognizerDelegate>{
+    NSDictionary *grouped;
+    NSArray *ranking,*records,*months,*window;
+    NSString *focus,*period,*monthAnchor,*original;
+    BOOL income,bars,scrubbed;
+    RZGraph *graph;
+    UIView *details,*leaving;
+    RZDateTitle *heading;
+    double start;
+    UISegmentedControl *chartChoice;
+    NSMutableArray *metrics;
+    CGPoint touch;
+}
+@end
+@implementation LedgerReport
+- (void)draw{
+    self.view.backgroundColor=plain();pageHeading(self,@"报告");
+    if(!period||!EQ(monthAnchor,Day)){period=prefix(Day,7);months=nil;focus=nil;}
+    monthAnchor=Day;window=nil;details=leaving=nil;
+    double y=top+68,prevX=lo(186,width-157);
+    monthArrow(scroll,box(7,y,40,44),self,@selector(prev:),-1);
+    heading=dateTitle(scroll,box(47,y,prevX-47,44),YES,self,@selector(pickDay));
+    monthArrow(scroll,box(prevX,y,40,44),self,@selector(prev:),1);
+    chartChoice=[[UISegmentedControl alloc] initWithItems:@[symbol(@"chart.pie",16),symbol(@"chart.bar",16)]];
+    chartChoice.frame=box(width-115,y+4,93,36);chartChoice.selectedSegmentIndex=bars?1:0;
+    [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[scroll addSubview:chartChoice];
+    y+=48;
+    double h=lo(300,width*.71);
+    graph=[[RZGraph alloc]initWithFrame:box(20,y,width-40,h)];graph.opaque=NO;graph.backgroundColor=CLEAR;
+    graph->progress=bars?1:0;[scroll addSubview:graph];
+    graph->clear=tap(graph,box(W(graph)-42,h-50,40,40),@"清除选择",self,@selector(reset),0);
+    roundView(graph->clear,20);graph->clear.backgroundColor=alpha(MUTED,.10);
+    glyph(graph->clear,box(11,11,18,18),@"xmark",13,INK);
+    UILongPressGestureRecognizer *press=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(trackRing:)];
+    press.minimumPressDuration=0;press.delegate=self;[graph addGestureRecognizer:press];
+    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(trackColumns:)];
+    pan.delegate=self;[graph addGestureRecognizer:pan];
+    [scroll.panGestureRecognizer requireGestureRecognizerToFail:press];
+    [scroll.panGestureRecognizer requireGestureRecognizerToFail:pan];
+    UITapGestureRecognizer *click=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(point:)];
+    [click requireGestureRecognizerToFail:press];[graph addGestureRecognizer:click];
+    y+=h+11;
+    UIView *strip=block(scroll,box(18,y,width-36,75),alpha(ORANGE,.07),22);
+    metrics=[NSMutableArray new];double w=(width-46)/3;
+    for(int i=0;i<3;i++){
+       UIButton *b=tap(strip,box(5+i*w,5,w,65),(@[@"支出",@"收入",@"结余"])[i],self,@selector(selectKind:),i);
+       label(b,box(1,7,w-2,20),b.accessibilityLabel,13,.16,MUTED,1);
+       UILabel *v=label(b,box(4,29,w-8,28),@"",16,.44,i==2?INK:receiptTint(i),1);
+       [metrics addObject:v];roundView(b,17);
+    }
+    start=y+88;[self updateMonth];
+}
+- (void)chart{
+    BOOL next=chartChoice.selectedSegmentIndex==1;
+    if(bars==next)return;
+    bars=next;[graph switchGraph:bars];feedback();
+}
+- (void)prev:(UIButton *)b{
+    period=prefix(shift(F(@"%@-01",period),b.tag,YES),7);focus=nil;
+    if(!bars)months=nil;
+    [self updateMonth];feedback();
+}
+- (void)selectKind:(UIButton *)b{
+    if(b.tag==2){openList(self,records,period);return;}
+    if(income!=(b.tag==1))window=nil;
+    income=b.tag==1;focus=nil;[self updateMonth];feedback();
+}
+- (void)updateMonth{
+    if(![months containsObject:period]){
+       NSMutableArray *dates=[NSMutableArray new];
+       for(long j=-5;j<=0;j++)[dates addObject:prefix(shift(F(@"%@-01",period),j,YES),7)];
+       months=dates;window=nil;
+    }
+    if(!window)window=monthWindow(months,income);
+    NSInteger active=[months indexOfObject:period];NSDictionary *month=window[active];
+    [heading displayDate:F(@"%@年%ld月",prefix(period,4),N(piece(period,5,2)))];
+    grouped=month[@"groups"];records=month[@"rows"];ranking=month[@"ranking"];
+    if(focus&&!grouped[focus]&&!(EQ(focus,remainingKey)&&N(month[@"positive"])>7))focus=nil;
+    long n[]={N(month[@"expense"]),N(month[@"income"]),N(month[@"income"])-N(month[@"expense"])};
+    for(int k=0;k<3;k++){
+       UILabel *l=metrics[k];l.text=money(n[k]);l.superview.backgroundColor=(k==(income?1:0))?plain():CLEAR;
+    }
+    graph->data=window;graph->dates=months;graph->active=active;graph->income=income;
+    [graph retarget:focus duration:details?.515:0];[self updateRows];
+}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g{
+    if([g isKindOfClass:[UILongPressGestureRecognizer class]]){
+        return !bars&&graph->progress<.05&&[graph sectorAt:[g locationInView:graph] inner:70]!=nil;
+    }
+    CGPoint v=[(UIPanGestureRecognizer *)g velocityInView:graph];
+    return bars&&graph->progress>.95&&fabs(v.x)>fabs(v.y)*1.2;
+}
+- (void)chooseFocus:(NSString *)key{
+    if(key==focus||EQ(key,focus))return;
+    focus=key;[graph retarget:focus duration:.235];[self updateRows];feedback();
+}
+- (void)trackRing:(UILongPressGestureRecognizer *)g{
+    CGPoint p=[g locationInView:graph];
+    if(g.state==1){
+        original=focus;touch=p;scrubbed=NO;
+        [self chooseFocus:[graph sectorAt:p inner:70]];
+    }else if(g.state==2){
+        if(fabs(p.x-touch.x)>6||fabs(p.y-touch.y)>6)scrubbed=YES;
+        NSString *key=[graph sectorAt:p inner:48];
+        if(key&&scrubbed)[self chooseFocus:key];
+    }else{
+        if(g.state!=3)[self chooseFocus:original];
+        else if(!scrubbed&&EQ(focus,original))[self chooseFocus:nil];
+        original=nil;
+    }
+}
+- (void)column:(long)index key:(NSString *)key{
+    if(!EQ(period,months[index])){
+       period=months[index];focus=key;[self updateMonth];feedback();
+    }else if(key)[self chooseFocus:EQ(key,focus)?nil:key];
+}
+- (void)trackColumns:(UIPanGestureRecognizer *)g{
+    if(g.state<=3)[self column:[graph columnAt:[g locationInView:graph]] key:nil];
+}
+- (void)point:(UIGestureRecognizer *)g{
+    CGPoint p=[g locationInView:graph];[graph finishAnimations];
+    if(bars){[self column:[graph columnAt:p] key:[graph barPartAt:p]];return;}
+    double x=p.x-W(graph)*.5,y=p.y-H(graph)*.5;
+    if(x*x+y*y<H(graph)*H(graph)*.065){
+        if(focus)[self full];
+        else{
+           NSArray *items=window[graph->active][@"included"];
+           if(items.count)openList(self,items,income?@"本月收入":@"本月支出");
+        }
+        return;
+    }
+    NSString *key=[graph sectorAt:p inner:70];if(key)[self chooseFocus:EQ(key,focus)?nil:key];
+}
+- (void)pick:(UIButton *)btn{
+    if(btn.tag<0||btn.tag>=ranking.count)return;
+    [self chooseFocus:ranking[btn.tag]];
+    if(scroll.contentOffset.y>start)[scroll setContentOffset:(CGPoint){0,lo(scrollLimit(scroll),start-6)} animated:easeOn()];
+}
+- (void)reset{[self chooseFocus:nil];}
+- (NSDictionary *)section{
+    if(!focus)return nil;
+    for(NSDictionary *p in graph->parts)if(EQ(p[@"name"],focus))return p;
+    return grouped[focus];
+}
+- (void)full{openList(self,[self section][@"rows"],reportTitle(focus,income));}
+- (void)updateRows{
+   [leaving removeFromSuperview];leaving=details;
+   details=block(scroll,box(0,start,width,100),CLEAR,0);
+   double y=51;
+   label(details,box(22,1,width-165,43),focus?F(@"%@明细",reportTitle(focus,income)):income?@"收入分类":@"支出分类",19,.48,INK,0);
+   if(focus){
+     NSArray *rs=[self section][@"rows"];
+     button(details,box(width-131,2,115,42),@"全部分类",ORANGE,15,self,@selector(reset),0);
+     for(int j=0;j<rs.count&&j<12;j++){
+       UIView *base=block(details,box(6,y,width-12,69),CLEAR,0);
+       [self row:rs[j] inView:base offset:0 split:j>0];y+=69;
+     }
+     if(rs.count>12){button(details,box(18,y,width-36,48),F(@"全部 %lu 笔",rs.count),ORANGE,15,self,@selector(full),0);y+=48;}
+   }else{
+     if(!ranking.count){label(details,box(20,y,width-40,50),@"本月暂无记录",15,.12,MUTED,1);y+=50;}
+     long j=0;double total=N(window[graph->active][@"total"]);
+     for(NSString *c in ranking){
+       long value=N(grouped[c][@"v"]);double frac=hi(0,value)/hi(1,total);
+       UIButton *b=tap(details,box(18,y,width-36,68),reportTitle(c,income),self,@selector(pick:),j);
+       UIColor *color=rgb(dialInk(c));
+       tile(b,3,14,39,c);
+       label(b,box(55,9,width-212,25),F(@"%@   %.1f%%",reportTitle(c,income),frac*100),15,.3,INK,0);
+       block(b,box(55,43,width-218,5),alpha(MUTED,.15),2.5);
+       if(frac>0)block(b,box(55,43,(width-218)*frac,5),color,2.5);
+       label(b,box(W(b)-115,14,112,36),money(value),16,.4,receiptTint(income),2);
+       y+=68;j++;
+     }
+   }
+   details.frame=box(0,start,width,hi(48,y));[self finish:start+y];
+   UIView *out=leaving,*incoming=details;out.userInteractionEnabled=NO;
+   if(!out||!easeOn()){[out removeFromSuperview];leaving=nil;return;}
+   double direction=focus?1:-1;
+   [UIView animateWithDuration:.145 animations:^{out.alpha=0;out.transform=transform(0,.987,0,-11*direction);}
+        completion:^(BOOL ok){[out removeFromSuperview];if(self->leaving==out)self->leaving=nil;}];
+   long i=0;
+   for(UIView *v in incoming.subviews){
+       if(i>=9)break;
+       v.alpha=0;v.transform=transform(0,1,0,19*direction);
+       [UIView animateWithDuration:.31 delay:.045+.018*lo(i,5) usingSpringWithDamping:.91 initialSpringVelocity:0 options:6 animations:^{
+           v.alpha=1;v.transform=transform(0,1,0,0);
+       } completion:nil];i++;
+   }
+}
+@end

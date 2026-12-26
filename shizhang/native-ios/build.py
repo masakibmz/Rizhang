@@ -1,0 +1,118 @@
+"""Build an ARM64 preview package. Developer provisioning and signing are performed in Sideloadly."""
+from pathlib import Path
+import os, tempfile, subprocess, zipfile, struct, stat, shutil, plistlib, json, sys
+root=Path(__file__).resolve().parent.parent
+work=Path(tempfile.gettempdir())/'shizhang-build-tools'
+work.mkdir(exist_ok=True)
+zig=os.environ.get('ZIG') or shutil.which('zig') or str(work/'ziglang'/'zig.exe')
+app=work/'native-package'/'Payload'/'Shizhang.app'
+app.mkdir(exist_ok=True,parents=True)
+art=work/'RZAssets'
+subprocess.run(['node','native-ios/assets.mjs',art],cwd=root,check=True)
+# Keep the original app ID, executable and data directory for in-place upgrades.
+brand=json.loads(subprocess.check_output(['node','preview-ios/assets.mjs',app],cwd=root))
+icons=brand['icons']
+icon_files=[f'{stem}@{scale}x.png' for stem in icons for scale in (2,3)]
+syslibs={
+    'System':('/usr/lib/libSystem.B.dylib','__Block_object_assign __Block_object_dispose __NSConcreteStackBlock __NSConcreteGlobalBlock ___stack_chk_guard ___stack_chk_fail _memcpy _memset _sin _cos _atan2 _round _floor _fabs ___sincos_stret _bzero _memmove _memcmp dyld_stub_binder',''),
+    'objc':('/usr/lib/libobjc.A.dylib','__objc_empty_cache _objc_alloc _objc_alloc_init _objc_autoreleasePoolPop _objc_autoreleasePoolPush _objc_autoreleaseReturnValue _objc_getProperty _objc_msgSend _objc_msgSendSuper2 _objc_release _objc_retain _objc_retainAutoreleasedReturnValue _objc_retainBlock _objc_setProperty_atomic _objc_storeStrong _objc_unsafeClaimAutoreleasedReturnValue _objc_retainAutoreleaseReturnValue _objc_retainAutorelease _objc_autorelease _objc_retainAutoreleaseReturnValue _objc_enumerationMutation _objc_copyWeak _objc_storeWeak _objc_loadWeakRetained _objc_initWeak _objc_destroyWeak _objc_opt_class _objc_opt_isKindOfClass _objc_opt_new _objc_opt_respondsToSelector _objc_opt_self _objc_opt_respondsToSelector _objc_setProperty_nonatomic _objc_setProperty_nonatomic_copy _objc_setProperty_atomic_copy','NSObject'),
+    'CoreFoundation':('', '___CFConstantStringClassReference', ''),
+    'Foundation':('', '_NSLog _NSClassFromString _NSTemporaryDirectory _NSURLIsExcludedFromBackupKey','NSArray NSBundle NSFileManager NSNumber NSString NSURL NSDictionary NSProcessInfo NSMutableArray NSMutableDictionary NSMutableString NSRunLoop NSJSONSerialization NSData NSDate NSDateFormatter NSLocale NSUUID NSCalendar NSXMLParser NSMutableData NSSet NSMutableSet NSCharacterSet NSThread NSOperationQueue'),
+    'UIKit':('', '_UIApplicationMain _UIAccessibilityIsReduceMotionEnabled','UIActivityViewController UIButton UIColor UIFont UIImage UIImageSymbolConfiguration UIImageView UILabel UIResponder UIScreen UIView UIViewController UIVisualEffectView UIWindow UIScrollView UIControl UIGestureRecognizer UIPanGestureRecognizer UIPinchGestureRecognizer UITapGestureRecognizer UILongPressGestureRecognizer UISwitch UISlider UITab UITabBarController UITabBarItem UIBarButtonItem UINavigationController UIButtonConfiguration UIDatePicker UITextField UISegmentedControl UISearchBar UIAlertController UIAlertAction UISelectionFeedbackGenerator UIImpactFeedbackGenerator UIBezierPath UIDocumentPickerViewController UIActivityIndicatorView UITableView UITableViewCell'),
+    'z':('/usr/lib/libz.1.dylib','_inflate _inflateEnd _inflateInit2_ _zlibVersion _crc32',''),
+    'QuartzCore':('', '_CACurrentMediaTime', 'CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
+    'UniformTypeIdentifiers':('', '', 'UTType')
+}
+syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2])
+# ARC cleanup for weak references captured by the native swipe actions.
+for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
+    path,functions,classes=syslibs[library]
+    syslibs[library]=(path,functions+' '+symbol,classes)
+syslibs['UIKit']=('',syslibs['UIKit'][1],syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UISwipeGestureRecognizer')
+# Text-based API interfaces for the linker only. No framework code is redistributed.
+for name,(path,func,classes) in syslibs.items():
+    path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
+    symbols=list(dict.fromkeys(func.split()))+[prefix+c for prefix in ('_OBJC_CLASS_$_','_OBJC_METACLASS_$_') for c in classes.split()]
+    (work/('lib'+name+'.tbd')).write_text("""--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios ]
+install-name: '"""+path+"""'
+current-version: 1
+exports:
+  - targets: [ arm64-ios ]
+    symbols: [ """+', '.join(symbols)+""" ]
+...
+""",encoding='ascii')
+def run(*args):
+    subprocess.run([zig,'cc','-target','aarch64-ios.16.0',*args],cwd=root,check=True)
+run('-Oz','-g0','-fobjc-arc','-fblocks','-Werror','-c','native-ios/Main.m','-o',work/'App.o')
+# Use LLVM's Mach-O linker. Leave room for load commands and supply a
+# replaceable ad hoc signature. The provisioning signature is added on install.
+lld=os.environ.get('LLD') or shutil.which('ld64.lld') or str(work/'rust-lld.exe')
+driver=[lld] if Path(lld).stem=='ld64.lld' else [lld,'-flavor','darwin']
+subprocess.run([*driver,'-arch','arm64','-platform_version','ios','16.0','26.0',
+                '-headerpad','0x1000','-adhoc_codesign','-fixup_chains','-L'+str(work),
+                work/'App.o',*['-l'+n for n in syslibs],'-o',app/'Shizhang'],check=True)
+binary=(app/'Shizhang').read_bytes()
+magic,cpu,sub,kind,count=struct.unpack_from('<5I',binary)
+assert (magic,cpu,kind)==(0xfeedfacf,0x100000c,2)
+# Catch mismatched Objective-C getter declarations before installing a new build.
+assert b'\0hidden\0' not in binary, 'UIView visibility getter must be isHidden'
+assert b'UITabBarController' in binary and b'WKWebView' not in binary
+# Inspect the emitted protocol metadata, not just the delegate class name in Info.plist.
+for required in (b'UISceneDelegate', b'UIWindowSceneDelegate', b'UIApplicationDelegate'):
+    assert b'\x00'+required+b'\x00' in binary, 'Missing UIKit protocol '+required.decode()
+pos=32
+linked=[]
+platform=0
+text_start=None
+signature=None
+for _ in range(count):
+    cmd,size=struct.unpack_from('<II',binary,pos)
+    if cmd==0x19 and binary[pos+8:pos+24].rstrip(b'\0')==b'__TEXT':
+        text_start=struct.unpack_from('<I',binary,pos+72+48)[0]
+    if cmd==0x1d:signature=struct.unpack_from('<II',binary,pos+8)
+    if cmd==0x32:platform=struct.unpack_from('<I',binary,pos+8)[0]
+    if cmd==0xc:linked.append(binary[pos+24:pos+size].split(b'\0')[0].decode())
+    pos+=size
+assert platform==2 and len(linked)>=5 and not any('WebKit' in n or 'JavaScript' in n for n in linked),(platform,linked)
+assert text_start and text_start-pos>=4096, 'Insufficient header padding'
+assert signature and sum(signature)==len(binary), 'Missing code signature at end of binary'
+offset,length=signature
+magic,superblob_length,blobs=struct.unpack_from('>III',binary,offset)
+assert magic==0xfade0cc0 and superblob_length<=length and blobs>0
+print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length,'bytes')
+print('ARM64 iOS executable',len(binary),linked)
+info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
+    CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.8',CFBundleVersion='20',
+    LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
+    UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
+    UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
+        'UIApplicationSupportsMultipleScenes':False,
+        'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[
+            {'UISceneConfigurationName':'Ledger','UISceneDelegateClassName':'LedgerSceneDelegate'}]}},
+    UILaunchScreen={},UIViewControllerBasedStatusBarAppearance=True,UIStatusBarStyle='UIStatusBarStyleLightContent',
+    CFBundleIcons={'CFBundlePrimaryIcon':{'CFBundleIconFiles':icons,'UIPrerenderedIcon':True}})
+(app/'Info.plist').write_bytes(plistlib.dumps(info))
+if '--compile-only' in sys.argv:sys.exit(0)
+with tempfile.TemporaryDirectory(dir=work) as build:
+    dst=Path(build)/'Payload'/'Shizhang.app'
+    dst.mkdir(parents=True)
+    for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
+        shutil.copyfile(app/f,dst/f)
+    for resource in art.iterdir():
+        if resource.suffix in ('.png','.json','.txt'):shutil.copyfile(resource,dst/resource.name)
+    output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
+    output_dir.mkdir(parents=True,exist_ok=True)
+    package=output_dir/('Rizhang-Native-'+info['CFBundleShortVersionString']+'-b'+info['CFBundleVersion']+'.ipa')
+    with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
+        for f in dst.rglob('*'):
+            if not f.is_file():continue
+            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','')
+            entry=zipfile.ZipInfo(f.relative_to(build).as_posix(),(2026,1,1,0,0,0))
+            entry.create_system=3
+            entry.external_attr=(stat.S_IFREG | (0o755 if f.name=='Shizhang' else 0o644))<<16
+            z.writestr(entry,f.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(package) as z:assert z.testzip()==None
+    print(package.name,package.stat().st_size)

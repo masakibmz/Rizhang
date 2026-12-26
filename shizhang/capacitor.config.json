@@ -1,0 +1,7 @@
+{
+  "appId":"app.shizhang.pocketledger",
+  "appName":"日账",
+  "webDir":"dist",
+  "backgroundColor":"#F5F5F8",
+  "ios":{"contentInset":"never","scrollEnabled":false}
+}

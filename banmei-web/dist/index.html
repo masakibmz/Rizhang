@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f2f6ff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="半枚">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>半枚 · 记账</title>
+<link href="icon.png" rel="icon">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="panels.css">
+<link rel="stylesheet" href="wallet.css">
+<link rel="stylesheet" href="spotlight.css">
+<link rel="stylesheet" href="categories.css">
+<link rel="stylesheet" href="controls.css">
+<link rel="stylesheet" href="card-effects.css">
+<link rel="stylesheet" href="balance.css">
+<script defer src="balance.js"></script>
+<script defer src="card-effects.js"></script>
+<script defer src="brands.js"></script>
+<script defer src="frequency.js"></script>
+<script defer src="catalogue.js"></script>
+<script defer src="accounts.js"></script>
+<script defer src="surfaces.js"></script>
+<script defer src="pickers.js"></script>
+<script defer src="wallet.js"></script>
+<script defer src="record.js"></script>
+<script defer src="editor.js"></script>
+<script defer src="spotlight.js"></script>
+<link rel="stylesheet" href="report.css">
+<link rel="stylesheet" href="polish.css">
+<script defer src="report-rows.js"></script>
+<script defer src="report-transition.js"></script>
+<script defer src="report.js"></script>
+<script defer src="accent.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<div id="phone">
+<div id="screen">
+  <div class="status" aria-hidden="true"><b>9:41</b><div class="island"></div><svg viewBox="0 0 70 14" fill="currentColor"><path d="M0 9q0-1 1-1h1.5q1 0 1 1v3H0zM5 7q0-1 1-1h1.5q1 0 1 1v5H5zM10 5q0-1 1-1h1.5q1 0 1 1v7H10zM15 2q0-1 1-1h1.5q1 0 1 1v10H15zM24 4.1q8-7 16 0l-2 2q-6-5-12 0zM27 7.3q5-4.5 10 0l-2 2q-3-2.7-6 0zM30 10.5q2-2 4 0l-2 2.3z"/><rect x="45.5" y="1" width="22" height="11.5" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="47" y="2.5" width="19" height="8.5" rx="2"/><path opacity=".5" d="M69 4.5q3 2 0 4z"/></svg></div>
+  <main id="app">
+    <header><div id="title"></div><div class="actions glass"><button data-act="search" aria-label="搜索账单"><svg class="i"><use href="symbols.svg#Search"/></svg></button><button data-act="prefs" aria-label="更多设置"><svg class="i"><use href="symbols.svg#Ellipsis"/></svg></button></div></header>
+    <section id="ledger">
+      <div id="summary" aria-label="最近一笔"></div>
+      <div id="stage"><div id="month"></div><div id="day"></div><div id="flight"></div></div>
+    </section>
+    <section id="morePage" hidden></section>
+    <section id="walletPage" inert aria-hidden="true"></section>
+    <div class="bottom"><nav class="glass" aria-label="主要功能"></nav><button class="add" aria-label="记一笔" data-act="add"><svg class="i"><use href="symbols.svg#Plus"/></svg></button></div>
+  </main>
+  <div id="overlay" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+  <div id="toast" role="status"></div>
+  <div class="homebar"></div>
+</div>
+</div>
+</body>
+</html>

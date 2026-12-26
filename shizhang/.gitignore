@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.xlsx
+*.csv
+*.xls
+*.ipa
+*.p12
+*.mobileprovision
+*.log
+*.local
+.DS_Store
+reports/
+

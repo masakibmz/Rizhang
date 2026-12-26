@@ -1,0 +1,242 @@
+#pragma once
+#if defined(GNUSTEP)
+#import <Foundation/Foundation.h>
+#else
+#import "Platform.h"
+#endif
+#define F(...) [NSString stringWithFormat:__VA_ARGS__]
+#define EQ(a,b) [(a) isEqualToString:(b)]
+#define N(k) [(k) integerValue]
+#define ROWS ((NSArray *)Book[@"rows"])
+#define CENTS(r) N((r)[@"amount"])
+typedef struct { NSInteger in,out; } Totals;
+static NSDictionary *Book;
+static NSString *Day,*Review,*ReadError;
+static NSURL *LedgerDirectory;
+static BOOL Demo=NO,Hidden=NO;
+static long Generation=0;
+static NSString *prefix(NSString *s,NSUInteger n){return s.length>=n?[s substringToIndex:n]:s;}
+static NSString *text(id s){return [s isKindOfClass:[NSString class]]?s:@"";}
+static NSString *piece(NSString *s,NSUInteger i,NSUInteger len){
+    return s.length>=i+len?[s substringWithRange:(NSRange){i,len}]:@"";
+}
+static NSDateFormatter *dateFormat(NSString *pattern){
+    // Import runs on a background queue. Each thread has its own formatters.
+    NSMutableDictionary *thread=[[NSThread currentThread] threadDictionary];
+    NSMutableDictionary *formats=thread[@"shizhang.dateFormats"];
+    if(!formats){formats=[NSMutableDictionary new];thread[@"shizhang.dateFormats"]=formats;}
+    NSDateFormatter *f=formats[pattern];
+    if(!f){
+        f=[NSDateFormatter new];f.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];f.dateFormat=pattern;formats[pattern]=f;
+    }
+    return f;
+}
+static NSString *dateOf(NSDate *date){return [dateFormat(@"yyyy-MM-dd") stringFromDate:date];}
+static NSString *today(void){return dateOf([NSDate date]);}
+static NSString *stamp(NSDate *date){return [dateFormat(@"yyyy-MM-dd HH:mm:ss") stringFromDate:date];}
+static NSDate *toDate(NSString *s){return [dateFormat(s.length>10?@"yyyy-MM-dd HH:mm:ss":@"yyyy-MM-dd") dateFromString:s];}
+static NSString *shift(NSString *day,long n,BOOL months){
+    NSDate *d=toDate(months?F(@"%@-01",prefix(day,7)):day);
+    if(!d)return today();
+    NSDate *next=[[NSCalendar currentCalendar] dateByAddingUnit:months?8:16 value:n toDate:d options:0];
+    return dateOf(next?:d);
+}
+static NSString *dayName(NSString *s){
+    if(EQ(s,today()))return @"今天";if(EQ(s,shift(today(),-1,NO)))return @"昨天";
+    if(EQ(s,shift(today(),1,NO)))return @"明天";
+    return F(@"%ld月%ld日",(long)N(piece(s,5,2)),(long)N(piece(s,8,2)));
+}
+static NSString *weekday(NSString *d) {
+    NSInteger num=N([dateFormat(@"e") stringFromDate:toDate(d)]);
+    return (@[@"周日",@"周一",@"周二",@"周三",@"周四",@"周五",@"周六"])[num>0&&num<=7?num-1:0];
+}
+static NSString *decimal(NSInteger n){
+    long long a=n<0?-n:n;
+    return F(@"%@%lld.%02lld",n<0?@"-":@"",a/100,a%100);
+}
+static NSString *money(NSInteger n){
+    if(Hidden)return @"¥ ••••";
+    long long a=n<0?-n:n;
+    NSString *s=F(@"%lld",a/100);
+    for(long i=(long)s.length-3;i>0;i-=3)s=F(@"%@,%@",[s substringToIndex:i],[s substringFromIndex:i]);
+    return F(@"%@¥%@.%02lld",n<0?@"−":@"",s,a%100);
+}
+static NSInteger parseAmount(NSString *s){
+    if(!s.length)return -1;
+    NSInteger n=0;int digits=0,places=-1;
+    for(NSUInteger i=0;i<s.length;i++){
+        unichar c=[s characterAtIndex:i];
+        if(c=='.'&&places<0){places=0;continue;}
+        if(c<'0'||c>'9'||places>=2||n>999999999999L)return -1;
+        n=n*10+c-'0';digits++;if(places>=0)places++;
+    }
+    if(places<1)n*=100;else if(places==1)n*=10;
+    return digits&&n<=999999999999L?n:-1;
+}
+static BOOL moveRow(NSDictionary *r){return EQ(r[@"type"],@"转账")||EQ(r[@"type"],@"还款");}
+static BOOL plusRow(NSDictionary *r){return EQ(r[@"type"],@"收入")||EQ(r[@"type"],@"退款");}
+static NSString *rowLabel(NSDictionary *r){
+    if(moveRow(r)||EQ(r[@"type"],@"退款"))return r[@"type"];
+    return text(r[@"sub"]).length?r[@"sub"]:text(r[@"category"]).length?r[@"category"]:r[@"type"];
+}
+static NSInteger spending(NSDictionary *r,BOOL forBudget){
+    if([r[@"flag"] containsString:forBudget?@"预算":@"收支"]||EQ(r[@"type"],@"收入"))return 0;
+    if(moveRow(r))return N(r[@"fee"]);
+    return EQ(r[@"type"],@"退款")?-CENTS(r):CENTS(r);
+}
+static Totals sum(NSArray *rows,NSString *match){
+    Totals t={0,0};
+    for(NSDictionary *r in rows){
+        if(match.length&&![r[@"date"] hasPrefix:match])continue;
+        t.out+=spending(r,NO);
+        if(EQ(r[@"type"],@"收入")&&![r[@"flag"] containsString:@"收支"])t.in+=CENTS(r);
+    }
+    return t;
+}
+static NSInteger balanceChange(NSDictionary *r,NSString *account){
+    NSInteger v=EQ(r[@"from"],account)?(plusRow(r)?CENTS(r):-CENTS(r)):0;
+    return v+(moveRow(r)&&EQ(r[@"to"],account)?CENTS(r)+N(r[@"coupon"])-N(r[@"fee"]):0);
+}
+static NSArray *sortedRows(NSArray *rows){
+    // Stable sort keeps both distinct IDs and their original order when seconds coincide.
+    return [rows sortedArrayWithOptions:16 usingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [b[@"date"] compare:a[@"date"]];}];
+}
+static NSArray *rowsFor(NSString *match){
+    NSMutableArray *selected=[NSMutableArray new];
+    for(NSDictionary *r in ROWS)if([r[@"date"] hasPrefix:match])[selected addObject:r];
+    return selected;
+}
+static NSDictionary *blankBook(void){
+    return @{@"format":@"shizhang-v1",@"revision":@0,@"budget":@0,@"rows":[NSArray array],@"history":[NSArray array],@"theme":@"auto",@"account":@"",@"balances":[NSDictionary new]};
+}
+static NSMutableDictionary *newRow(void){
+    return [@{@"id":[[NSUUID UUID] UUIDString],@"origin":@"local",@"type":@"支出",@"date":stamp([NSDate date]),@"amount":@0,@"category":@"餐饮",@"sub":@"",@"from":@"",@"to":@"",@"note":@"",@"flag":@"",@"fee":@0,@"coupon":@0,@"tags":@"",@"image":@"",@"ref":@""} mutableCopy];
+}
+static BOOL validBook(id b){
+    if(![b isKindOfClass:[NSDictionary class]]||!EQ(text(b[@"format"]),@"shizhang-v1")||![b[@"rows"] isKindOfClass:[NSArray class]]
+       ||![b[@"revision"] isKindOfClass:[NSNumber class]]||![b[@"budget"] isKindOfClass:[NSNumber class]]||![b[@"history"] isKindOfClass:[NSArray class]]
+       ||![b[@"balances"] isKindOfClass:[NSDictionary class]]||![b[@"account"] isKindOfClass:[NSString class]]||![@[@"auto",@"light",@"dark"] containsObject:b[@"theme"]])return NO;
+    NSMutableDictionary *ids=[NSMutableDictionary new];
+    for(NSDictionary *r in b[@"rows"]){
+        if(![r isKindOfClass:[NSDictionary class]])return NO;
+        for(NSString *key in @[@"id",@"origin",@"type",@"date",@"category",@"sub",@"from",@"to",@"note",@"flag",@"tags",@"image",@"ref"])
+            if(![r[key] isKindOfClass:[NSString class]])return NO;
+        for(NSString *key in @[@"amount",@"fee",@"coupon"])
+            if(![r[key] isKindOfClass:[NSNumber class]]||N(r[key])<0||N(r[key])>999999999999L)return NO;
+        if(r[@"extra"]&&![r[@"extra"] isKindOfClass:[NSDictionary class]])return NO;
+        if(r[@"source"]&&![r[@"source"] isKindOfClass:[NSDictionary class]])return NO;
+        if(!text(r[@"id"]).length||ids[r[@"id"]]||text(r[@"date"]).length!=19||
+           ![@[@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"] containsObject:r[@"type"]])return NO;
+        ids[r[@"id"]]=@1;
+    }
+    for(NSDictionary *h in b[@"history"]){
+        if(![h isKindOfClass:[NSDictionary class]]||![h[@"name"] isKindOfClass:[NSString class]]||
+           ![h[@"date"] isKindOfClass:[NSString class]]||![h[@"count"] isKindOfClass:[NSNumber class]])return NO;
+    }
+    return YES;
+}
+static NSURL *slot(long revision){return [LedgerDirectory URLByAppendingPathComponent:F(@"ledger-%ld.json",revision%2)];}
+static NSDictionary *demoBook(void){
+    NSMutableDictionary *b=[blankBook() mutableCopy];
+    NSMutableArray *items=[NSMutableArray new];
+    NSArray *samples=@[
+      @[@0,@"12:38",@"餐饮",@"午餐",@3250,@"微信支付",@"照烧鸡腿饭"],
+      @[@0,@"09:10",@"咖啡",@"",@1690,@"支付宝",@"冰拿铁"],
+      @[@0,@"08:27",@"交通",@"地铁",@450,@"支付宝",@""],
+      @[@1,@"21:22",@"购物",@"日用",@12600,@"招商银行",@""],
+      @[@1,@"18:05",@"餐饮",@"晚餐",@5860,@"微信支付",@""],
+      @[@2,@"13:30",@"居家",@"房租",@125000,@"招商银行",@""],
+      @[@3,@"16:40",@"娱乐",@"电影",@7200,@"支付宝",@""],
+      @[@4,@"10:18",@"工资",@"",@920000,@"招商银行",@"本月工资"],
+      @[@5,@"12:20",@"购物",@"衣服",@28200,@"支付宝",@""],
+      @[@6,@"17:12",@"交通",@"高铁",@19200,@"微信支付",@""],
+      @[@7,@"09:15",@"餐饮",@"早餐",@1480,@"现金",@""]
+    ];
+    for(NSArray *v in samples){
+        NSMutableDictionary *r=newRow();
+        [r addEntriesFromDictionary:@{@"date":F(@"%@ %@:00",shift(Day,-N(v[0]),NO),v[1]),@"category":v[2],@"sub":v[3],@"amount":v[4],@"from":v[5],@"note":v[6]}];
+        if(EQ(v[2],@"工资"))r[@"type"]=@"收入";
+        [items addObject:r];
+    }
+    for(int i=9;i<26;i+=2){
+        NSMutableDictionary *r=newRow();
+        r[@"category"]=(@[@"学习",@"咖啡",@"餐饮",@"交通",@"运动",@"娱乐",@"购物"])[i%7];r[@"date"]=F(@"%@ 10:10:00",shift(Day,-i,NO));r[@"from"]=@"支付宝";r[@"amount"]=@(i*531);
+        [items addObject:r];
+    }
+    for(int i=1;i<6;i++)for(int j=0;j<2;j++){
+        NSMutableDictionary *r=newRow();r[@"from"]=@"招商银行";r[@"date"]=F(@"%@ 09:32:00",shift(Day,-i,YES));
+        r[@"type"]=j?@"收入":@"支出";r[@"category"]=j?@"工资":@"居家";
+        r[@"amount"]=j?(@[@800000,@720000,@930000,@685000,@783000])[i-1]:(@[@412000,@351900,@498200,@243600,@306700])[i-1];
+        [items addObject:r];
+    }
+    b[@"rows"]=sortedRows(items);b[@"budget"]=@480000;b[@"theme"]=[Review hasPrefix:@"dark"]?@"dark":@"light";
+    return b;
+}
+static void loadLedger(void){
+    Day=today();
+    Review=[NSProcessInfo processInfo].environment[@"SHIZHANG_REVIEW"]?:@"";
+    Demo=[Review hasPrefix:@"light-"]||[Review hasPrefix:@"dark-"];
+    if(Demo){Book=demoBook();return;}
+    Book=blankBook();
+    NSFileManager *fm=[NSFileManager defaultManager];
+    LedgerDirectory=[[[fm URLsForDirectory:14 inDomains:1] firstObject] URLByAppendingPathComponent:@"Shizhang"];
+    if(!LedgerDirectory||![fm createDirectoryAtURL:LedgerDirectory withIntermediateDirectories:YES attributes:nil error:0]||
+       ![LedgerDirectory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:0]){
+        ReadError=@"无法打开本机账本，已暂停写入。请勿卸载应用。";return;
+    }
+    BOOL found=NO,valid=NO;
+    for(int k=0;k<2;k++){
+        if(![fm fileExistsAtPath:slot(k).path])continue;
+        found=YES;NSData *raw=[NSData dataWithContentsOfURL:slot(k)];
+        NSDictionary *b=raw?[NSJSONSerialization JSONObjectWithData:raw options:0 error:0]:nil;
+        if(validBook(b)&&(!valid||N(b[@"revision"])>N(Book[@"revision"]))){Book=b;valid=YES;}
+    }
+    if(found&&!valid)ReadError=@"账本无法读取。已停止写入以保护原文件。";
+}
+static BOOL commit(NSDictionary *patch){
+    if(ReadError)return NO;
+    NSMutableDictionary *next=[Book mutableCopy];[next addEntriesFromDictionary:patch];
+    long rev=N(Book[@"revision"])+1;next[@"revision"]=@(rev);
+    if(!validBook(next))return NO;
+    if(!Demo){
+        NSData *data=[NSJSONSerialization dataWithJSONObject:next options:0 error:0];
+        if(!data||![data writeToURL:slot(rev) atomically:YES])return NO;
+        NSData *readBack=[NSData dataWithContentsOfURL:slot(rev)];
+        if(![data isEqualToData:readBack])return NO;
+        if(patch[@"history"]){
+            // Imports are infrequent. Re-open the committed snapshot and check all
+            // cells before publishing it to the UI; leave the previous slot intact.
+            NSDictionary *disk=[NSJSONSerialization JSONObjectWithData:readBack options:0 error:0];
+            if(!validBook(disk)||![disk isEqual:next]){
+                [[NSFileManager defaultManager] removeItemAtURL:slot(rev) error:0];
+                return NO;
+            }
+        }
+    }
+    Book=next;Generation++;return YES;
+}
+static BOOL saveRow(NSDictionary *item,BOOL remove){
+    NSMutableArray *rows=[NSMutableArray new];
+    if(!remove)[rows addObject:[item copy]];
+    for(NSDictionary *r in ROWS){
+        if(remove&&EQ(r[@"ref"],item[@"id"]))return NO;
+        if(!EQ(r[@"id"],item[@"id"]))[rows addObject:r];
+    }
+    NSMutableDictionary *patch=[@{@"rows":sortedRows(rows)} mutableCopy];
+    if(!remove){
+        // The first credit into an unconfigured account starts from zero,
+        // without turning its pre-existing imported movement into spendable funds.
+        NSString *recipient=moveRow(item)?text(item[@"to"]):plusRow(item)?text(item[@"from"]):@"";
+        if(recipient.length&&!Book[@"balances"][recipient]){
+           long flow=0;
+           for(NSDictionary *r in ROWS)flow+=balanceChange(r,recipient);
+           NSMutableDictionary *bases=[Book[@"balances"] mutableCopy];
+           bases[recipient]=@(-flow);patch[@"balances"]=bases;
+        }
+    }
+    BOOL saved=commit(patch);
+    if(saved&&!remove)Day=prefix(item[@"date"],10);
+    return saved;
+}
+
+#import "Catalog.h"

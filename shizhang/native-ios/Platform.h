@@ -1,0 +1,725 @@
+#pragma once
+#if __has_include(<UIKit/UIKit.h>)
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <math.h>
+static inline CGRect box(double x,double y,double w,double h){ return CGRectMake(x,y,w,h); }
+#else
+// Minimal forward declarations used by the Windows preview build.
+// The runtime classes and functions come from Apple's public system frameworks on iPhone.
+typedef signed long NSInteger;
+typedef unsigned long NSUInteger;
+typedef double CGFloat;
+typedef _Bool BOOL;
+#define nil ((id)0)
+#define YES ((_Bool)1)
+#define NO ((_Bool)0)
+typedef struct CGPoint { double x,y; } CGPoint;
+typedef struct CGSize { double width,height; } CGSize;
+typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;
+typedef struct UIEdgeInsets { double top,left,bottom,right; } UIEdgeInsets;
+static inline CGRect box(double x,double y,double w,double h){ return (CGRect){{x,y},{w,h}}; }
+typedef struct objc_class *Class;
+typedef struct {NSUInteger location,length;} NSRange;
+typedef struct CGAffineTransform {CGFloat a,b,c,d,tx,ty;} CGAffineTransform;
+typedef unsigned short unichar;
+typedef long NSComparisonResult;
+typedef const void *CGColorRef;
+typedef const void *CGPathRef;
+@class UITabBarController,UINavigationController,UINavigationItem,UIButtonConfiguration,UITabBarItem,UIBarButtonItem,UITraitCollection,UITextField,UIAlertAction,NSDate,NSLocale,NSData,NSMutableArray,NSUUID,NSCalendar,UIAction,UIMenu,UIWindowScene,NSString;
+extern double sin(double),cos(double),round(double),fabs(double),floor(double);
+extern void NSLog(NSString *format,...);
+@class NSString,NSURL,NSDictionary,NSArray,NSNumber,NSError,UIColor,UIViewController,UIWindow,UIImage,UIFont,UIView,CALayer;
+extern Class NSClassFromString(NSString *name);
+extern NSString *const NSURLIsExcludedFromBackupKey;
+extern NSString *const NSRunLoopCommonModes;
+extern int UIApplicationMain(int,char **,NSString *,NSString *);
+extern NSString *NSTemporaryDirectory(void);
+// Mirror the public NSObject instance layout. Clang can fold ivar offsets for direct subclasses.
+@protocol NSObject @end
+typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned long *mutationsPtr; unsigned long extra[5]; } NSFastEnumerationState;
+@protocol NSFastEnumeration
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained [])stackbuf count:(NSUInteger)len;
+@end
+@interface NSObject <NSObject> { Class isa; }
++ (instancetype)new;
++ (instancetype)alloc;
++ (Class)class;
++ (BOOL)instancesRespondToSelector:(SEL)selector;
++ (BOOL)respondsToSelector:(SEL)sel;
+- (instancetype)init;
+- (id)copy;
+- (id)mutableCopy;
+- (BOOL)isEqual:(id)obj;
+- (NSString *)description;
+- (void)performSelector:(SEL)selector withObject:(id)obj afterDelay:(double)delay;
+- (BOOL)isKindOfClass:(Class)cls;
+- (BOOL)respondsToSelector:(SEL)sel;
+@end
+// UIKit checks protocol conformance before it creates a scene.
+// Keep the inheritance chain in this standalone build identical to UIKit.
+@protocol UIApplicationDelegate
+@end
+@protocol UISceneDelegate
+@optional
+- (void)scene:(id)scene willConnectToSession:(id)session options:(id)options;
+@end
+@protocol UIWindowSceneDelegate <UISceneDelegate>
+@optional
+@property(strong) UIWindow *window;
+@end
+@interface UIResponder : NSObject @end
+@interface NSProcessInfo : NSObject
++ (instancetype)processInfo;
+- (NSDictionary *)environment;
+@end
+@interface NSString : NSObject
+@property(readonly) NSUInteger length;
++ (instancetype)stringWithFormat:(NSString *)format,...;
++ (instancetype)stringWithContentsOfURL:(NSURL *)url encoding:(NSUInteger)enc error:(NSError **)error;
+- (BOOL)isEqualToString:(NSString *)other;
+- (BOOL)hasSuffix:(NSString *)suffix;
+- (NSString *)lastPathComponent;
+- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)atomic encoding:(NSUInteger)enc error:(NSError **)error;
+@end
+@interface NSArray : NSObject <NSFastEnumeration>
+@property(readonly) NSUInteger count;
++ (instancetype)arrayWithObjects:(const id[])objs count:(NSUInteger)n;
+- (id)objectAtIndexedSubscript:(NSUInteger)i;
+- (id)firstObject;
+@end
+@interface NSDictionary : NSObject <NSFastEnumeration>
+- (id)objectForKeyedSubscript:(id)key;
+@end
+@interface NSNumber : NSObject
++ (NSNumber *)numberWithBool:(BOOL)v;
+- (NSInteger)integerValue;
+- (BOOL)boolValue;
+- (double)doubleValue;
+@end
+@interface NSURL : NSObject
++ (instancetype)fileURLWithPath:(NSString *)path;
+- (NSURL *)URLByAppendingPathComponent:(NSString *)p;
+- (NSURL *)URLByDeletingLastPathComponent;
+- (BOOL)setResourceValue:(id)v forKey:(NSString *)k error:(NSError **)err;
+- (NSString *)path;
+- (BOOL)isFileURL;
+@end
+@interface NSBundle : NSObject
++ (instancetype)mainBundle;
+- (id)objectForInfoDictionaryKey:(NSString *)key;
+- (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)dir;
+@end
+@interface NSFileManager : NSObject
++ (instancetype)defaultManager;
+- (NSArray *)URLsForDirectory:(NSUInteger)dir inDomains:(NSUInteger)domain;
+- (BOOL)createDirectoryAtURL:(NSURL *)url withIntermediateDirectories:(BOOL)recursive attributes:(NSDictionary *)attrs error:(NSError **)err;
+- (BOOL)fileExistsAtPath:(NSString *)file;
+- (BOOL)removeItemAtURL:(NSURL *)url error:(NSError **)error;
+@end
+@interface UIColor : NSObject
++ (instancetype)colorWithRed:(CGFloat)r green:(CGFloat)g blue:(CGFloat)b alpha:(CGFloat)a;
++ (instancetype)whiteColor;
++ (instancetype)labelColor;
++ (instancetype)clearColor;
++ (instancetype)tertiarySystemFillColor;
+@end
+@interface UIFont : NSObject
+@property(readonly) CGFloat pointSize;
++ (instancetype)systemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
+@end
+@interface UIImageSymbolConfiguration : NSObject
++ (instancetype)configurationWithPointSize:(CGFloat)size weight:(NSInteger)weight;
+@end
+@interface UIImage : NSObject
++ (instancetype)imageNamed:(NSString *)name;
++ (instancetype)systemImageNamed:(NSString *)name withConfiguration:(UIImageSymbolConfiguration *)cfg;
+@end
+@interface CALayer : NSObject
+@property CGFloat cornerRadius;
+@property(copy) NSString *cornerCurve;
+@property BOOL masksToBounds;
+@end
+@interface UIView : UIResponder
+@property CGRect frame;
+@property(readonly) CGRect bounds;
+@property(readonly) UIEdgeInsets safeAreaInsets;
+@property(getter=isHidden) BOOL hidden;
+@property(getter=isOpaque) BOOL opaque;
+@property CGFloat alpha;
+@property NSInteger overrideUserInterfaceStyle;
+@property NSUInteger autoresizingMask;
+@property(readonly) UIView *superview;
+- (void)insertSubview:(UIView *)v belowSubview:(UIView *)other;
+- (UIView *)snapshotViewAfterScreenUpdates:(BOOL)updates;
+- (void)removeFromSuperview;
++ (void)animateWithDuration:(double)d delay:(double)delay usingSpringWithDamping:(double)damping initialSpringVelocity:(double)speed options:(NSUInteger)options animations:(void (^)(void))animations completion:(void (^)(BOOL))completion;
+@property(getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
+@property NSInteger tag;
+@property(strong) UIColor *backgroundColor;
+@property(strong) UIColor *tintColor;
+@property(readonly) CALayer *layer;
+@property(copy) NSString *accessibilityLabel;
+- (instancetype)initWithFrame:(CGRect)rect;
+- (void)addSubview:(UIView *)v;
++ (void)animateWithDuration:(double)d animations:(void (^)(void))block;
+@end
+@interface UIViewController : UIResponder
+@property(strong) UIView *view;
+- (void)addChildViewController:(UIViewController *)child;
+- (void)didMoveToParentViewController:(UIViewController *)parent;
+- (void)viewDidLoad;
+- (void)viewDidLayoutSubviews;
+- (void)setNeedsStatusBarAppearanceUpdate;
+- (void)presentViewController:(UIViewController *)c animated:(BOOL)animated completion:(void (^)(void))completion;
+@end
+@interface UIScreen : NSObject
++ (instancetype)mainScreen;
+- (CGRect)bounds;
+@property(readonly) CGFloat scale;
+@end
+@interface UIWindow : UIView
+- (instancetype)initWithWindowScene:(id)scene;
+@property(strong) UIViewController *rootViewController;
+- (void)makeKeyAndVisible;
+@end
+@interface UILabel : UIView
+@property(copy) NSString *text;
+@property(strong) UIFont *font;
+@property(strong) UIColor *textColor;
+@property NSInteger textAlignment;
+@property NSInteger numberOfLines;
+@property BOOL adjustsFontSizeToFitWidth;
+@property CGFloat minimumScaleFactor;
+@end
+@interface UIImageView : UIView
+@property(strong) UIImage *image;
+@property NSInteger contentMode;
+@end
+@interface UIControl : UIView
+- (void)sendActionsForControlEvents:(NSUInteger)events;
+- (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
+@end
+@interface UIButton : UIControl
++ (instancetype)buttonWithType:(NSInteger)type;
+- (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
+@end
+@interface UIGlassEffect : NSObject
++ (instancetype)effectWithStyle:(NSInteger)style;
+@property BOOL interactive;
+@property(strong) UIColor *tintColor;
+@end
+@interface UIVisualEffectView : UIView
+- (instancetype)initWithEffect:(id)effect;
+@property(readonly) UIView *contentView;
+@end
+@interface UIActivityViewController : UIViewController
+- (instancetype)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray *)activities;
+@property(copy) void (^completionWithItemsHandler)(NSString *, BOOL, NSArray *, NSError *);
+@end
+@protocol UIScrollViewDelegate @end
+@interface UIScrollView : UIView
+@property NSInteger contentInsetAdjustmentBehavior;
+@property BOOL bounces;
+@end
+
+@interface NSCharacterSet:NSObject
++ (instancetype)whitespaceAndNewlineCharacterSet;
+@end
+@interface NSThread:NSObject
++ (instancetype)currentThread;
+- (id)threadDictionary;
+@end
+@interface NSOperationQueue:NSObject
++ (instancetype)mainQueue;
+- (void)addOperationWithBlock:(void (^)(void))block;
+@end
+@interface NSData:NSObject
+@property(readonly) NSUInteger length;
+@property(readonly) const void *bytes;
++ (instancetype)dataWithContentsOfURL:(NSURL *)url;
++ (instancetype)dataWithBytes:(const void *)bytes length:(NSUInteger)n;
+- (BOOL)writeToURL:(NSURL *)url atomically:(BOOL)atomic;
+- (BOOL)isEqualToData:(NSData *)other;
+@end
+@interface NSJSONSerialization:NSObject
++ (NSData *)dataWithJSONObject:(id)obj options:(NSUInteger)opts error:(NSError **)err;
++ (id)JSONObjectWithData:(NSData *)data options:(NSUInteger)opts error:(NSError **)err;
+@end
+@interface NSString (Native)
+- (unichar)characterAtIndex:(NSUInteger)i;
+- (instancetype)initWithData:(NSData *)data encoding:(NSUInteger)enc;
+- (NSString *)substringToIndex:(NSUInteger)i;
+- (NSString *)substringFromIndex:(NSUInteger)i;
+- (NSString *)substringWithRange:(NSRange)range;
+- (NSString *)stringByAppendingString:(NSString *)other;
+- (NSString *)stringByReplacingOccurrencesOfString:(NSString *)a withString:(NSString *)b;
+- (NSArray *)componentsSeparatedByString:(NSString *)separator;
+- (BOOL)hasPrefix:(NSString *)s;
+- (BOOL)containsString:(NSString *)s;
+- (NSInteger)integerValue;
+- (NSComparisonResult)compare:(NSString *)v;
+- (NSString *)lowercaseString;
+- (NSString *)pathExtension;
+- (NSString *)stringByTrimmingCharactersInSet:(id)set;
+- (double)doubleValue;
+- (NSData *)dataUsingEncoding:(NSUInteger)enc;
+@end
+@interface NSMutableString:NSString
++ (instancetype)string;
+- (void)appendString:(NSString *)s;
+- (void)appendFormat:(NSString *)s,...;
+@end
+@interface NSArray (Collection)
+- (NSArray *)subarrayWithRange:(NSRange)range;
++ (instancetype)array;
+- (id)lastObject;
+- (NSArray *)arrayByAddingObject:(id)obj;
+- (BOOL)containsObject:(id)obj;
+- (NSUInteger)indexOfObject:(id)obj;
+- (NSArray *)sortedArrayWithOptions:(NSUInteger)options usingComparator:(NSComparisonResult (^)(id,id))cmp;
+- (NSArray *)sortedArrayUsingComparator:(NSComparisonResult (^)(id,id))cmp;
+- (NSString *)componentsJoinedByString:(NSString *)sep;
+@end
+@interface NSMutableArray:NSArray
+- (void)addObject:(id)obj;
+- (void)addObjectsFromArray:(NSArray *)list;
+- (void)insertObject:(id)obj atIndex:(NSUInteger)i;
+- (void)removeObjectAtIndex:(NSUInteger)i;
+- (void)removeAllObjects;
+- (void)removeObject:(id)object;
+- (void)setObject:(id)obj atIndexedSubscript:(NSUInteger)i;
+@end
+@interface NSDictionary (Collection)
++ (instancetype)dictionaryWithObjects:(const id[])values forKeys:(const id[])keys count:(NSUInteger)n;
+- (NSArray *)allKeys;
+@property(readonly) NSUInteger count;
+@end
+@interface NSMutableDictionary:NSDictionary
+- (void)setObject:(id)obj forKeyedSubscript:(id)key;
+- (void)addEntriesFromDictionary:(NSDictionary *)d;
+- (void)removeObjectForKey:(id)key;
+@end
+@interface NSNumber (Numeric)
++ (NSNumber *)numberWithInt:(int)v;
++ (NSNumber *)numberWithLong:(long)v;
++ (NSNumber *)numberWithDouble:(double)v;
++ (NSNumber *)numberWithInteger:(NSInteger)v;
++ (NSNumber *)numberWithUnsignedLong:(unsigned long)v;
++ (NSNumber *)numberWithUnsignedInteger:(NSUInteger)v;
+@end
+@interface NSUUID:NSObject
++ (instancetype)UUID;
+- (NSString *)UUIDString;
+@end
+@interface NSDate:NSObject
++ (instancetype)date;
+- (NSDate *)dateByAddingTimeInterval:(double)t;
+@end
+@interface NSCalendar:NSObject
++ (instancetype)currentCalendar;
+- (NSDate *)dateByAddingUnit:(NSUInteger)unit value:(NSInteger)amount toDate:(NSDate *)date options:(NSUInteger)opts;
+@end
+@interface NSLocale:NSObject
++ (instancetype)localeWithLocaleIdentifier:(NSString *)name;
+@end
+@interface NSDateFormatter:NSObject
+@property(strong) NSLocale *locale;
+@property(copy) NSString *dateFormat;
+- (NSString *)stringFromDate:(NSDate *)d;
+- (NSDate *)dateFromString:(NSString *)s;
+@end
+@interface UIColor (Palette)
+@property(readonly) CGColorRef CGColor;
+- (BOOL)getRed:(CGFloat *)r green:(CGFloat *)g blue:(CGFloat *)b alpha:(CGFloat *)a;
++ (instancetype)secondaryLabelColor;
++ (instancetype)systemBackgroundColor;
++ (instancetype)secondarySystemGroupedBackgroundColor;
++ (instancetype)systemGroupedBackgroundColor;
++ (instancetype)systemGray5Color;
++ (instancetype)separatorColor;
++ (instancetype)blackColor;
++ (instancetype)systemOrangeColor;
++ (instancetype)systemRedColor;
+- (instancetype)colorWithAlphaComponent:(CGFloat)a;
+@end
+@interface CALayer (Style)
++ (instancetype)layer;
+@property CGRect frame;
+@property CGColorRef borderColor;
+@property CGColorRef shadowColor;
+@property CGColorRef backgroundColor;
+@property CGFloat borderWidth;
+@property CGFloat shadowRadius;
+@property CGSize shadowOffset;
+@property float shadowOpacity;
+@property CGPathRef shadowPath;
+@property NSUInteger maskedCorners;
+@property BOOL shouldRasterize;
+@property CGFloat rasterizationScale;
+@property(strong) CALayer *mask;
+- (void)insertSublayer:(CALayer *)view atIndex:(unsigned int)i;
+- (void)addSublayer:(CALayer *)layer;
+- (void)removeFromSuperlayer;
+@end
+@interface CAGradientLayer:CALayer
+@property(copy) NSArray *colors;
+@property CGPoint startPoint;
+@property CGPoint endPoint;
+@end
+@interface CAShapeLayer:CALayer
+@property CGPathRef path;
+@property BOOL unusedNativeFlag;
+@property(copy) NSString *fillRule;
+@end
+@interface UIBezierPath:NSObject
++ (instancetype)bezierPathWithRoundedRect:(CGRect)rect cornerRadius:(CGFloat)radius;
++ (instancetype)bezierPathWithOvalInRect:(CGRect)rect;
+@property(readonly) CGPathRef CGPath;
+- (void)appendPath:(UIBezierPath *)path;
+@end
+@interface UITraitCollection:NSObject
+@property(readonly) NSInteger userInterfaceStyle;
+@end
+@interface UIView (Layout)
+@property(readonly) NSArray *subviews;
+@property(readonly) UITraitCollection *traitCollection;
+@property(readonly) UIWindow *window;
+@property CGPoint center;
+@property CGAffineTransform transform;
+@property BOOL clipsToBounds;
+- (UIView *)viewWithTag:(NSInteger)tag;
+- (void)addGestureRecognizer:(id)recognizer;
+- (void)bringSubviewToFront:(UIView *)v;
+- (BOOL)endEditing:(BOOL)force;
+- (void)layoutIfNeeded;
+- (CGSize)sizeThatFits:(CGSize)size;
+- (CGPoint)convertPoint:(CGPoint)point toView:(UIView *)view;
+- (void)didMoveToWindow;
+- (void)setNeedsLayout;
+- (BOOL)isDescendantOfView:(UIView *)v;
+@end
+@interface UITouch:NSObject
+@property(readonly) UIView *view;
+@property(readonly) double timestamp;
+- (CGPoint)locationInView:(UIView *)view;
+@end
+@class UIEvent;
+@interface NSSet:NSObject
+@property(readonly) NSUInteger count;
+- (id)anyObject;
+- (BOOL)containsObject:(id)other;
+@end
+@interface UIView (RZInput)
+@property(getter=isMultipleTouchEnabled) BOOL multipleTouchEnabled;
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event;
+@end
+@interface UIGestureRecognizer:NSObject
+- (instancetype)initWithTarget:(id)target action:(SEL)action;
+@property(readonly) NSInteger state;
+@property(readonly) UIView *view;
+@end
+@interface UIPanGestureRecognizer:UIGestureRecognizer
+- (CGPoint)translationInView:(UIView *)view;
+- (CGPoint)velocityInView:(UIView *)view;
+@property(weak) id delegate;
+@property NSUInteger maximumNumberOfTouches;
+@end
+@protocol UIGestureRecognizerDelegate @end
+@interface UIScrollView (Scroll)
+@property CGSize contentSize;
+@property CGPoint contentOffset;
+@property BOOL showsVerticalScrollIndicator;
+@property BOOL showsHorizontalScrollIndicator;
+@property BOOL alwaysBounceVertical;
+@property(getter=isScrollEnabled) BOOL scrollEnabled;
+@property(readonly,getter=isTracking) BOOL tracking;
+@property(readonly,getter=isDragging) BOOL dragging;
+@property(readonly,getter=isDecelerating) BOOL decelerating;
+@property BOOL delaysContentTouches;
+@property BOOL canCancelContentTouches;
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view;
+@property CGFloat decelerationRate;
+@property(weak) id delegate;
+- (void)setContentOffset:(CGPoint)point animated:(BOOL)animated;
+@end
+@interface UIViewController (Lifecycle)
+@property(strong) UITabBarItem *tabBarItem;
+@property(readonly) UITabBarController *tabBarController;
+@property(readonly) UINavigationController *navigationController;
+@property(readonly) UINavigationItem *navigationItem;
+@property(readonly) UIViewController *presentedViewController;
+@property(readonly) UIViewController *presentingViewController;
+@property(copy) NSString *title;
+@property NSInteger modalPresentationStyle;
+@property(getter=isModalInPresentation) BOOL modalInPresentation;
+@property NSInteger overrideUserInterfaceStyle;
+@property(readonly) UITraitCollection *traitCollection;
+- (void)viewWillAppear:(BOOL)flag;
+- (void)viewDidAppear:(BOOL)flag;
+- (void)traitCollectionDidChange:(UITraitCollection *)prev;
+- (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))completion;
+@end
+@interface UITabBarItem:NSObject
+- (instancetype)initWithTitle:(NSString *)s image:(UIImage *)image tag:(NSInteger)tag;
+@end
+@interface UITab:NSObject
+- (instancetype)initWithTitle:(NSString *)s image:(UIImage *)image identifier:(NSString *)i viewControllerProvider:(UIViewController *(^)(UITab *))block;
+@property(readonly) NSString *identifier;
+@end
+@protocol UITabBarControllerDelegate @end
+@interface UITabBarController:UIViewController
+- (instancetype)initWithTabs:(NSArray *)tabs;
+@property(copy) NSArray *viewControllers;
+@property(copy) NSArray *tabs;
+@property(weak) id delegate;
+@property NSUInteger selectedIndex;
+@property(strong) UITab *selectedTab;
+@property(copy) NSString *prominentTabIdentifier;
+@property(readonly) UIView *tabBar;
+@end
+@interface UINavigationController:UIViewController
+- (instancetype)initWithRootViewController:(UIViewController *)vc;
+@property(readonly) UIViewController *topViewController;
+- (void)pushViewController:(UIViewController *)vc animated:(BOOL)flag;
+- (UIViewController *)popViewControllerAnimated:(BOOL)flag;
+@end
+@interface UINavigationItem:NSObject
+@property(strong) UIBarButtonItem *leftBarButtonItem;
+@property(strong) UIBarButtonItem *rightBarButtonItem;
+@property(strong) UIView *titleView;
+@end
+@interface UIBarButtonItem:NSObject
+- (instancetype)initWithImage:(UIImage *)image style:(NSInteger)style target:(id)target action:(SEL)sel;
+- (instancetype)initWithTitle:(NSString *)title style:(NSInteger)style target:(id)target action:(SEL)sel;
+@end
+@interface UIButtonConfiguration:NSObject
++ (instancetype)glassButtonConfiguration;
++ (instancetype)prominentGlassButtonConfiguration;
++ (instancetype)filledButtonConfiguration;
+@property(strong) UIColor *baseForegroundColor;
+@property(strong) UIColor *baseBackgroundColor;
+@property(strong) UIImage *image;
+@end
+@interface UIButton (Buttons)
+@property(copy) UIButtonConfiguration *configuration;
+@property(readonly) UILabel *titleLabel;
+@property(readonly) UIImageView *imageView;
+- (void)setTitle:(NSString *)title forState:(NSUInteger)state;
+- (void)setTitleColor:(UIColor *)color forState:(NSUInteger)state;
+- (void)setImage:(UIImage *)image forState:(NSUInteger)state;
+@end
+@interface UIImage (Image)
+- (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(NSInteger)mode;
+@end
+@interface UISegmentedControl:UIControl
+- (instancetype)initWithItems:(NSArray *)items;
+@property NSInteger selectedSegmentIndex;
+@end
+@interface UIDatePicker:UIControl
+@property(strong) NSDate *date;
+@property NSInteger datePickerMode;
+@property NSInteger preferredDatePickerStyle;
+@property(strong) NSLocale *locale;
+@end
+@interface UITextField:UIControl
+@property(copy) NSString *placeholder;
+@property(copy) NSString *text;
+@property NSInteger keyboardType;
+@property NSInteger returnKeyType;
+@property(strong) UIFont *font;
+@property NSInteger borderStyle;
+@property(readonly,getter=isFirstResponder) BOOL firstResponder;
+- (BOOL)resignFirstResponder;
+- (BOOL)becomeFirstResponder;
+@end
+@interface NSIndexPath:NSObject
+@property(readonly) NSInteger row;
+@end
+@protocol UITableViewDataSource @end
+@protocol UITableViewDelegate <UIScrollViewDelegate> @end
+@interface UIAccessibilityCustomAction:NSObject
+- (instancetype)initWithName:(NSString *)title actionHandler:(BOOL (^)(UIAccessibilityCustomAction *))handler;
+@end
+@interface UIView (RZAccessibility)
+@property(copy) NSArray *accessibilityCustomActions;
+@end
+@interface UITableViewCell:UIView
+- (instancetype)initWithStyle:(NSInteger)style reuseIdentifier:(NSString *)identifier;
+@property(readonly) UIView *contentView;
+@property NSInteger selectionStyle;
+@end
+@interface UITableView:UIScrollView
+@property(readonly) NSArray *visibleCells;
+- (instancetype)initWithFrame:(CGRect)frame style:(NSInteger)style;
+@property(weak) id dataSource;
+@property CGFloat rowHeight;
+@property CGFloat estimatedRowHeight;
+@property NSInteger separatorStyle;
+@property NSInteger keyboardDismissMode;
+- (UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier;
+- (UITableViewCell *)cellForRowAtIndexPath:(NSIndexPath *)path;
+- (NSIndexPath *)indexPathForRowAtPoint:(CGPoint)p;
+- (NSIndexPath *)indexPathForCell:(UITableViewCell *)cell;
+- (void)deleteRowsAtIndexPaths:(NSArray *)indexes withRowAnimation:(NSInteger)animation;
+- (void)reloadData;
+@end
+@interface UISearchBar:UIView
+@property(copy) NSString *placeholder;
+@property(copy) NSString *text;
+@property NSInteger searchBarStyle;
+@property(weak) id delegate;
+- (BOOL)resignFirstResponder;
+@end
+@protocol UISearchBarDelegate @end
+@interface UIAlertAction:NSObject
++ (instancetype)actionWithTitle:(NSString *)title style:(NSInteger)style handler:(void (^)(UIAlertAction *))handler;
+@end
+@interface UIAlertController:UIViewController
++ (instancetype)alertControllerWithTitle:(NSString *)title message:(NSString *)message preferredStyle:(NSInteger)style;
+- (void)addAction:(UIAlertAction *)action;
+- (void)addTextFieldWithConfigurationHandler:(void (^)(UITextField *))block;
+@property(readonly) NSArray *textFields;
+@end
+@interface UISelectionFeedbackGenerator:NSObject
+- (void)prepare;
+- (void)selectionChanged;
+@end
+@interface UIImpactFeedbackGenerator:NSObject
+- (instancetype)initWithStyle:(NSInteger)style;
+- (void)impactOccurred;
+@end
+@interface UIActivityIndicatorView:UIView
+- (instancetype)initWithActivityIndicatorStyle:(NSInteger)style;
+- (void)startAnimating;
+- (void)stopAnimating;
+@end
+@interface UIGlassContainerEffect:NSObject
+@property CGFloat spacing;
+@end
+@interface NSMutableData:NSData
++ (instancetype)dataWithLength:(NSUInteger)length;
+@property(readonly) void *mutableBytes;
+@end
+@protocol NSXMLParserDelegate @end
+@interface NSXMLParser:NSObject
+- (instancetype)initWithData:(NSData *)data;
+@property(weak) id delegate;
+@property BOOL shouldResolveExternalEntities;
+- (BOOL)parse;
+- (void)abortParsing;
+@end
+@interface UTType:NSObject
++ (instancetype)typeWithFilenameExtension:(NSString *)name;
+@end
+@protocol UIDocumentPickerDelegate @end
+@interface UIDocumentPickerViewController:UIViewController
+- (instancetype)initForOpeningContentTypes:(NSArray *)types asCopy:(BOOL)copy;
+@property(weak) id delegate;
+@end
+extern double atan2(double,double);
+extern BOOL UIAccessibilityIsReduceMotionEnabled(void);
+@interface UIView (RZActions)
+- (void)setNeedsDisplay;
++ (void)animateWithDuration:(double)t animations:(void (^)(void))update completion:(void (^)(BOOL))complete;
++ (void)transitionWithView:(UIView *)view duration:(double)duration options:(NSUInteger)options animations:(void (^)(void))animations completion:(void (^)(BOOL))completion;
+- (void)sendSubviewToBack:(UIView *)sub;
+@end
+@interface NSString (RZ)
+- (NSRange)rangeOfString:(NSString *)s;
+@end
+@interface UILabel (RZ)
+@property BOOL clipsToBounds;
+@end
+@interface CAShapeLayer (Drawing)
+@property CGColorRef strokeColor;
+@property CGFloat lineWidth;
+@property(copy) NSArray *lineDashPattern;
+@end
+@interface UIBezierPath (Plot)
+@property CGFloat lineWidth;
+- (void)stroke;
+- (void)fill;
++ (instancetype)bezierPath;
+- (void)moveToPoint:(CGPoint)p;
+- (void)addLineToPoint:(CGPoint)p;
+- (void)addQuadCurveToPoint:(CGPoint)end controlPoint:(CGPoint)control;
+- (void)addArcWithCenter:(CGPoint)center radius:(CGFloat)radius startAngle:(CGFloat)start endAngle:(CGFloat)end clockwise:(BOOL)clockwise;
+- (void)addClip;
+- (void)closePath;
+@end
+@interface UITapGestureRecognizer:UIGestureRecognizer @end
+@interface UISwipeGestureRecognizer:UIGestureRecognizer
+@property NSUInteger direction;
+@end
+@interface UILongPressGestureRecognizer:UIGestureRecognizer
+@property double minimumPressDuration;
+@property CGFloat allowableMovement;
+@property(weak) id delegate;
+@end
+@interface UIPinchGestureRecognizer:UIGestureRecognizer
+@property CGFloat scale;
+@end
+@interface UIGestureRecognizer (Location)
+- (CGPoint)locationInView:(UIView *)view;
+- (void)requireGestureRecognizerToFail:(UIGestureRecognizer *)other;
+@end
+@interface UIScrollView (RZ)
+@property(readonly) UIPanGestureRecognizer *panGestureRecognizer;
+@end
+@interface NSRunLoop:NSObject
++ (instancetype)mainRunLoop;
+@end
+typedef struct {float minimum,maximum,preferred;} CAFrameRateRange;
+@interface CADisplayLink:NSObject
+@property CAFrameRateRange preferredFrameRateRange;
+@property(readonly) double targetTimestamp;
++ (instancetype)displayLinkWithTarget:(id)target selector:(SEL)action;
+@property(readonly) double timestamp;
+- (void)addToRunLoop:(NSRunLoop *)loop forMode:(NSString *)mode;
+- (void)invalidate;
+@end
+extern double CACurrentMediaTime(void);
+@interface UISlider:UIControl
+@property(getter=isContinuous) BOOL continuous;
+@property float value;
+@end
+@interface UISwitch:UIControl
+@property(getter=isOn) BOOL on;
+@property(strong) UIColor *onTintColor;
+@end
+@interface UITab (RZ)
+@property(strong) UIImage *image;
+@end
+@interface UITextField (RZ)
+@property NSInteger textAlignment;
+@end
+@interface UIColor (RZ)
+- (void)setStroke;
+- (void)setFill;
++ (instancetype)colorWithHue:(CGFloat)h saturation:(CGFloat)s brightness:(CGFloat)b alpha:(CGFloat)a;
+@end
+@interface UIViewController (RZ)
+- (void)viewDidDisappear:(BOOL)animated;
+@end
+@protocol UISheetPresentationControllerDetentResolutionContext
+@property(readonly) CGFloat maximumDetentValue;
+@end
+@interface UISheetPresentationControllerDetent:NSObject
++ (instancetype)customDetentWithIdentifier:(NSString *)identifier resolver:(CGFloat (^)(id<UISheetPresentationControllerDetentResolutionContext>))resolver;
+@end
+@interface UISheetPresentationController:NSObject
+@property(copy) NSArray *detents;
+@property BOOL prefersGrabberVisible;
+@end
+@interface UIViewController (Sheet)
+@property(readonly) UISheetPresentationController *sheetPresentationController;
+@end
+@interface UIKeyboardLayoutGuide:NSObject
+@property(readonly) CGRect layoutFrame;
+@end
+@interface UIView (Keyboard)
+@property(readonly) UIKeyboardLayoutGuide *keyboardLayoutGuide;
+@end
+#endif
