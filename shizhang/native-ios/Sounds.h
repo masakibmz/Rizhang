@@ -47,8 +47,8 @@ static BOOL saveSoundPercent(NSInteger value){
     return value>=0&&value<=100&&(value==soundPercent()||commit(@{@"effectVolume":@(value)}));
 }
 static BOOL effectsEnabled(void){
-    id muted=Book[@"muteEffects"];
-    return ![muted isKindOfClass:[NSNumber class]]||!N(muted);
+    // New and older books without a saved choice stay silent until enabled.
+    return [Book[@"muteEffects"] isEqual:@NO];
 }
 static BOOL cueForeground;
 static BOOL automaticSounds(void){

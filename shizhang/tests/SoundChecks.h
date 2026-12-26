@@ -85,12 +85,21 @@ static BOOL audioDemo;
 static void drainSounds(void){[cueQueue() drain];[[RZTestQueue mainQueue] drain];}
 static int checkEffects(void){
     TEST(Demo);Book=blankBook();
-    TEST(soundPercent()==85&&effectsEnabled()&&!automaticSounds());
+    TEST(soundPercent()==85&&!effectsEnabled()&&!automaticSounds());
+    AVAudioSession *session=[AVAudioSession sharedInstance];
+    NSDictionary *untouched=Book;
+    setCueForeground(YES);
+    for(int i=0;i<RZCueCount;i++)soundCue(i);
+    drainSounds();
+    TEST(!automaticSounds()&&!starts&&!session.active&&Book==untouched);
+    setCueForeground(NO);drainSounds();
     TEST(!saveSoundPercent(-1)&&!saveSoundPercent(101)&&!N(Book[@"revision"]));
+    TEST(commit(@{@"muteEffects":@"0"})&&!effectsEnabled());
+    Book=blankBook();
     TEST(commit(@{@"effectVolume":@"bad"})&&soundPercent()==85);
     TEST(commit(@{@"effectVolume":@(-20)})&&soundPercent()==0);
     TEST(commit(@{@"effectVolume":@200})&&soundPercent()==100);
-    TEST(commit(@{@"muteEffects":@YES,@"muteKeys":@YES,@"muteSaveFeedback":@NO}));
+    TEST(commit(@{@"muteKeys":@YES,@"muteSaveFeedback":@NO}));
     long revision=N(Book[@"revision"]);
     TEST(saveSoundPercent(37)&&saveSoundPercent(37)&&N(Book[@"revision"])==revision+1);
     ReadError=@"模拟只读";
@@ -100,7 +109,7 @@ static int checkEffects(void){
     Book=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:0];
     TEST(validBook(Book)&&!effectsEnabled()&&soundPercent()==37&&N(Book[@"muteKeys"])&&saveFeedbackEnabled());
     NSDictionary *prior=Book;
-    AVAudioSession *session=[AVAudioSession sharedInstance];
+    TEST(!Book[@"muteEffects"]);
     session.portName=@"测试耳机";session.outputVolume=.62f;
     TEST([soundRoute() containsString:@"测试耳机"]&&[soundRoute() containsString:@"62%"]);
     __block RZPlayResult status=RZPlayFailed;
@@ -117,6 +126,9 @@ static int checkEffects(void){
     }
     TEST(EQ(session.category,AVAudioSessionCategoryAmbient)&&stops==3);
     TEST(commit(@{@"muteEffects":@NO}));
+    bytes=[NSJSONSerialization dataWithJSONObject:Book options:0 error:0];
+    Book=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:0];
+    TEST(effectsEnabled()&&soundPercent()==37);
     prepareCues();drainSounds();
     TEST(automaticSounds()&&cueQueue().maxConcurrentOperationCount==1);
     for(int i=0;i<RZCueCount;i++){
@@ -137,7 +149,7 @@ static int checkEffects(void){
     TEST(session.active&&players[RZCardLanded]);
     soundCue(RZCardLanded);drainSounds();TEST(starts==plays+1);
     soundCue(RZStashed);TEST(commit(@{@"muteEffects":@YES}));stopCues();drainSounds();
-    TEST(!session.active&&!currentPlayer&&starts==plays+1);
+    TEST(!effectsEnabled()&&!session.active&&!currentPlayer&&starts==plays+1);
     TEST(saveSoundPercent(0));requestCue(RZRecorded,preview);drainSounds();
     TEST(status==RZVolumeZero&&!session.active&&starts==plays+1);
     TEST(saveSoundPercent(100));
@@ -154,6 +166,6 @@ static int checkEffects(void){
     TEST(starts==plays+4&&session.outputVolume==0);
     setCueForeground(NO);drainSounds();
     TEST(!session.active&&N(Book[@"muteKeys"])&&saveFeedbackEnabled()&&!ROWS.count);
-    puts("PASS: sound preferences, four shared cues, muted previews, rapid taps, cancellation, session lifecycle, route, errors and retry (simulated audio).");
+    puts("PASS: default silence, saved opt-in, four shared cues, muted previews, rapid taps, cancellation, session lifecycle, route, errors and retry (simulated audio).");
     return 0;
 }
