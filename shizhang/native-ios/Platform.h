@@ -1,6 +1,7 @@
 #pragma once
 #if __has_include(<UIKit/UIKit.h>)
 #import <UIKit/UIKit.h>
+#import <PhotosUI/PhotosUI.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
@@ -144,6 +145,9 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 + (instancetype)configurationWithPointSize:(CGFloat)size weight:(NSInteger)weight;
 @end
 @interface UIImage : NSObject
++ (instancetype)imageWithData:(NSData *)data;
+- (UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size;
+@property(readonly) CGSize size;
 + (instancetype)imageNamed:(NSString *)name;
 + (instancetype)systemImageNamed:(NSString *)name withConfiguration:(UIImageSymbolConfiguration *)cfg;
 @end
@@ -247,6 +251,8 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (void)addOperationWithBlock:(void (^)(void))block;
 @end
 @interface NSData:NSObject
+- (instancetype)initWithBase64EncodedString:(NSString *)text options:(NSUInteger)options;
+- (NSString *)base64EncodedStringWithOptions:(NSUInteger)opts;
 @property(readonly) NSUInteger length;
 @property(readonly) const void *bytes;
 + (instancetype)dataWithContentsOfURL:(NSURL *)url;
@@ -322,6 +328,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 + (NSNumber *)numberWithUnsignedInteger:(NSUInteger)v;
 @end
 @interface NSUUID:NSObject
+- (instancetype)initWithUUIDString:(NSString *)s;
 + (instancetype)UUID;
 - (NSString *)UUIDString;
 @end
@@ -359,6 +366,8 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @end
 @interface NSLocale:NSObject
 + (instancetype)localeWithLocaleIdentifier:(NSString *)name;
++ (NSArray *)commonISOCurrencyCodes;
+- (NSString *)localizedStringForCurrencyCode:(NSString *)code;
 @end
 @interface NSDateFormatter:NSObject
 @property(strong) NSLocale *locale;
@@ -465,6 +474,9 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @end
 @protocol UIGestureRecognizerDelegate @end
 @interface UIScrollView (Scroll)
+@property CGFloat maximumZoomScale;
+@property CGFloat minimumZoomScale;
+@property CGFloat zoomScale;
 @property CGSize contentSize;
 @property CGPoint contentOffset;
 @property BOOL showsVerticalScrollIndicator;
@@ -551,6 +563,31 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @end
 @interface UIImage (Image)
 - (UIImage *)imageWithTintColor:(UIColor *)color renderingMode:(NSInteger)mode;
+@end
+extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
+@interface NSCache:NSObject
+@property NSUInteger countLimit;
+- (id)objectForKey:(id)key;
+- (void)setObject:(id)obj forKey:(id)key;
+@end
+@protocol NSItemProviderReading @end
+@interface NSItemProvider:NSObject
+- (id)loadObjectOfClass:(Class)c completionHandler:(void (^)(id<NSItemProviderReading> object,NSError *error))handler;
+@end
+@interface PHPickerFilter:NSObject
++ (instancetype)imagesFilter;
+@end
+@interface PHPickerConfiguration:NSObject
+@property NSInteger selectionLimit;
+@property(copy) PHPickerFilter *filter;
+@end
+@interface PHPickerResult:NSObject
+@property(readonly) NSItemProvider *itemProvider;
+@end
+@protocol PHPickerViewControllerDelegate <NSObject> @end
+@interface PHPickerViewController:UIViewController
+- (instancetype)initWithConfiguration:(PHPickerConfiguration *)configuration;
+@property(weak) id<PHPickerViewControllerDelegate> delegate;
 @end
 @interface UISegmentedControl:UIControl
 - (instancetype)initWithItems:(NSArray *)items;

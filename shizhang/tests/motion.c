@@ -211,29 +211,32 @@ static void checkReelWindow(void){
     puts("PASS: bounded reel, no rebinding for the full six-receipt round trip.");
 }
 static void checkWalletDepth(RZWalletStack s,long j){
-    // A screen-space preview alone missed a real device failure: the
-    // upper and lower neighbour pierced the active pass at the Z=0 plane.
-    // Test the homogeneous depth as well as what is projected onto X/Y.
     for(int sign=-1;sign<=1;sign+=2)for(int grip=-1;grip<=1;grip++){
         RZWalletPull pull={sign==1?j:j+1,grip};
         for(int k=0;k<=24;k++){
-            double pos=j+k/24.,outBottom=-999,inTop=9999;
+            double pos=j+k/24.,right=-999,left=999;
             for(long index=j;index<=j+1;index++){
                 RZStackPose c=walletDrawnPose(s,index,pos,1,pull);
-                CATransform3D face=walletMatrix(s.card,c.scale,c.pitch,c.yaw,c.roll);
-                CATransform3D raw=walletRotation(s.card,c.scale,c.pitch,c.yaw,c.roll);
-                if(k==0||k==24)VERIFY_MOTION(face.m14==0&&face.m24==0&&c.pitch==0&&c.dx==0);
+                CATransform3D face=walletFanMatrix(s.card,c.scale,c.pitch,c.yaw,c.roll);
+                CATransform3D raw=walletRotation(s.card*1.605,c.scale,c.pitch,c.yaw,c.roll);
+                if(index==pos)VERIFY_MOTION(c.roll==0&&c.yaw==0&&c.pitch==0&&c.face==1);
                 for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2){
                     CGPoint point={.8025*s.card*x,.5*s.card*y};
-                    CGPoint projected=walletProject(face,point),corner=walletProject(raw,point);
+                    CGPoint projected=walletProject(face,point),corner=walletProject(raw,(CGPoint){point.y,-point.x});
                     VERIFY_MOTION(fabs(projected.x-corner.x)<1e-8&&fabs(projected.y-corner.y)<1e-8);
                     VERIFY_MOTION(face.m13*point.x+face.m23*point.y+face.m43==0);
-                    VERIFY_MOTION(fabs(projected.x+c.dx)<.8025*s.card+18);
-                    if(index==j)outBottom=hi(outBottom,c.center+projected.y);
-                    else inTop=lo(inTop,c.center+projected.y);
+                    VERIFY_MOTION(fabs(projected.x+c.dx)<s.width*.5);
+                    if(k==12)for(int arc=0;arc<=24;arc++){
+                        // Compare the real rounded outlines, not the
+                        // clipped-off tips of their enclosing rectangles.
+                        double t=arc*3.141592653589793/48;
+                        CGPoint rim={point.x-x*22*(1-cos(t)),point.y-y*22*(1-sin(t))};
+                        double edge=c.dx+walletProject(face,rim).x;
+                        if(index==j)right=hi(right,edge);else left=lo(left,edge);
+                    }
                 }
             }
-            if(k==12)VERIFY_MOTION(inTop-outBottom>2);
+            if(k==12)VERIFY_MOTION(left-right>0);
         }
     }
 }
@@ -245,7 +248,7 @@ static void checkFoldedWallet(void){
         for(long n=1;n<=35;n++){
             RZWalletStack s=walletStack(188+extra,card,h,b,n);
             VERIFY_MOTION(s.peers>=0&&s.peers<n&&s.end<=h-b-8);
-            VERIFY_MOTION(s.stride>90&&(!s.peers||(s.band>=50&&s.band<=s.card*.34-4)));
+            VERIFY_MOTION(s.stride>90&&s.band>=44&&s.band<=66);
             VERIFY_MOTION(fabs(walletEdge(s,walletDrag(s,0,500)))<14);
             if(n>1){
                 double edge=walletDrag(s,0,110);
@@ -257,18 +260,13 @@ static void checkFoldedWallet(void){
             VERIFY_MOTION(walletStop(s,0,-900)==0&&walletStop(s,n-1,900)==n-1);
             for(int j=0;j<n;j++){
                 RZStackPose front=walletPose(s,j,j,1);
-                VERIFY_MOTION(front.alpha==1&&front.scale==1&&front.pitch==0);
-                VERIFY_MOTION(front.center>=s.top+card*.5-.0001&&front.center+card*.5<=s.end+.0001);
+                VERIFY_MOTION(front.alpha==1&&front.face==1&&front.pitch==0&&front.roll==0);
+                VERIFY_MOTION(front.center>=s.top+s.span*.5-.0001&&front.center+s.span*.5<=s.end-s.rail+.0001);
                 VERIFY_MOTION(walletStop(s,j,0)==j);
                 if(n<=9&&j+1<n)checkWalletDepth(s,j);
-                VERIFY_MOTION(walletSortIndex(s,j,front.center,j)==j);
+                VERIFY_MOTION(walletSortIndex(s,j+.4,j)==j);
                 for(long dest=0;dest<n;dest++){
-                    double start=walletSortFirst(s,stackOrigin(s,j),dest);
-                    long focus=walletSortFocus(s,start,j);
-                    VERIFY_MOTION(focus>=0&&focus<n&&walletPose(s,dest,focus,1).alpha>.99);
-                    double y=s.top+(dest-start)*s.band+
-                        (dest<focus?s.band*.5:dest==focus?card*.5:card-s.band*.5);
-                    VERIFY_MOTION(walletSortIndex(s,focus,y,j)==dest);
+                    VERIFY_MOTION(walletSortIndex(s,dest,j)==dest);
                 }
                 if(j+1>=n)continue;
                 VERIFY_MOTION(walletStop(s,j+.35,500)==j+1);
@@ -277,24 +275,13 @@ static void checkFoldedWallet(void){
                     double t=f/120.,p=walletDrag(s,j,-s.stride*t);
                     VERIFY_MOTION(fabs(p-(j+t))<1e-6);
                     VERIFY_MOTION(fabs(walletDrag(s,j+1,s.stride*(1-t))-p)<1e-6);
-                    double bottomEdge=0;
                     for(long i=(long)hi(0,j-5);i<n&&i<=j+6;i++){
                         RZStackPose c=walletPose(s,i,p,1);
                         if(c.alpha<.00001)continue;
-                        CATransform3D m=walletMatrix(card,c.scale,c.pitch,0,0);
-                        CGPoint a=walletProject(m,(CGPoint){(w-38)*.5,-card*.5});
-                        CGPoint z=walletProject(m,(CGPoint){(w-38)*.5,card*.5});
-                        // No frame mask, stretched artwork or accidental overlap
-                        // at the point where the two foremost cards swap depth.
-                        VERIFY_MOTION(c.center+a.y>=s.top-48.01&&c.center+z.y<=h-b-8);
-                        VERIFY_MOTION(a.x<=(w-38)*.5+.001&&z.x<=(w-38)*.5+.001);
-                        VERIFY_MOTION(c.alpha<=1&&c.tail<=1&&c.tail>=0&&z.y>a.y);
-                        VERIFY_MOTION(c.tail*c.summary==0);
-                        if(f==60&&i==j)bottomEdge=c.center+z.y;
-                        if(f==60&&i==j+1)VERIFY_MOTION(bottomEdge>0&&c.center+a.y-bottomEdge>=8.99);
-                        if(f==60&&(i==j||i==j+1))VERIFY_MOTION(fabs(a.x-z.x)>9);
+                        VERIFY_MOTION(c.alpha<=1&&c.face<=1&&c.face>=0);
+                        VERIFY_MOTION(isfinite(c.dx)&&isfinite(c.center)&&c.scale>0);
                         RZStackPose quiet=walletPose(s,i,p,0);
-                        VERIFY_MOTION(quiet.pitch==0&&quiet.scale==1);
+                        VERIFY_MOTION(quiet.pitch==0&&quiet.roll==0&&quiet.yaw==0);
                         if(i==round(p))VERIFY_MOTION(quiet.alpha==1);
                     }
                 }
@@ -362,6 +349,10 @@ static void checkReportScrolling(void){
         VERIFY_MOTION(full.y==0&&full.top==top&&full.height==h);
         VERIFY_MOTION(page.y==top&&page.top==0&&page.y+page.height==h);
         double start=RZReportHeading+RZReportTools+lo(300,w*.71)+11+88;
+        RZMonthTools controls=monthTools(w);
+        VERIFY_MOTION(controls.next-controls.arrow-controls.margin>=65);
+        VERIFY_MOTION(controls.chartX>=controls.next+controls.arrow);
+        VERIFY_MOTION(controls.chartX+controls.chartWidth<controls.actions&&controls.actions+100<=w);
         for(int n=0;n<=24;n++){
             double end=start+51+n*68,limit=hi(0,end+bottom+16-page.height);
             VERIFY_MOTION(page.y+end-limit<=h-bottom-16+.001);

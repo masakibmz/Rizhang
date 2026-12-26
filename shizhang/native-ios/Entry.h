@@ -78,6 +78,7 @@ static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionar
 #import "EntryLayout.h"
 #import "EntryDraft.h"
 #import "EntryPicker.h"
+#import "PhotoPicker.h"
 #import "Pickers.h"
 #import "TransferAccounts.h"
 
@@ -121,6 +122,9 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     RZEntryLayout layout;
     RZCategoryGrid grid;
     UIButton *caption;
+    NSArray *photoItems;
+    RZPhotoRequest *photoRequest;
+    UIButton *photoButton;
     UIView *captionIcon,*body,*meta,*tools;
     UILabel *captionText;
     UIImageView *caret;
@@ -140,6 +144,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
         item[@"from"]=accounts().firstObject?:@"";
     }
     drafts=[NSMutableDictionary new];
+    photoItems=arrayOrEmpty(item[@"receiptPhotos"]);
+    photoRequest=[RZPhotoRequest new];
     accountPicked=editing&&moveRow(item);
     savingsPhysical=editing&&savingsDirection(item)&&!reserveChange(item);
     [self suggestAccount];
@@ -159,6 +165,26 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     [note addTarget:self action:@selector(noteFocus) forControlEvents:(1<<16)|(1<<18)];
 }
 - (void)endNote{[note resignFirstResponder];}
+- (void)updatePhotos{
+    empty(photoButton);
+    double w=W(photoButton),h=H(photoButton);
+    photoButton.accessibilityLabel=photoItems.count?F(@"查看或编辑 %lu 张图片",photoItems.count):@"添加图片";
+    UIImage *first=Hidden?nil:ledgerPhoto(photoItems.firstObject);
+    if(!first){glyph(photoButton,box(3,0,32,h),@"photo.badge.plus",19,photoItems.count?ORANGE:MUTED);}
+    else picture(photoButton,box(5,(h-26)*.5,26,26),first,6).contentMode=2;
+    if(photoItems.count)label(photoButton,box(31,0,w-34,h),F(@"%lu",photoItems.count),13,.42,ORANGE,1);
+}
+- (void)editPhotos{
+    if(photoRequest.busy||self.presentedViewController)return;
+    [self endNote];__weak Entry *weak=self;
+    RZPicturesChosen finish=^(NSArray *items){
+        Entry *page=weak;if(!page)return;
+        page->photoItems=[items copy];[page updatePhotos];feedback();
+    };
+    if(!photoItems.count){[photoRequest pick:self card:NO done:finish];return;}
+    RZReceiptPhotos *gallery=[RZReceiptPhotos new];gallery->items=[photoItems mutableCopy];
+    gallery->update=finish;showSheet(self,gallery);
+}
 - (void)noteFocus{[self.view setNeedsLayout];}
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
@@ -359,7 +385,9 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     [self updateTools];
     separator(meta,13,row);
     glyph(meta,box(13,row,20,row),@"square.and.pencil",15,MUTED);
-    note.frame=box(41,row,w-54,row);[meta addSubview:note];
+    note.frame=box(41,row,w-105,row);[meta addSubview:note];
+    photoButton=tap(meta,box(w-55,row,53,row),@"添加图片",self,@selector(editPhotos),0);
+    [self updatePhotos];
 
     double gap=layout.keyGap,keyH=layout.keyH,kw=(w-gap*3)/4,y=top+layout.keysY;
     NSArray *keys=@[@"1",@"2",@"3",@"删除",@"4",@"5",@"6",@"清空",@"7",@"8",@"9",@"完成",@".",@"0",@"00"];
@@ -529,6 +557,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
 - (void)altAccount{[self account:nil];}
 - (void)save{
     if(committed)return;
+    if(photoRequest.busy){notice(self,@"正在处理图片",@"请稍等片刻再保存。");return;}
     long n=[self result];
     if(n<1||n>999999999999||N(item[@"fee"])>n+N(item[@"coupon"])){notice(self,@"请核对金额和手续费",nil);return;}
     if(moveRow(item)){
@@ -560,7 +589,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     if(problem){notice(self,@"请核对存款",problem);return;}
     // A round trip through the segments must not mark an import as edited,
     // reorder records with equal timestamps or initialize a recipient balance.
-    if(previous&&[item isEqual:previous]){
+    BOOL photosOnly=previous&&[item isEqual:previous];
+    if(photosOnly&&[photoItems isEqual:arrayOrEmpty(previous[@"receiptPhotos"])]){
         Day=prefix(previous[@"date"],10);lastSavedRecord=previous[@"id"];Tabs.selectedIndex=0;dismissToRoot();return;
     }
     NSDictionary *err=shortfall(previous,item);
@@ -577,7 +607,9 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     if(!previous||!EQ(previous[@"category"],item[@"category"])||!EQ(previous[@"sub"],item[@"sub"])||!EQ(previous[@"from"],item[@"from"])||!EQ(previous[@"type"],item[@"type"]))saving[@"accountUse"]=@(N(Book[@"revision"])+1);
     NSDictionary *priorBook=Book;
     NSString *undoDay=previous?prefix(previous[@"date"],10):Day;
-    if(!saveRow(saving,NO)){notice(self,@"未保存",ReadError?:@"请检查本机存储空间。");return;}
+    if(!saveRowWithPhotos(photosOnly?previous:saving,photoItems,photosOnly)){
+        notice(self,@"未保存",ReadError?:@"请检查图片和本机存储空间。");return;
+    }
     NSDictionary *savedBook=Book;
     committed=YES;
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
@@ -664,7 +696,6 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     for(NSString *k in @[@"账本",@"币种",@"记账者",@"已报销"])if(text(meta[k]).length)[values addObject:@[k,meta[k]]];
     if(EQ(record[@"origin"],@"qianji")){
         [values addObject:@[@"来源",record[@"edited"]?@"钱迹 · 本机已编辑":@"钱迹导入"]];
-        if(record[@"external"])[values addObject:@[@"原账单 ID",record[@"id"]]];
     }else [values addObject:@[@"来源",record[@"sent"]?F(@"%@ · 已回导",appDisplayName()):appDisplayName()]];
     UIView *card=block(metaPanel,box(17,y,width-34,1),PAPER,21);
     double yy=0;
@@ -677,6 +708,14 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
         detail.numberOfLines=0;yy+=h;
     }
     card.frame=box(17,y,width-34,yy);y+=yy+15;
+    NSArray *photos=arrayOrEmpty(record[@"receiptPhotos"]);
+    if(photos.count){
+        double side=floor((width-54)/3);
+        for(long i=0;i<photos.count;i++){
+            photoThumb(metaPanel,box(17+i%3*(side+10),y+i/3*(side+10),side,side),photos[i],self,@selector(inspectPhoto:),i);
+        }
+        y+=((photos.count+2)/3)*(side+10)+5;
+    }
     NSDictionary *original=catalog()[@"byId"][record[@"ref"]];
     NSArray *links=original?@[original]:catalog()[@"refunded"][record[@"id"]];
     for(NSDictionary *r in links){
@@ -684,13 +723,13 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
         UIButton *link=button(metaPanel,box(17,y,width-34,51),caption,INK,15,self,@selector(linked:),0);
         link.accessibilityLabel=r[@"id"];link.backgroundColor=PAPER;roundView(link,16);y+=61;
     }
-    if(record[@"source"]){
-        UIButton *source=button(metaPanel,box(17,y,width-34,51),@"查看原表字段",ORANGE,16,self,@selector(sourceFields),0);
-        source.backgroundColor=PAPER;roundView(source,16);y+=61;
-    }
     UIButton *b=button(metaPanel,box(17,y,width-34,52),@"删除账单",[UIColor systemRedColor],17,self,@selector(askDelete),0);b.backgroundColor=PAPER;roundView(b,18);
     metaPanel.frame=box(0,fieldY,width,y+60);
     [self finish:fieldY+y+60];
+}
+- (void)inspectPhoto:(UIButton *)b{
+    NSArray *photos=arrayOrEmpty(record[@"receiptPhotos"]);
+    if(b.tag>=0&&b.tag<photos.count)showLedgerPhoto(self,photos[b.tag]);
 }
 - (void)toggleClaim{
     if(!setReimbursement(record,!pendingReimbursement(record))){notice(self,@"未能保存标记",ReadError?:@"请核对原账单。");return;}
@@ -706,13 +745,6 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
 }
 - (void)linked:(UIButton *)sender{
     NSDictionary *r=catalog()[@"byId"][sender.accessibilityLabel];if(r)openDetail(self,r);
-}
-- (void)sourceFields{
-    if(Hidden){notice(self,@"金额已隐藏",@"请先在首页打开金额显示。");return;}
-    NSDictionary *fields=record[@"source"];NSMutableArray *lines=[NSMutableArray new];
-    for(NSString *key in @[@"ID",@"时间",@"账本",@"分类",@"二级分类",@"类型",@"金额",@"币种",@"账户1",@"账户2",@"备注",@"已报销",@"手续费",@"优惠券",@"记账者",@"账单标记",@"标签",@"账单图片",@"关联账单"])
-        if(fields[key])[lines addObject:F(@"%@  %@",key,text(fields[key]).length?fields[key]:@"—")];
-    notice(self,@"来自原始表格",[lines componentsJoinedByString:@"\n"]);
 }
 - (void)refund{
     Entry *e=[Entry new];NSMutableDictionary *r=newRow();

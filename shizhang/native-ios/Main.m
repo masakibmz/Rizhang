@@ -103,7 +103,7 @@ static LedgerTabs *makeTabs(void){
     // The center item is an action. Both UIKit delegates intercept it
     // before selection, preserving the page and its scroll position.
     screens=@[[LedgerHome new],[LedgerCalendar new],[UIViewController new],[LedgerReport new],[LedgerWallet new]];
-    NSArray *titles=@[@"账单",@"月历",@"",@"报告",@"钱包"];
+    NSArray *labels=@[@"账单",@"月历",@"记一笔",@"收支统计",@"钱包"];
     NSArray *symbols=@[@"list.bullet.rectangle",@"calendar",@"plus.circle.fill",@"chart.bar",@"wallet.bifold"];
     NSArray *keys=@[@"records",@"calendar",@"compose",@"report",@"wallet"];
     LedgerTabs *root;
@@ -111,10 +111,10 @@ static LedgerTabs *makeTabs(void){
         NSMutableArray *tabs=[NSMutableArray new];
         for(int i=0;i<RZTabCount;i++){
             UIImage *image=i==RZAddTab?addTabIcon():symbol(symbols[i],21);
-            UITab *tab=[[UITab alloc] initWithTitle:titles[i] image:image identifier:keys[i] viewControllerProvider:^UIViewController *(UITab *item){
+            UITab *tab=[[UITab alloc] initWithTitle:@"" image:image identifier:keys[i] viewControllerProvider:^UIViewController *(UITab *item){
                 return screens[i];
             }];
-            if(i==RZAddTab)tab.accessibilityLabel=@"记一笔";
+            tab.accessibilityLabel=labels[i];
             [tabs addObject:tab];
         }
         root=[[LedgerTabs alloc]initWithTabs:tabs];
@@ -123,8 +123,8 @@ static LedgerTabs *makeTabs(void){
         for(int i=0;i<RZTabCount;i++){
             UIViewController *vc=screens[i];
             UIImage *image=i==RZAddTab?addTabIcon():symbol(symbols[i],21);
-            vc.tabBarItem=[[UITabBarItem alloc]initWithTitle:titles[i] image:image tag:i];
-            if(i==RZAddTab)vc.tabBarItem.accessibilityLabel=@"记一笔";
+            vc.tabBarItem=[[UITabBarItem alloc]initWithTitle:nil image:image tag:i];
+            vc.tabBarItem.accessibilityLabel=labels[i];
         }
         root.viewControllers=screens;
     }

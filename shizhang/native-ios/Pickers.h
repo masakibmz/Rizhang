@@ -1,29 +1,58 @@
 #pragma once
-static NSString *badgeName(NSString *name){NSString *s=text(accountInfo(name)[@"issuer"]);return s.length?s:standardLabel(name);}
+static NSString *badgeName(NSString *name){return cardIssuer(accountInfo(name),name);}
 static NSString *kindTitle(long k){return savingsType(k)?@"银行存款":text(typeNames()[k][0]);}
 static UIColor *material(NSDictionary *spec,NSString *name){
-   NSString *badge=text(spec[@"issuer"]);if(!badge.length)badge=standardLabel(name);
-   long color=N(RZLibrary[@"tints"][badge]);
+   long color=N(RZLibrary[@"tints"][cardIssuer(spec,name)]);
    long idx=N(spec[@"paint"]);if(idx<0||idx>5)idx=1;
-   if(!color||[spec[@"manual"] boolValue])color=N(RZLibrary[@"paint"][idx]);
+   if(!color||N(spec[@"manual"]))color=N(RZLibrary[@"paint"][idx]);
    return rgb(color?:0x224dda);
 }
-static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString *name,BOOL chip){
-   long k=N(spec[@"type"]),paint=N(spec[@"paint"]);
-   BOOL autoInk=!N(spec[@"manual"])&&N(RZLibrary[@"tints"][text(spec[@"issuer"])?:@""]);
-   UIView *paper=block(host,frame,material(spec,name),lo(22,frame.size.height*.16));
-   paper.clipsToBounds=YES;
-   gradient(paper,alpha(WHITE,.13),alpha([UIColor blackColor],.30),paper.layer.cornerRadius);
-   picture(paper,paper.bounds,[UIImage imageNamed:F(@"card-%ld",autoInk?(k==2?7L:6L):paint)],0);
-   if(chip&&(k==1||k==2))picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0);
-   return paper;
+static UIImage *photoForCard(NSDictionary *spec){return ledgerPhoto(photoKey(spec));}
+static UIColor *passInk(NSDictionary *spec,NSString *name,UIImage *photo){
+    return !photo&&N(bankArtwork(spec,name)[@"light"])?rgb(0x19293a):WHITE;
+}
+static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString *name,UIImage *photo){
+    double w=frame.size.width,h=frame.size.height,r=lo(22,lo(w,h)*.16);
+    UIView *paper=block(host,frame,material(spec,name),r);
+    paper.clipsToBounds=YES;paper.userInteractionEnabled=NO;
+    NSDictionary *design=bankArtwork(spec,name);
+    UIImage *art=photo?:(design?[UIImage imageNamed:design[@"file"]]:nil);
+    if(art){
+        if(photo){
+            UIImageView *cover=picture(paper,paper.bounds,photo,0);
+            cover.contentMode=2; // scaleAspectFill, confined to the artwork
+        }else{
+            double side=hi(w,h);
+            // Keep the engraved device in view in both orientations.
+            picture(paper,box((w-side)*.93,(h-side)*.5,side,side),art,0);
+        }
+        BOOL light=!photo&&N(design[@"light"]);
+        UIColor *ink=light?WHITE:[UIColor blackColor];
+        UIView *coat=block(paper,paper.bounds,CLEAR,0);
+        double opacity=photo?.58:light?.32:.25;
+        CAGradientLayer *film=gradient(coat,alpha(ink,opacity),alpha(ink,opacity),0);
+        film.colors=@[(__bridge id)alpha(ink,opacity).CGColor,(__bridge id)alpha(ink,photo?.08:0).CGColor,(__bridge id)alpha(ink,opacity).CGColor];
+        film.startPoint=(CGPoint){.5,0};film.endPoint=(CGPoint){.5,1};
+    }else{
+        long k=N(spec[@"type"]),paint=N(spec[@"paint"]);
+        BOOL automatic=!N(spec[@"manual"])&&N(RZLibrary[@"tints"][cardIssuer(spec,name)]);
+        gradient(paper,alpha(WHITE,.10),alpha([UIColor blackColor],.34),r);
+        UIImageView *texture=picture(paper,paper.bounds,[UIImage imageNamed:F(@"card-%ld",automatic?(k==2?7L:6L):paint)],0);
+        texture.contentMode=2;
+    }
+    paper.layer.borderColor=alpha(WHITE,.22).CGColor;paper.layer.borderWidth=.6;
+    return paper;
 }
 static void editFunds(UIViewController *,NSString *,Choice);
+static void chooseCardCurrency(UIViewController *,NSString *,Choice);
 @interface RZAccount:LedgerScreen{
  @public NSString *original;long initialKind;
  Choice callback;
  UITextField *nameField,*amountField;
- NSString *issuer;
+ NSString *issuer,*currency;
+ RZPhotoRequest *photoRequest;
+ NSData *draftArt;
+ BOOL restoreArt;
  long kind,paint;
  BOOL manual,typed,saving,moreTypes,fundsEdited,requesting;
  NSMutableDictionary *bill;
@@ -38,6 +67,8 @@ static void editFunds(UIViewController *,NSString *,Choice);
  kind=original?accountKind(original):(initialKind?:1);paint=original?N(spec[@"paint"]):kind;manual=N(spec[@"manual"])!=0;
  if(paint<0||paint>5)paint=1;
  issuer=text(spec[@"issuer"]);
+ currency=cardCurrency(original);
+ photoRequest=[RZPhotoRequest new];
  nameField=[UITextField new];nameField.text=original?accountDisplay(original):@"";nameField.placeholder=@"账户名称";
  nameField.returnKeyType=9;typed=original!=nil;
  [nameField addTarget:self action:@selector(named) forControlEvents:1<<17];
@@ -70,11 +101,34 @@ static void editFunds(UIViewController *,NSString *,Choice);
 }
 - (void)named{typed=!!nameField.text.length;}
 - (void)done{[self.view endEditing:YES];}
+- (void)pickCurrency{
+    [self done];
+    if(self.presentedViewController)return;
+    chooseCardCurrency(self,currency,^(NSString *code){
+        if(EQ(code,self->currency))return;
+        self->currency=code;
+        [self reload];feedback();
+    });
+}
 - (NSDictionary *)spec{
  NSMutableDictionary *spec=[dictOrEmpty(original?accountInfo(original):nil) mutableCopy];
+ spec[@"displayCurrency"]=currency;
+ if(restoreArt)[spec removeObjectForKey:@"cardArtwork"];
  [spec addEntriesFromDictionary:@{@"label":text(nameField.text),@"issuer":issuer?:@"",@"type":@(kind),@"paint":@(paint),@"manual":@(manual)}];
  if(creditType(kind)&&bill.count)spec[@"statement"]=[bill copy];else [spec removeObjectForKey:@"statement"];
  return spec;
+}
+- (void)changeArtwork{
+    [self done];if(photoRequest.busy)return;
+    __weak RZAccount *weak=self;
+    [photoRequest pick:self card:YES done:^(NSArray *photos){
+        RZAccount *page=weak;if(!page)return;
+        page->draftArt=photos.firstObject;page->restoreArt=NO;
+        [page reload];feedback();
+    }];
+}
+- (void)restoreArtwork{
+    [self done];draftArt=nil;restoreArt=YES;[self reload];feedback();
 }
 - (void)changeBill:(UIButton *)button{
     [self done];
@@ -143,20 +197,43 @@ static void editFunds(UIViewController *,NSString *,Choice);
 - (void)draw{
  double w=width-36,y=top+12;
  UIView *card=block(scroll,box(18,y,w,99),PAPER,21);
- UIView *face=passArtwork(card,box(12,12,w*.345,75),[self spec],nameField.text,YES);
+ NSDictionary *draft=[self spec];
+ UIImage *cover=draftArt?ledgerPhoto(draftArt):photoForCard(draft);
+ UIView *face=passArtwork(card,box(12,12,w*.345,75),draft,nameField.text,cover);
  tile(face,8,7,22,issuer.length?issuer:@"银行卡");
+ if(kind==1||kind==2)picture(face,box(10,37,18,14),[UIImage imageNamed:@"chip"],0);
+ label(face,box(W(face)-49,6,42,22),currency,12,.46,passInk(draft,nameField.text,cover),2);
+ tap(card,face.frame,@"选择卡面照片",self,@selector(changeArtwork),0);
  double x=W(face)+24;
  nameField.frame=box(x,7,w-x-12,38);[card addSubview:nameField];separator(card,x,48);
- label(card,box(x,53,w-x-76,38),@"自动配色",14,.1,MUTED,0);
- UISwitch *sw=[UISwitch new];sw.on=!manual;sw.onTintColor=ORANGE;sw.frame=box(w-65,56,51,31);[sw addTarget:self action:@selector(adapt:) forControlEvents:changedEvent];[card addSubview:sw];
+ BOOL custom=cover!=nil||photoKey(draft).length;
+ if(custom){
+    button(card,box(x,51,w-x-12,42),@"恢复默认图案",ORANGE,15,self,@selector(restoreArtwork),0);
+ }else{
+    label(card,box(x,53,w-x-76,38),@"自动配色",14,.1,MUTED,0);
+    UISwitch *sw=[UISwitch new];sw.on=!manual;sw.onTintColor=ORANGE;sw.frame=box(w-65,56,51,31);
+    [sw addTarget:self action:@selector(adapt:) forControlEvents:changedEvent];[card addSubview:sw];
+ }
  y+=110;
- if(manual){for(long i=0;i<6;i++){
+ if(manual&&!custom){for(long i=0;i<6;i++){
   UIButton *dot=button(scroll,box(18+w*(i+.5)/6-17,y,34,34),i==paint?@"✓":@"",WHITE,17,self,@selector(color:),i);
   dot.backgroundColor=rgb(N(RZLibrary[@"paint"][i]));roundView(dot,17);
  }y+=45;}
- card=block(scroll,box(18,y,w,62),PAPER,18);
- label(card,box(15,0,86,62),savedAt(original)>0?@"实际余额":fundName(kind),16,.25,INK,0);
- amountField.frame=box(103,2,w-119,58);[card addSubview:amountField];y+=74;
+ card=block(scroll,box(18,y,w,165),PAPER,18);
+ UIButton *art=tap(card,box(0,0,w,53),@"自定义卡面",self,@selector(changeArtwork),0);
+ label(art,box(15,0,107,53),@"卡面图案",16,.25,INK,0);
+ label(art,box(119,0,w-155,53),custom?@"更换照片":@"从相册选择",15,.2,ORANGE,2);
+ glyph(art,box(w-30,0,18,53),@"chevron.right",13,MUTED);separator(card,15,53);
+ UIButton *unit=tap(card,box(0,53,w,53),F(@"卡片币种，%@，%@",currencyName(currency),currency),self,@selector(pickCurrency),0);
+ label(unit,box(15,0,86,53),@"卡片币种",16,.25,INK,0);
+ label(unit,box(103,0,w-194,53),currencyName(currency),15,.1,MUTED,2);
+ label(unit,box(w-90,0,54,53),currency,16,.45,ORANGE,2);
+ glyph(unit,box(w-30,0,18,53),@"chevron.right",13,MUTED);separator(card,15,106);
+ label(card,box(15,107,86,58),savedAt(original)>0?@"实际余额":fundName(kind),16,.25,INK,0);
+ amountField.frame=box(103,107,w-119,58);[card addSubview:amountField];y+=177;
+ if(!EQ(currency,@"CNY")){
+    label(scroll,box(23,y-8,w-10,25),@"只更改卡片单位，金额和汇总不换算。",13,.06,MUTED,0);y+=26;
+ }
  if(creditType(kind))y=[self creditOptions:y width:w];
  if(savingsType(kind)||savedAt(original)>0){
     NSString *guide=savingsType(kind)?@"用于实际银行存款。设置存钱目标请在钱包点「存钱」。":F(@"实际余额含已存 %@，可支配 %@",money(savedAt(original)),fundText(original));
@@ -207,6 +284,7 @@ static void editFunds(UIViewController *,NSString *,Choice);
 }
 - (void)save{
  if(saving||requesting)return;
+ if(photoRequest.busy){notice(self,@"正在处理卡面照片",nil);return;}
  NSString *name=[text(nameField.text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
  if(!name.length){notice(self,@"请输入账户名称",nil);return;}
  for(NSString *a in allAccountKeys())if(!EQ(a,original)&&(EQ(a,name)||EQ(accountDisplay(a),name))){
@@ -225,7 +303,17 @@ static void editFunds(UIViewController *,NSString *,Choice);
  }
  nameField.text=name;
  NSString *uid=original?:name;
- if(!configureAccount(uid,[self spec],fundsEdited?input:@"")){notice(self,@"未保存",ReadError);return;}
+ NSMutableDictionary *config=[[self spec] mutableCopy];
+ NSString *key=nil;
+ if(draftArt){
+     key=writeCardImage(draftArt);
+     if(!key){notice(self,@"卡面未能保存",ReadError?:@"请检查本机存储空间。");return;}
+     config[@"cardArtwork"]=key;
+ }
+ if(!configureAccount(uid,config,fundsEdited?input:@"")){
+    if(key)discardNewPhoto(key);
+    notice(self,@"未保存",ReadError?:@"请核对余额和账户状态。");return;
+ }
  saving=YES;impact();Choice fn=callback;
  [self dismissViewControllerAnimated:YES completion:^{if(fn)fn(uid);refreshPage();}];
 }
@@ -258,7 +346,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     });
 }
 @interface RZChooser:LedgerScreen <UITableViewDataSource,UITableViewDelegate,UISearchBarDelegate,UIGestureRecognizerDelegate>{
- @public NSArray *names; NSString *chosen; Choice chooseBlock; BOOL account;
+ @public NSArray *names; NSString *chosen; Choice chooseBlock; BOOL account,currencyList;
  UITableView *table;UISearchBar *search;NSArray *filtered;
  NSString *categoryKind,*parent;
  CategorySync updated;
@@ -279,6 +367,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 - (void)viewDidLoad{
  [super viewDidLoad];filtered=names;search=[UISearchBar new];search.delegate=self;search.placeholder=account?@"搜索账户":@"搜索分类或品牌";search.searchBarStyle=2;[self.view addSubview:search];
  table=[[UITableView alloc]initWithFrame:box(0,0,0,0) style:0];boundScroll(table);table.rowHeight=58;table.dataSource=self;table.keyboardDismissMode=1;table.separatorStyle=0;table.backgroundColor=PAPER;roundView(table,21);table.clipsToBounds=YES;[self.view addSubview:table];scroll.hidden=YES;
+ if(currencyList)search.placeholder=@"搜索币种名称或代码";
  if((account||categoryKind)&&[names.lastObject hasPrefix:@"＋ "]){
     createKey=names.lastObject;
     names=[names subarrayWithRange:(NSRange){0,names.count-1}];filtered=names;
@@ -318,7 +407,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
-    if(!tileMode||!width)return;
+    if((!tileMode&&!currencyList)||!width)return;
     double end=height-bottom,keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
     if(keyboard>top+120)end=lo(end,keyboard);
     double h=hi(60,end-top-75);
@@ -404,6 +493,15 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  [cell dragTo:0];cell->key=nil;cell->check=nil;cell->editButton=cell->deleteButton=nil;
  cell.accessibilityCustomActions=nil;
  UIView *body=cell.contentView;empty(body);NSString *s=filtered[p.row];double w=W(tv);
+ if(currencyList){
+    BOOL current=EQ(chosen,s);
+    UIButton *unit=tap(body,box(0,0,w,58),F(@"%@，%@%@",s,currencyName(s),current?@"，已选中":@""),self,@selector(useCurrency:),p.row);
+    label(unit,box(17,0,53,58),s,16,.49,current?ORANGE:INK,0);
+    cell->nameLabel=label(unit,box(81,0,w-123,58),currencyName(s),16,.18,current?ORANGE:INK,0);
+    if(current)cell->check=glyph(unit,box(w-40,13,26,32),@"checkmark",17,ORANGE);
+    if(p.row+1<filtered.count)separator(unit,81,57.5);
+    return cell;
+ }
  UIView *b;
  if(categoryKind){
     b=block(body,box(0,0,w,58),CLEAR,0);b.clipsToBounds=YES;
@@ -442,14 +540,24 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)q{
  [self closeActions];
  NSMutableArray *out=[NSMutableArray new];
+ if(currencyList)q=[q stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
  for(NSString *s in names){
+    if(currencyList){
+        if(!q.length||[currencySearchText(s) containsString:q])[out addObject:s];
+        continue;
+    }
     if(categoryKind&&categoryRemoved(categoryKind,parent,s))continue;
     if(!q.length||[F(@"%@ %@ %@",[self display:s],s,text(RZLibrary[@"keywords"][s])).lowercaseString containsString:q.lowercaseString])
         [out addObject:s];
  }
  filtered=out;
  [table reloadData];
- if(tileMode&&q.length)placeScroll(table,0);
+ if(currencyList||(tileMode&&q.length))placeScroll(table,0);
+}
+- (void)useCurrency:(UIButton *)sender{
+    if(!currencyList||sender.tag<0||sender.tag>=filtered.count)return;
+    NSString *code=filtered[sender.tag];Choice apply=chooseBlock;
+    [self dismissViewControllerAnimated:YES completion:^{apply(code);}];
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)path{
     if(!categoryKind||path.row<0||path.row>=filtered.count)return;
@@ -562,6 +670,13 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  [self dismissViewControllerAnimated:YES completion:^{f(s);}];
 }
 @end
+static void chooseCardCurrency(UIViewController *vc,NSString *current,Choice apply){
+    RZChooser *picker=[RZChooser new];picker.title=@"卡片币种";picker->currencyList=YES;
+    NSMutableArray *codes=[cardCurrencies() mutableCopy];
+    [codes removeObject:current];[codes insertObject:current atIndex:0];
+    picker->names=codes;picker->chosen=current;picker->chooseBlock=[apply copy];
+    showSheet(vc,picker);
+}
 static void choices(UIViewController *vc,NSString *title,NSArray *names,NSString *current,BOOL account,Choice block){
  RZChooser *picker=[RZChooser new];picker.title=title;picker->names=names;picker->chosen=current;picker->account=account;picker->chooseBlock=[block copy];showSheet(vc,picker);
 }

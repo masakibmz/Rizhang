@@ -8,7 +8,14 @@ static RZViewport rzViewport(double height,double top,int belowStatusBar){
     return (RZViewport){y,hi(0,height-y),top-y};
 }
 
-enum { RZReportHeading=68, RZReportTools=48 };
+enum { RZReportHeading=0, RZReportTools=66 };
+typedef struct {double margin,arrow,next,chartX,chartWidth,actions;} RZMonthTools;
+static RZMonthTools monthTools(double w){
+    double margin=w>=400?8:4,arrow=w>=400?42:w>=360?36:31;
+    double actions=w-(w>=400?119:109),chartWidth=w>=400?92:w>=360?80:66;
+    double chartX=actions-chartWidth-(w>=400?15:8);
+    return (RZMonthTools){margin,arrow,lo(181,chartX-4-arrow),chartX,chartWidth,actions};
+}
 static double reportToolsY(double offset){return hi(RZReportHeading,offset);}
 static double reportDetailsOffset(double start){return hi(0,start-RZReportTools-6);}
 

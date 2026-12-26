@@ -35,7 +35,7 @@ static BOOL checkExchange(void){
         y+=i==2?99:85;
     }
     label(scroll,box(20,y,width-40,25),@"回导请在钱迹选「模板导入」，时间保留至分钟。",13,.05,MUTED,0);
-    label(scroll,box(20,y+25,width-40,25),@"退款关联仅在完整备份中保留。备份文件为明文。",13,.05,MUTED,0);
+    label(scroll,box(20,y+25,width-40,25),@"照片和退款关联仅随完整备份保存。备份为明文。",13,.05,MUTED,0);
     y+=66;
     NSArray *history=Book[@"history"];
     if(history.count){
@@ -87,7 +87,19 @@ static BOOL checkExchange(void){
     picker.delegate=self;[self presentViewController:picker animated:YES completion:nil];
 }
 - (void)exportRows:(long)option{
-    if(option==3){[self share:[NSJSONSerialization dataWithJSONObject:Book options:0 error:0] name:F(@"%@备份-%@.json",appDisplayName(),today()) records:nil];return;}
+    if(option==3){
+        NSDictionary *snapshot=Book;[self loading:YES];
+        runLocal(^{
+            NSData *bytes=portableBackup(snapshot);
+            runUI(^{
+                [self loading:NO];
+                if(!bytes.length||bytes.length>RZMaxBackup){
+                    notice(self,@"未能生成完整备份",bytes.length?@"备份超过 100 MB。请保留现有账本。":@"请先检查账单图片、卡面照片和可用空间。");return;
+                }
+                [self share:bytes name:F(@"%@备份-%@.json",appDisplayName(),today()) records:nil];
+            });
+        });return;
+    }
     BOOL delta=option==1;
     NSMutableArray *list=[NSMutableArray new];long excluded=0,uncertain=0;
     for(NSDictionary *r in ROWS){
@@ -125,10 +137,10 @@ static BOOL checkExchange(void){
     runLocal(^{
         @autoreleasepool {
             NSData *data=[NSData dataWithContentsOfURL:url];
-            if(!data.length||data.length>25000000){
-                runUI(^{[self loading:NO];notice(self,@"未读取文件",@"请选择不超过 25 MB 的原始账单或备份。");});return;
-            }
             NSString *ext=url.path.pathExtension.lowercaseString;
+            if(!data.length||data.length>(EQ(ext,@"json")?RZMaxBackup:25000000)){
+                runUI(^{[self loading:NO];notice(self,@"未读取文件",@"原始账单支持 25 MB 以内，完整备份支持 100 MB 以内。");});return;
+            }
             if(EQ(ext,@"json")){
                 NSDictionary *backup=[NSJSONSerialization JSONObjectWithData:data options:0 error:0];
                 BOOL valid=validBook(backup);
@@ -136,14 +148,14 @@ static BOOL checkExchange(void){
                     [self loading:NO];
                     if(!valid||ROWS.count){notice(self,@"备份格式不正确或账本非空",nil);return;}
                     choose(self,@"确认恢复本机账本",@[F(@"恢复 %lu 笔",[(NSArray *)backup[@"rows"] count])],^(NSString *s){
-                        if(!ROWS.count&&commit(backup)){
+                        if(snapshot==Book&&restorePortableBackup(backup)){
                             NSString *marked=matchPersonalClaims(YES);
                             applyMode();
                             if(!marked)dismissToRoot();
                             else [Tabs dismissViewControllerAnimated:YES completion:^{
                                 refreshPage();notice(Tabs,@"待报销标记",marked);
                             }];
-                        }else notice(self,@"未能保存",ReadError);
+                        }else notice(self,@"未能恢复",ReadError?:@"请检查备份中的图片、可用空间及当前账本状态。");
                     });
                 });return;
             }

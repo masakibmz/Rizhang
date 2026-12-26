@@ -28,14 +28,15 @@ syslibs={
     'z':('/usr/lib/libz.1.dylib','_inflate _inflateEnd _inflateInit2_ _zlibVersion _crc32',''),
     'QuartzCore':('', '_CACurrentMediaTime', 'CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
     'UniformTypeIdentifiers':('', '', 'UTType'),
+    'PhotosUI':('', '', 'PHPickerFilter PHPickerViewController PHPickerConfiguration'),
     'UserNotifications':('', '', 'UNUserNotificationCenter UNMutableNotificationContent UNNotificationRequest UNNotificationSound UNCalendarNotificationTrigger')
 }
-syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults')
+syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults NSCache')
 # ARC cleanup for weak references captured by the native swipe actions.
 for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
-syslibs['UIKit']=('',syslibs['UIKit'][1],syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction')
+syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction')
 # Text-based API interfaces for the linker only. No framework code is redistributed.
 for name,(path,func,classes) in syslibs.items():
     path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
@@ -92,7 +93,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.13',CFBundleVersion='30',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.14',CFBundleVersion='31',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -126,6 +127,12 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     dst.mkdir(parents=True)
     for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
         shutil.copyfile(app/f,dst/f)
+    library=json.loads((art/'RZLibrary.json').read_bytes())
+    for variants in library['bankCards'].values():
+        for design in variants:
+            fname=design['file']
+            assert Path(fname).name==fname and fname.startswith('rzbank-') and fname.endswith('.jpg')
+            shutil.copyfile(art/fname,dst/fname)
     for resource in art.iterdir():
         if resource.suffix in ('.png','.json','.txt') and resource.name!='RZPersonal.json':shutil.copyfile(resource,dst/resource.name)
     output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
@@ -135,7 +142,7 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
         for f in dst.rglob('*'):
             if not f.is_file():continue
-            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','')
+            assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','') or (f.name.startswith('rzbank-') and f.suffix=='.jpg')
             entry=zipfile.ZipInfo(f.relative_to(build).as_posix(),(2026,1,1,0,0,0))
             entry.create_system=3
             entry.external_attr=(stat.S_IFREG | (0o755 if f.name=='Shizhang' else 0o644))<<16

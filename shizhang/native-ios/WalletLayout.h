@@ -51,82 +51,75 @@ static CGPoint walletProject(CATransform3D m,CGPoint p){
     double w=1+p.x*m.m14+p.y*m.m24;
     return (CGPoint){(p.x*m.m11+p.y*m.m21)/w,(p.x*m.m12+p.y*m.m22)/w};
 }
+// A bank card has one physical aspect ratio in the grid, fan and detail.
+// In the fan we turn the long edge upright and pivot the whole hand about
+// a point below the cards. Individual faces still composite in 2D.
+static CATransform3D walletFanMatrix(double h,double scale,double pitch,double yaw,double roll){
+    CATransform3D m=walletMatrix(h*1.605,scale,pitch,yaw,roll);
+    return (CATransform3D){-m.m21,-m.m22,0,-m.m24,m.m11,m.m12,0,m.m14,0,0,1,0,0,0,0,1};
+}
 typedef struct {
     long count,peers;
-    double top,card,band,stride,end;
-    double peak,span,spacing,room;
+    double top,card,span,band,stride,end,rail,width;
 } RZWalletStack;
 typedef struct {long start;double grip;} RZWalletPull;
 typedef struct {
-    double center,scale,pitch,alpha,tail,depth,header,summary;
-    double dx,yaw,roll,lift;
+    double dx,center,scale,pitch,yaw,roll,alpha,depth,face,lift;
 } RZStackPose;
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
-    double room=height-bottom-top-18;
-    long peers=count<2?0:(long)lo(count-1,lo(4,hi(1,floor((room-h)/55))));
-    double band=peers?lo(lo(64,floor(h*.34)-4),hi(50,floor((room-h)/peers))):0;
-    // Size the hand-off using projected edges. Both cards must be clear
-    // of one another when their drawing order changes. Short phones tip
-    // further instead of cropping or changing the physical card height.
-    double peak=.54,span=0;
-    for(int i=0;i<30;i++){
-        double near=1/(1+.026*.5);
-        span=h*cos(peak)*(near+near/(1+near*sin(peak)/4.6))+15;
-        if(span<=room||peak>=1.02)break;
-        peak+=.025;
-    }
-    double spacing=peers>1?hi(0,lo(24,(room-span)/(peers-1))):0;
-    return (RZWalletStack){count,peers,top+4,h,band,hi(110,h*.69),top+4+h+peers*band,peak,span,spacing,room};
-}
-static double stackOrigin(RZWalletStack s,double p){
-    return hi(0,lo(s.count-s.peers-1,p-s.peers/2));
+    double w=h*1.605+38,room=height-bottom-top-16;
+    long peers=(long)hi(0,lo(4,count-1));
+    double rail=count>3&&room>=366?66:0;
+    double span=count==1?h:lo(w*.8,(room-14-rail)/1.21);
+    double inset=count==1?8:hi(12,(room-rail-span*1.18)*.46);
+    double band=lo(65,w*.147);
+    return (RZWalletStack){count,peers,top+inset,h,span,band,hi(94,span*.39),top+room,rail,w};
 }
 static double walletEdge(RZWalletStack s,double p){
     return (hi(0,lo(s.count-1,p))-p)*s.stride;
 }
+static double fanAngle(double distance){
+    double near=lo(1,distance),far=hi(0,distance-1);
+    return near*.182+far*.139;
+}
 static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,int motion,RZWalletPull pull){
+    if(s.count<=1)return (RZStackPose){0,s.top+s.card*.5,1,0,0,0,1,0,1,0};
     if(!motion)position=round(position);
-    double p=hi(0,lo(s.count-1,position)),d=index-p,distance=fabs(d);
-    long a=(long)floor(p);
-    double t=p-a,arc=motion?sin(3.141592653589793*t):0;
-    double lift=arc*(.5+.5*arc);
-    double first=stackOrigin(s,p);
-    double middle=hi(0,lo(s.count-s.peers-1,a-(s.peers-1)*.5));
-    first+=(middle-first)*lift;
-    // Flat, complete passes at rest. Only the pair exchanging places
-    // pitches out of the deck. A reversal retraces the same path.
-    int up=a>=pull.start,leading=index==(up?a:a+1);
-    double pitch=(index==a||index==a+1)?s.peak*arc:0;
-    double depth=lo(5,distance);
-    double extent=1/(1+.026*depth);
-    double scale=motion?extent/(1+extent*sin(pitch)/9.2):1;
-    double near=motion?s.card*.5*cos(pitch)*extent:s.card*.5;
-    double band=s.band+(s.spacing-s.band)*lift;
-    double spread=s.card+(s.span-s.spacing-s.card)*lift;
-    double slot=hi(0,lo(s.peers,index-first));
-    // Bias the opening toward the hand. The outgoing pass travels
-    // first and the following one slips out below it. Leave space for
-    // the bottom bar and keep the resting account summary in view.
-    double raisedHalf=s.card*.5*cos(s.peak)/(1+.026*.5);
-    double topAtPeak=(a-middle)*s.spacing;
-    double desired=s.card*.5+(up?a-stackOrigin(s,a):a+1-stackOrigin(s,a+1))*s.band;
-    double shift=up?desired-s.stride*.5-topAtPeak-raisedHalf:
-                    desired+s.stride*.5-topAtPeak-s.span+raisedHalf;
-    double free=s.room-s.span-hi(0,s.peers-1)*s.spacing;
-    shift=hi(-48,lo(hi(0,free),shift));
-    double edge=s.top+slot*band+walletEdge(s,position)+shift*lift;
-    double y=d>0?edge+spread-near:edge+near;
-    double exposed=walletClamp(1+lo(index-first,first+s.peers-index));
-    double alpha=walletEase(exposed*4);
-    // Keep the material opaque. Hide lettering as an exposed edge
-    // closes, before a neighbouring pass cuts through the glyphs.
-    double readable=walletEase((exposed*band-41)/12);
-    double header=index<a?readable:1;
-    double tail=walletEase((d-.76)/.16)*(index>a+1?readable:1);
-    double summary=1-walletEase((d-.52)/.19);
-    double grip=hi(-1,lo(1,pull.grip)),tilt=leading?arc:0;
-    return (RZStackPose){y,scale,d>0?pitch:-pitch,alpha,tail,depth,header,summary,
-        4*grip*tilt,-.083*grip*tilt,(up?-1:1)*.028*grip*tilt,leading?lift:.22*lift};
+    double p=hi(0,lo(s.count-1,position)),d=index-p;
+    double distance=fabs(d),side=d<0?-1:1,depth=lo(2.75,distance);
+    double alpha=1-walletEase((distance-2)/.72);
+    double theta=fanAngle(depth),radius=s.span*.605;
+    double offset=side*radius*sin(theta);
+    double drop=radius*(1-cos(theta))+s.span*.082*depth;
+    double scale=s.span/(1.605*s.card)*(1-.064*depth);
+    double pitch=.034*depth,yaw=-side*.082*depth,roll=side*theta;
+    double turn=motion?sin(3.141592653589793*(p-floor(p))):0;
+    double spread=turn*turn;
+    // Cards on either side of an exchange clear one another before the
+    // paint order switches. The rest of the fan follows the same arc.
+    double active=walletEase((1.12-distance)/.62);
+    double open=spread*active;
+    double grip=hi(-1,lo(1,pull.grip));
+    double tilt=walletEase(1-distance)*turn;
+    if(motion){
+        double separation=lo(s.width*.233,s.span*.289);
+        offset+=side*(separation-radius*sin(fanAngle(.5)))*open;
+        yaw-=side*.77*open;
+        pitch+=turn*active*(.095+.036*grip);
+        roll+=side*.039*open-.035*grip*tilt;
+        drop-=s.span*.074*open;
+        scale*=1-.055*open;
+    }else{
+        // With reduced motion the selection changes in discrete steps.
+        pitch=yaw=roll=0;
+        offset=side*depth*s.band*.81;
+    }
+    double left=lo(2,p),right=lo(2,s.count-1-p);
+    double bias=(left-right)*lo(17,s.width*.038)*(1-spread);
+    double edge=walletEdge(s,position);
+    double face=1-walletEase((distance-.51)/.38);
+    double lift=lo(1,open*(index==pull.start?1:.63)+fabs(edge)/36);
+    return (RZStackPose){offset+bias+edge,s.top+s.span*.5+drop,scale,pitch,yaw,roll,alpha,depth,face,lift};
 }
 static RZStackPose walletPose(RZWalletStack s,long index,double position,int motion){
     return walletDrawnPose(s,index,position,motion,(RZWalletPull){0,0});
@@ -178,27 +171,12 @@ static void walletAngle(double *angle,double *rate,double target,double dt){
         remaining-=step;
     }
 }
-// Slot crossings have a little hysteresis to avoid shuffling under a
-// stationary finger. The initial grab offset stays neutral.
-static double walletSortFirst(RZWalletStack s,double first,long index){
-    return hi(0,lo(s.count-1-s.peers,lo(index,hi(first,index-s.peers))));
-}
-static long walletSortFocus(RZWalletStack s,double first,long front){
-    if(first<=0&&front<=s.peers/2)return front;
-    if(first>=s.count-s.peers-1&&front>=s.count-s.peers-1+s.peers/2)return front;
-    return (long)hi(0,lo(s.count-1,first+s.peers/2));
-}
-static long walletSortIndex(RZWalletStack s,long focus,double y,long old){
+// The grip, rather than the centre of a tall pass, chooses the slot.
+// Repeated small reversals stay in the same slot until the threshold.
+static long walletSortIndex(RZWalletStack s,double row,long old){
     if(s.count<2)return 0;
-    double first=stackOrigin(s,focus);
-    double top=s.top+(focus-first)*s.band,foot=top+s.card;
-    // A whole card and an exposed header are different-sized drop areas.
-    // Match the visible slot under the finger, including after edge scroll.
-    double row=focus;
-    if(y<top)row=focus-.5+(y-top)/s.band;
-    else if(y>foot)row=focus+.5+(y-foot)/s.band;
-    if(fabs(row-old)<.57)return old;
-    return (long)hi(first,lo(first+s.peers,round(row)));
+    if(fabs(row-old)<.58)return old;
+    return (long)hi(0,lo(s.count-1,round(row)));
 }
 static int walletInDrop(CGPoint finger,CGPoint center,double width){
     return fabs(finger.x-center.x)<=width*.5&&fabs(finger.y-center.y)<=35;

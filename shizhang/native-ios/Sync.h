@@ -201,7 +201,7 @@ static NSDictionary *planLinkingConfirmedReturns(NSDictionary *original){
         NSMutableDictionary *linked=[r mutableCopy];
         linked[@"localID"]=local[@"id"];linked[@"localTime"]=local[@"date"];
         linked[@"origin"]=@"local";linked[@"sent"]=local[@"sent"];
-        for(NSString *k in @[@"savingsFlow",@"statementID",@"accountUse"])if(local[k])linked[k]=local[k];
+        for(NSString *k in @[@"savingsFlow",@"statementID",@"accountUse",@"receiptPhotos"])if(local[k])linked[k]=local[k];
         links[local[@"id"]]=linked;moved[r[@"id"]]=@YES;
     }
     NSMutableArray *fresh=[NSMutableArray new];
@@ -236,6 +236,9 @@ static NSArray *combineRows(NSDictionary *plan,NSArray *prior,BOOL changed,BOOL 
             if(!r[@"source"]&&EQ(r[@"origin"],@"qianji")){
                 NSMutableDictionary *copy=[r mutableCopy];copy[@"source"]=incoming[@"source"];[rows addObject:copy];
             }else [rows addObject:r];
+        }else if(incoming&&r[@"receiptPhotos"]){
+            NSMutableDictionary *copy=[incoming mutableCopy];
+            copy[@"receiptPhotos"]=r[@"receiptPhotos"];[rows addObject:copy];
         }else [rows addObject:incoming?:r];
     }
     return sortedRows(rows);

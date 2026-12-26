@@ -2,11 +2,12 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync,statSync} from 'node:fs'
 import vm from 'node:vm'
 import {join,resolve} from 'node:path'
 import sharp from 'sharp'
+import {artworkSource,writeBankArt} from './bank-art.mjs'
 const out=process.argv[2],web=resolve('../banmei-web/dist')
 mkdirSync(out,{recursive:true})
 const files=['brands','catalogue','accounts','wallet','card-effects','report']
 const read=f=>readFileSync(join(web,f),'utf8')
-const sources=[...files.map(x=>join(web,x+'.js')),join(web,'categories.svg'),join(web,'grain.svg'),process.argv[1]]
+const sources=[...files.map(x=>join(web,x+'.js')),join(web,'categories.svg'),join(web,'grain.svg'),process.argv[1],artworkSource]
 const target=join(out,'RZLibrary.json')
 const data=vm.runInNewContext(files.map(x=>read(x+'.js')).join('\n')+'\n;({library,dialPalette,spend,income,brandAssets,accountTypes,bankNames,cardPaint,gameLibrary,seededGames,passArt,autoArt,chip,seal:0})',
  {localStorage:{getItem(){return null}}},{timeout:5000})
@@ -66,5 +67,6 @@ for(let i=0;i<8;i++){
 await sharp(Buffer.from(data.chip.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="144" height="108" '))).png().toFile(join(out,'chip.png'))
 await sharp(Buffer.from(read('grain.svg'))).resize(660,265,{fit:'fill'}).png().toFile(join(out,'grain.png'))
 for(const f of ['lucide-license.txt','lobe-icons-license.txt'])writeFileSync(join(out,f),read(f))
+await writeBankArt(out,m)
 writeFileSync(target,JSON.stringify(m));writeFileSync(cached,key)
 console.log('Bundled',Object.keys(m.subs).length,'categories,',images.length,'offline brand images and 8 wallet designs')

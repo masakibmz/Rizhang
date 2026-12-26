@@ -525,6 +525,61 @@ static int checkCategoriesAndFeedback(void){
   puts("PASS: category protection, rename, removal, undo, restore, aliases, refunds, backup and save feedback preference.");
   return 0;
 }
+static int checkCardMedia(void){
+    TEST(Demo);Book=blankBook();
+    NSArray *codes=cardCurrencies();
+    TEST([codes[0] isEqual:@"CNY"]&&[codes containsObject:@"USD"]&&[codes containsObject:@"HKD"]);
+    TEST([currencySearchText(@"CNY") containsString:@"rmb"]&&[currencySearchText(@"HKD") containsString:@"港币"]);
+    for(NSString *code in codes)TEST(code.length==3&&currencyName(code).length);
+    TEST([RZLibrary[@"bankCards"] count]==13);
+    for(NSString *bank in RZLibrary[@"bankNames"]){
+        NSDictionary *debit=bankArtwork(@{@"type":@1},bank);
+        NSDictionary *credit=bankArtwork(@{@"type":@2},bank);
+        TEST([debit[@"file"] hasSuffix:@"-debit.jpg"]&&[credit[@"file"] hasSuffix:@"-credit.jpg"]);
+        TEST(!bankArtwork((@{@"type":@1,@"manual":@1}),bank)&&!bankArtwork(@{@"type":@0},bank));
+    }
+    TEST(EQ(cardIssuer(@{@"type":@1},@"建行"),@"建设银行"));
+    TEST(EQ(cardIssuer(@{@"type":@2},@"招行信用卡"),@"招商银行"));
+    NSString *key=@"测试账户";
+    TEST(configureAccount(key,@{@"type":@2},@"1234.56"));
+    TEST(EQ(cardCurrency(key),@"CNY")&&EQ(cardBalance(key),@"−1,234.56"));
+    NSMutableDictionary *record=newRow();record[@"amount"]=@17;record[@"from"]=key;
+    record[@"origin"]=@"qianji";record[@"image"]=@"external photo";record[@"source"]=@{@"账单图片":@"source photo"};
+    TEST(saveRow(record,NO));
+    long prior=currentFunds(key);NSArray *original=ROWS;
+    const unsigned char sample[]={255,216,0,1,2,3,255,217};
+    NSData *jpeg=[NSData dataWithBytes:sample length:sizeof sample];
+    NSString *art=writeCardImage(jpeg);
+    TEST(validPhotoKey(art)&&!validPhotoKey(@"../photos")&&[readCardImage(art) isEqual:jpeg]);
+    TEST(configureAccount(key,(@{@"type":@2,@"displayCurrency":@"USD",@"cardArtwork":art}),@""));
+    TEST(EQ(cardCurrency(key),@"USD")&&currentFunds(key)==prior&&ROWS==original);
+    TEST([cardBalanceWithCode(key) hasPrefix:@"USD"]&&![cardBalanceWithCode(key) containsString:@"¥"]);
+    Hidden=YES;TEST(![cardBalanceWithCode(key) containsString:@"1,234"]);Hidden=NO;
+    NSDictionary *before=Book;
+    TEST(saveRowWithPhotos(record,(@[jpeg,jpeg]),YES)&&currentFunds(key)==prior);
+    NSDictionary *saved=Book,*photoRow=ROWS[0];
+    TEST([photoRow[@"receiptPhotos"] count]==2&&EQ(photoRow[@"image"],@"external photo"));
+    TEST(!photoRow[@"edited"]&&[photoRow[@"source"] isEqual:record[@"source"]]);
+    TEST(undoSavedEntry(before,saved)&&[ROWS isEqual:original]);
+    TEST(saveRowWithPhotos(record,(@[jpeg,jpeg]),YES));
+    TEST(!saveRowWithPhotos(record,(@[jpeg,[NSData data]]),YES)&&[ROWS[0][@"receiptPhotos"] count]==2);
+    NSData *bytes=portableBackup(Book);
+    NSDictionary *copy=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:0];
+    TEST(validBook(copy)&&[copy[@"localPictures"] count]==3&&!restorePortableBackup(copy));
+    Book=blankBook();demoCardFiles=nil;
+    NSMutableDictionary *broken=[copy mutableCopy];[broken removeObjectForKey:@"localPictures"];
+    TEST(!restorePortableBackup(broken)&&!ROWS.count);
+    TEST(restorePortableBackup(copy)&&validBook(Book)&&!Book[@"localPictures"]&&ROWS.count==1);
+    TEST(currentFunds(key)==prior&&EQ(cardCurrency(key),@"USD"));
+    NSString *newArt=photoKey(accountInfo(key));
+    TEST(!EQ(art,newArt)&&[readCardImage(newArt) isEqual:jpeg]);
+    for(NSString *ref in ROWS[0][@"receiptPhotos"])TEST([readCardImage(ref) isEqual:jpeg]);
+    TEST(saveRowWithPhotos(ROWS[0],@[],YES)&&!ROWS[0][@"receiptPhotos"]&&currentFunds(key)==prior);
+    TEST(configureAccount(key,(@{@"type":@2,@"displayCurrency":@"USD"}),@"")&&!photoKey(accountInfo(key)).length&&currentFunds(key)==prior);
+    demoCardFiles=nil;Book=blankBook();
+    puts("PASS: bank designs, display-only currency, private photo staging, backup, restore, rollback, import fields and undo.");
+    return 0;
+}
 static int checkReimbursements(void){
     Book=blankBook();
     NSMutableDictionary *one=newRow();
@@ -611,6 +666,7 @@ int main(int argc,char **argv){
   TEST(checkWalletTotals()==0);
   TEST(checkWalletChanges()==0);
   TEST(checkPersonalSetup()==0);
+  TEST(checkCardMedia()==0);
   TEST(checkReimbursements()==0);
   TEST(checkSavings()==0);
   TEST(checkGoalPlans()==0);

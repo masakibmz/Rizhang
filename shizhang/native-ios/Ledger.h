@@ -157,6 +157,10 @@ static BOOL validBook(id b){
             if(![r[key] isKindOfClass:[NSNumber class]]||N(r[key])<0||N(r[key])>999999999999L)return NO;
         if(r[@"extra"]&&![r[@"extra"] isKindOfClass:[NSDictionary class]])return NO;
         if(r[@"source"]&&![r[@"source"] isKindOfClass:[NSDictionary class]])return NO;
+        if(r[@"receiptPhotos"]){
+            if(![r[@"receiptPhotos"] isKindOfClass:[NSArray class]])return NO;
+            for(id key in r[@"receiptPhotos"])if(text(key).length!=36)return NO;
+        }
         if(!text(r[@"id"]).length||ids[r[@"id"]]||text(r[@"date"]).length!=19||
            ![@[@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"] containsObject:r[@"type"]])return NO;
         ids[r[@"id"]]=@1;

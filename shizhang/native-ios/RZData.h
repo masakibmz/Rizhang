@@ -132,6 +132,8 @@ static NSString *fundText(NSString *a){
     long n=currentFunds(a);
     return creditType(accountKind(a))&&n>0&&!Hidden?F(@"溢缴 %@",money(n)):money(n);
 }
+#import "CardCurrency.h"
+#import "CardFiles.h"
 #import "AccountState.h"
 #import "Savings.h"
 #import "GoalData.h"

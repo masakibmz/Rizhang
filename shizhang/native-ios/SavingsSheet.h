@@ -8,6 +8,7 @@ static NSString *savingsCaption(long amount,long target){
 @interface RZSavingsMotion:NSObject{
  @public __weak UILabel *value,*caption;
     __weak UIView *fill;
+    BOOL onAccountCard;
     long initial,final,target;
     double began;
 }
@@ -15,7 +16,7 @@ static NSString *savingsCaption(long amount,long target){
 @end
 @implementation RZSavingsMotion
 - (void)paint:(long)n{
-    value.text=money(n);
+    value.text=onAccountCard?cardDigits(n):money(n);
     if(fill){
         fill.frame=box(0,0,W(fill.superview)*savingsProgress(n,target),7);
         caption.text=savingsCaption(n,target);

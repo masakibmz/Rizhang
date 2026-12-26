@@ -66,7 +66,7 @@ static void roundedShadow(UIView *v,double radius,double blur,double dy,double o
 static void boundScroll(UIScrollView *v){
     v.contentInsetAdjustmentBehavior=2;
     v.alwaysBounceVertical=NO;v.bounces=NO;
-    v.showsHorizontalScrollIndicator=NO;
+    v.showsHorizontalScrollIndicator=NO;v.showsVerticalScrollIndicator=NO;
 }
 // A row can highlight right away and still hand a slow drag to UIKit.
 @interface RZButtonScroll:UIScrollView @end
@@ -348,7 +348,7 @@ enum { RZHorizontalSurface=739010 };
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=BG;
     scroll=[self scrollBelowStatusBar]?[[RZButtonScroll alloc]initWithFrame:self.view.bounds]:[UIScrollView new];
-    boundScroll(scroll);scroll.showsVerticalScrollIndicator=NO;
+    boundScroll(scroll);
     [self.view addSubview:scroll];
     if(self.navigationController){
         self.navigationItem.leftBarButtonItem=navButton(@"xmark",self,@selector(close));

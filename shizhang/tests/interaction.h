@@ -126,7 +126,7 @@ static void seedInteractions(void){
     [self liftCard:b at:b.center];
     if(held!=b)return;
     finger=[Review hasSuffix:@"-walletremove"]?trashCenter:
-        (CGPoint){width*.5,stack.top+stack.card+(front-stackOrigin(stack,front)+.5)*stack.band};
+        (CGPoint){b.center.x+stack.band,b.center.y};
     [self moveHeld];
     [self performSelector:@selector(reviewDrop) withObject:nil afterDelay:.27];
 }

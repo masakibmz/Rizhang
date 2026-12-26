@@ -43,16 +43,18 @@
     if(rule.hidden!=hide)rule.hidden=hide;
 }
 - (void)draw{
-    self.view.backgroundColor=plain();pageHeading(self,@"报告");
+    self.view.backgroundColor=plain();
     if(!period||!EQ(monthAnchor,Day)){period=prefix(Day,7);months=nil;focus=nil;}
     monthAnchor=Day;window=nil;details=leaving=nil;
-    double prevX=lo(186,width-157);
+    RZMonthTools layout=monthTools(width);
     tools=block(scroll,box(0,RZReportHeading,width,RZReportTools),plain(),0);
-    monthArrow(tools,box(7,0,40,44),self,@selector(prev:),-1);
-    heading=dateTitle(tools,box(47,0,prevX-47,44),YES,self,@selector(pickDay));
-    monthArrow(tools,box(prevX,0,40,44),self,@selector(prev:),1);
+    double dateX=layout.margin+layout.arrow;
+    monthArrow(tools,box(layout.margin,11,layout.arrow,44),self,@selector(prev:),-1);
+    heading=dateTitle(tools,box(dateX,11,layout.next-dateX,44),YES,self,@selector(pickDay));
+    monthArrow(tools,box(layout.next,11,layout.arrow,44),self,@selector(prev:),1);
+    addGlassActions(tools,layout.actions,10,self,@selector(search),@selector(settings));
     chartChoice=[[UISegmentedControl alloc] initWithItems:@[symbol(@"chart.pie",16),symbol(@"chart.bar",16)]];
-    chartChoice.frame=box(width-115,4,93,36);chartChoice.selectedSegmentIndex=bars?1:0;
+    chartChoice.frame=box(layout.chartX,15,layout.chartWidth,36);chartChoice.selectedSegmentIndex=bars?1:0;
     [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[tools addSubview:chartChoice];
     rule=block(tools,box(20,RZReportTools-.5,width-40,.5),[UIColor separatorColor],0);
     double y=RZReportHeading+RZReportTools;
@@ -119,7 +121,9 @@
     }
     if(!window)window=monthWindow(months,income);
     NSInteger active=[months indexOfObject:period];NSDictionary *month=window[active];
-    [heading displayDate:F(@"%@年%ld月",prefix(period,4),N(piece(period,5,2)))];
+    NSString *monthTitle=F(@"%@年%ld月",prefix(period,4),N(piece(period,5,2)));
+    [heading displayDate:width<360?F(@"%ld月",N(piece(period,5,2))):monthTitle];
+    heading.accessibilityLabel=F(@"%@，选择月份",monthTitle);
     grouped=month[@"groups"];records=month[@"rows"];ranking=month[@"ranking"];
     if(budgetCaption){
         long cap=N(Book[@"budget"]),spent=budgetSpent(records),left=cap-spent;
