@@ -184,7 +184,11 @@ static LedgerTabs *makeTabs(void){
     self.window.rootViewController=Tabs;
     [self.window makeKeyAndVisible];
     if(!Demo){creditScheduleChanged=refreshCreditReminders;refreshCreditReminders();}
-    if(!personalized)notice(Tabs,@"请核对信用账户",@"部分初始待还金额未能安全匹配或写入。请在钱包中核对账户名称和实际待还。");
+    if(!personalized){
+        NSString *warning=@"部分初始待还金额未能安全匹配或写入。请在钱包中核对账户名称和实际待还。";
+        notice(Tabs,@"请核对账户",claimNotice?F(@"%@\n%@",warning,claimNotice):warning);
+    }
+    else if(claimNotice)notice(Tabs,@"待报销标记",claimNotice);
 }
 @end
 int main(int argc,char **argv){

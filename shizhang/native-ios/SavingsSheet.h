@@ -1,4 +1,47 @@
 #pragma once
+static NSString *savingsCaption(long amount,long target){
+    if(!target||Hidden)return @"已存金额";
+    return amount>=target?@"已达成":F(@"%.1f%% · 还差 %@",amount*100./target,money(target-amount));
+}
+// The saved value is already committed. Only the visible labels and
+// progress rail interpolate, and a reload detaches them from the clock.
+@interface RZSavingsMotion:NSObject{
+ @public __weak UILabel *value,*caption;
+    __weak UIView *fill;
+    long initial,final,target;
+    double began;
+}
+- (void)start;
+@end
+@implementation RZSavingsMotion
+- (void)paint:(long)n{
+    value.text=money(n);
+    if(fill){
+        fill.frame=box(0,0,W(fill.superview)*savingsProgress(n,target),7);
+        caption.text=savingsCaption(n,target);
+        caption.textColor=n>=target?GREEN:MUTED;
+    }
+}
+- (void)tick:(CADisplayLink *)clock{
+    if(!value.window){[clock invalidate];return;}
+    double t=clock.targetTimestamp-began;
+    if(t>=.48||Hidden||!easeOn()||!saveFeedbackEnabled()){
+        [clock invalidate];[self paint:final];
+        if(!Demo&&saveFeedbackEnabled())impact();
+        return;
+    }
+    [self paint:savingsAmountAt(initial,final,t)];
+}
+- (void)start{
+    if(!saveFeedbackEnabled())return;
+    if(Hidden||!easeOn()||!value.window||initial==final){if(!Demo)impact();return;}
+    [self paint:initial];began=CACurrentMediaTime();
+    motionClock(self,@selector(tick:));
+}
+@end
+@protocol RZSavingsResult
+- (void)showSavings:(NSString *)key from:(long)before to:(long)after;
+@end
 @interface RZSavingsSheet:LedgerScreen{
  @public NSString *target,*goalID;
     BOOL withdrawal;
@@ -6,7 +49,11 @@
     NSMutableDictionary *parts;
     BOOL physical,done;
     NSString *date;
+    NSString *partKey;
+    __weak UIAlertController *partPanel;
+    __weak UIAlertAction *partConfirm;
 }
+@property(weak) LedgerScreen<RZSavingsResult> *resultPage;
 @end
 @implementation RZSavingsSheet
 - (void)viewDidLoad{
@@ -87,45 +134,73 @@
     if(withdrawal)[parts removeAllObjects];
     [self reload];feedback();
 }
+- (void)validatePart:(UITextField *)field{
+    NSInteger n=field.text.length?parseAmount(field.text):0;
+    NSString *problem=savingsPartError(partKey,n,goalID,target,withdrawal,physical,parts);
+    NSInteger maximum=savingsPartLimit(partKey,goalID,target,withdrawal,physical,parts);
+    NSString *hint=problem;
+    if(!hint&&!withdrawal&&!knownAccount(partKey))hint=@"请先在钱包填写账户余额。";
+    if(!hint)hint=Hidden?@"金额已隐藏":F(@"最多可%@ %@",withdrawal?@"取回":@"存入",money(maximum));
+    if(!EQ(partPanel.message,hint))partPanel.message=hint;
+    partConfirm.enabled=!problem&&(n>0||parts[partKey]!=nil);
+}
 - (void)editPart:(UIButton *)b{
-    if(b.tag<0||b.tag>=sources.count)return;
-    NSString *key=sources[b.tag];
+    if(b.tag<0||b.tag>=sources.count||self.presentedViewController)return;
+    NSString *key=sources[b.tag];partKey=key;
     NSString *title=F(@"%@ · %@金额",accountDisplay(key),withdrawal?@"取回":@"存入");
-    inputText(self,title,parts[key]?decimal(N(parts[key])):@"",YES,^(NSString *value){
-        long n=value.length?parseAmount(value):0;
-        if(n<0){notice(self,@"请检查金额",@"最多保留两位小数。");return;}
-        if(n)self->parts[key]=@(n);else [self->parts removeObjectForKey:key];
+    UIAlertController *panel=[UIAlertController alertControllerWithTitle:title message:@" " preferredStyle:1];
+    partPanel=panel;
+    [panel addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.text=self->parts[key]?decimal(N(self->parts[key])):@"";
+        field.placeholder=@"0.00";field.keyboardType=8;
+        [field addTarget:self action:@selector(validatePart:) forControlEvents:1<<17];
+        [field addTarget:[RZAmountTick class] action:@selector(changed:) forControlEvents:1<<17];
+    }];
+    UITextField *field=panel.textFields.firstObject;
+    [panel addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    UIAlertAction *confirm=[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *a){
+        NSString *error=nil;
+        if(!setSavingsPart(self->parts,key,field.text,self->goalID,self->target,self->withdrawal,self->physical,&error)){
+            notice(self,@"请核对金额",error);return;
+        }
         [self reload];feedback();
-    });
+    }];
+    partConfirm=confirm;[panel addAction:confirm];[self validatePart:field];
+    [self presentViewController:panel animated:YES completion:nil];
 }
 - (void)save{
     if(done)return;
     NSString *error=nil,*priorDay=Day;
     NSDictionary *prior=Book;
     if(goalID&&[prefix(date,10) compare:today()]>0){notice(self,@"请选择今天或更早日期",@"未来的存入请使用自动计划。");return;}
-    NSInteger limit=goalID?N(savingItem(savingGoals(),goalID)[@"target"]):0,previous=goalSaved(goalID);
+    long previous=goalID?goalSaved(goalID):currentFunds(target);
     BOOL saved=goalID?saveToGoal(goalID,parts,withdrawal,date,&error):depositSavings(target,parts,withdrawal,physical,date,&error);
     if(!saved){
         notice(self,@"尚未记账",error);return;
     }
     done=YES;
     NSDictionary *after=Book;
-    BOOL reached=limit>0&&previous<limit&&goalSaved(goalID)>=limit;
-    NSString *title=saveFeedbackEnabled()?(withdrawal?@"已取回":reached?@"目标达成！":@"又存下一笔！"):nil;
-    [Tabs dismissViewControllerAnimated:YES completion:^{
-        refreshPage();showSaveConfirmation(title,prior,after,priorDay,!self->withdrawal,reached);
+    long current=goalID?goalSaved(goalID):currentFunds(target);
+    LedgerScreen<RZSavingsResult> *page=self.resultPage;
+    NSString *key=goalID?:target,*action=withdrawal?@"撤销取回":@"撤销存入";
+    BOOL goal=goalID!=nil;
+    [self dismissViewControllerAnimated:YES completion:^{
+        if(!page||Book!=after){[page reload];refreshPage();return;}
+        if(goal)refreshPage();
+        [page showSavings:key from:previous to:current];
+        showSaveConfirmation(nil,prior,after,priorDay,goal?page:nil,action);
     }];
 }
 @end
-static void openGoalMovement(UIViewController *owner,NSString *uid,BOOL withdrawal){
+static void openGoalMovement(LedgerScreen<RZSavingsResult> *owner,NSString *uid,BOOL withdrawal){
     if(!uid.length||owner.presentedViewController)return;
     [saveConfirmation expire];
-    RZSavingsSheet *vc=[RZSavingsSheet new];vc->goalID=uid;vc->withdrawal=withdrawal;
+    RZSavingsSheet *vc=[RZSavingsSheet new];vc->goalID=uid;vc->withdrawal=withdrawal;vc.resultPage=owner;
     showSheet(owner,vc);
 }
-static void openSavings(UIViewController *owner,NSString *key,BOOL withdrawal){
+static void openSavings(LedgerScreen<RZSavingsResult> *owner,NSString *key,BOOL withdrawal){
     if(!key.length||owner.presentedViewController)return;
     [saveConfirmation expire];
-    RZSavingsSheet *vc=[RZSavingsSheet new];vc->target=key;vc->withdrawal=withdrawal;
+    RZSavingsSheet *vc=[RZSavingsSheet new];vc->target=key;vc->withdrawal=withdrawal;vc.resultPage=owner;
     showSheet(owner,vc);
 }

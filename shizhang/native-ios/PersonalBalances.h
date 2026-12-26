@@ -47,11 +47,32 @@ static BOOL applyDebtSeeds(NSDictionary *seed){
     [used addObject:token];
     return commit(@{@"wallet":wallet,@"debtBases":bases,@"debtSeedVersions":used})&&complete;
 }
+static NSString *claimNotice;
+static NSArray *personalClaims;
+static NSString *matchPersonalClaims(BOOL imported){
+    if(!personalClaims.count||Demo||ReadError)return nil;
+    NSInteger unresolved=0;
+    NSInteger added=applyClaimSeeds(personalClaims,&unresolved);
+    if(added<0)return @"标记未保存，原始账单未改动。";
+    // Avoid interrupting every launch for a missing or ambiguous row.
+    NSUserDefaults *prefs=[NSUserDefaults standardUserDefaults];
+    NSString *statusKey=@"RZUnmatchedExpenses";
+    NSInteger last=[prefs integerForKey:statusKey];
+    if(last!=unresolved)[prefs setInteger:unresolved forKey:statusKey];
+    if(!added&&(!unresolved||(!imported&&last==unresolved)))return nil;
+    if(unresolved)return F(@"本次新增 %ld 笔待报销，%ld 笔需核对。缺失的原单会在导入后再次匹配。",(long)added,(long)unresolved);
+    return F(@"已为 %ld 笔已有支出标记待报销。搜索「待报销」即可查看。",(long)added);
+}
 static BOOL loadPersonalBalances(void){
+    claimNotice=nil;personalClaims=nil;
     if(Demo||ReadError)return YES;
     NSURL *url=[[NSBundle mainBundle] URLForResource:@"RZPersonal" withExtension:@"json" subdirectory:nil];
     if(!url)return YES;
     NSData *bytes=[NSData dataWithContentsOfURL:url];
     NSDictionary *seed=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:0]:nil;
-    return [seed isKindOfClass:[NSDictionary class]]&&applyDebtSeeds(seed);
+    if(![seed isKindOfClass:[NSDictionary class]])return NO;
+    BOOL debtsOK=applyDebtSeeds(seed);
+    personalClaims=arrayOrEmpty(seed[@"pendingExpenses"]);
+    claimNotice=matchPersonalClaims(NO);
+    return debtsOK;
 }

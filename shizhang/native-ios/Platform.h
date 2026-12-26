@@ -58,6 +58,11 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (BOOL)isKindOfClass:(Class)cls;
 - (BOOL)respondsToSelector:(SEL)sel;
 @end
+@interface NSUserDefaults:NSObject
++ (instancetype)standardUserDefaults;
+- (NSInteger)integerForKey:(NSString *)key;
+- (void)setInteger:(NSInteger)n forKey:(NSString *)key;
+@end
 // UIKit checks protocol conformance before it creates a scene.
 // Keep the inheritance chain in this standalone build identical to UIKit.
 @protocol UIApplicationDelegate
@@ -129,6 +134,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @interface UIFont : NSObject
 @property(readonly) CGFloat pointSize;
 + (instancetype)systemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
++ (instancetype)monospacedDigitSystemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
 @end
 @interface UIImageSymbolConfiguration : NSObject
 + (instancetype)configurationWithPointSize:(CGFloat)size weight:(NSInteger)weight;
@@ -144,7 +150,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @end
 @interface UIView : UIResponder
 @property CGRect frame;
-@property(readonly) CGRect bounds;
+@property CGRect bounds;
 @property(readonly) UIEdgeInsets safeAreaInsets;
 @property(getter=isHidden) BOOL hidden;
 @property(getter=isOpaque) BOOL opaque;
@@ -601,9 +607,11 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @end
 @protocol UISearchBarDelegate @end
 @interface UIAlertAction:NSObject
+@property(getter=isEnabled) BOOL enabled;
 + (instancetype)actionWithTitle:(NSString *)title style:(NSInteger)style handler:(void (^)(UIAlertAction *))handler;
 @end
 @interface UIAlertController:UIViewController
+@property(copy) NSString *message;
 + (instancetype)alertControllerWithTitle:(NSString *)title message:(NSString *)message preferredStyle:(NSInteger)style;
 - (void)addAction:(UIAlertAction *)action;
 - (void)addTextFieldWithConfigurationHandler:(void (^)(UITextField *))block;

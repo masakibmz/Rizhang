@@ -180,6 +180,7 @@ static void openDetailFrom(UIViewController *vc,NSDictionary *record,UIView *ico
     if(!icon.window||!title.window||!amount.window||!easeOn()){openDetail(vc,record);return;}
     RZRecordFlight *flight=[RZRecordFlight new];
     flight->detail=[Detail new];flight->detail->record=record;
+    if([vc isKindOfClass:[LedgerScreen class]])flight->detail.originPage=(LedgerScreen *)vc;
     flight->source[0]=icon;flight->source[1]=title;flight->source[2]=amount;
     UIView *sheet=vc.navigationController.view;
     if(sheet.window)flight->sheetTop=[sheet convertPoint:(CGPoint){0,0} toView:AppWindow].y;

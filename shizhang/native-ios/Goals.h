@@ -136,8 +136,10 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
     RZGoalForm *editor=[RZGoalForm new];editor->uid=identifier;editor->goal=planGoal;editor.hostPage=page;
     showSheet(page,editor);
 }
-@interface RZGoalCenter:LedgerScreen{
+@interface RZGoalCenter:LedgerScreen<RZSavingsResult>{
     NSString *selectedGoal;
+    __weak UILabel *amountView,*progressLabel;
+    __weak UIView *progressFill;
     NSArray *listedPlans;
     long limit;
 }
@@ -147,7 +149,16 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
     [super viewDidLoad];limit=30;
 }
 - (void)go:(NSString *)uid{
+    [saveConfirmation expire];
     selectedGoal=uid;limit=30;placeScroll(scroll,0);[self reload];appear(scroll,10);feedback();
+}
+- (void)showSavings:(NSString *)key from:(long)before to:(long)after{
+    if(!EQ(key,selectedGoal))return;
+    placeScroll(scroll,0);[self reload];
+    RZSavingsMotion *motion=[RZSavingsMotion new];
+    motion->value=amountView;motion->caption=progressLabel;motion->fill=progressFill;
+    motion->target=N(savingItem(savingGoals(),key)[@"target"]);
+    motion->initial=before;motion->final=after;[motion start];
 }
 - (void)close{if(selectedGoal)[self go:nil];else [super close];}
 - (void)add{goalForm(self,nil,nil);}
@@ -176,12 +187,13 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
     glyph(disc,disc.bounds,reached?@"checkmark":@"target",20,ORANGE);
     label(c,box(60,10,w-100,39),title,18,.44,INK,0);
     glyph(c,box(w-37,11,26,36),detail?@"pencil":@"chevron.right",16,MUTED);
-    label(c,box(16,50,w*.55-18,40),money(n),25,.55,INK,0);
+    UILabel *amount=label(c,box(16,50,w*.55-18,40),money(n),25,.55,INK,0);
+    amount.font=[UIFont monospacedDigitSystemFontOfSize:25 weight:.55];
     label(c,box(w*.55,55,w*.45-16,32),target?F(@"目标 %@",money(target)):@"自由存钱",14,.16,MUTED,2);
     UIView *line=block(c,box(16,94,w-32,7),alpha(ORANGE,.1),3.5);line.userInteractionEnabled=NO;
-    if(!Hidden&&target>0)block(line,box(0,0,W(line)*lo(1,(double)n/target),7),ORANGE,3.5);
-    NSString *progress=target&&!Hidden?(reached?@"已达成":F(@"%.1f%% · 还差 %@",n*100./target,money(target-n))):@"已存金额";
-    label(c,box(16,105,w*.58-18,28),progress,13,.22,reached?GREEN:MUTED,0);
+    UIView *fill=!Hidden&&target>0?block(line,box(0,0,W(line)*savingsProgress(n,target),7),ORANGE,3.5):nil;
+    UILabel *caption=label(c,box(16,105,w*.58-18,28),savingsCaption(n,target),13,.22,reached?GREEN:MUTED,0);
+    if(detail){amountView=amount;progressLabel=caption;progressFill=fill;}
     label(c,box(w*.58,105,w*.42-16,28),deadline.length?F(@"%@ 前",deadline):@"不限日期",13,.12,MUTED,2);
     return y+154;
 }

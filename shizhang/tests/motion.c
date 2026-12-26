@@ -17,25 +17,24 @@ static double hi(double a,double b){return a>b?a:b;}
 #include "../native-ios/CelebrationMotion.h"
 static void checkCelebration(void){
     for(int hz=60;hz<=120;hz+=30){
-        int previous=0;
+        long previous=0;
         for(int k=0;k<=2*hz;k++){
             double t=(double)k/hz;
-            int impacts=0;
-            for(int i=0;i<3;i++){
-                double progress=coinPhase(t,i);
-                VERIFY_MOTION(progress>=0&&progress<=1);
-                if(t>=coinImpact(i))impacts++;
-            }
-            VERIFY_MOTION(impacts>=previous&&impacts-previous<=1);previous=impacts;
-            for(int j=0;j<44;j++){
+            long up=savingsAmountAt(0,73027,t),down=savingsAmountAt(73027,0,t);
+            VERIFY_MOTION(up>=previous&&up<=73027&&down+up==73027);
+            VERIFY_MOTION(savingsProgress(up,0)==0&&savingsProgress(up,1725)<=1);
+            VERIFY_MOTION(savingsProgress(up,80000)>=savingsProgress(previous,80000));
+            if(t>=.48)VERIFY_MOTION(up==73027&&down==0&&savingsProgress(up,1725)==1);
+            previous=up;
+            for(int j=0;j<28;j++){
                 RZRibbonBit bit=confettiAt(j,t-.13,215);
                 VERIFY_MOTION(isfinite(bit.x)&&isfinite(bit.y)&&bit.scale>0&&bit.alpha>=0&&bit.alpha<=1);
                 if(t<.13||t>1.6)VERIFY_MOTION(bit.alpha==0);
             }
         }
-        VERIFY_MOTION(previous==3);
+        VERIFY_MOTION(previous==73027);
     }
-    puts("PASS: celebration particle bounds and three distinct coin impacts at 60/90/120 Hz.");
+    puts("PASS: savings balance, capped progress, withdrawals and entry confetti at 60/90/120 Hz.");
 }
 static void checkChoiceActions(void){
     for(int width=288;width<=408;width++){
@@ -221,32 +220,51 @@ static void checkFoldedWallet(void){
             VERIFY_MOTION(extra>=46&&extra<=60&&withSavings.end<=h-b-8);
             VERIFY_MOTION(withSavings.top>188+extra&&w-38-178>=100);
             VERIFY_MOTION(s.peers>=0&&s.peers<n&&s.end<=h-b-8);
+            s=withSavings;
+            VERIFY_MOTION(s.stride>90&&(!s.peers||(s.band>=50&&s.band<=s.card*.34-6)));
+            VERIFY_MOTION(fabs(walletEdge(s,walletDrag(s,0,500)))<14);
+            if(n>1){
+                double edge=walletDrag(s,0,110);
+                VERIFY_MOTION(fabs(walletDrag(s,edge,0)-edge)<1e-6);
+                VERIFY_MOTION(fabs(walletEdge(s,walletDrag(s,edge,-2))-walletEdge(s,edge)+2)<1e-6);
+                VERIFY_MOTION(fabs(walletDrag(s,edge,27)-walletDrag(s,0,137))<1e-6);
+            }
             VERIFY_MOTION(walletDrag(s,0,3000)<=0&&walletDrag(s,n-1,-3000)>=n-1);
             VERIFY_MOTION(walletStop(s,0,-900)==0&&walletStop(s,n-1,900)==n-1);
             for(int j=0;j<n;j++){
                 RZStackPose front=walletPose(s,j,j);
-                VERIFY_MOTION(front.alpha==1&&front.face==1&&front.h==s.card&&front.scale==1);
+                VERIFY_MOTION(front.visible&&front.y>=s.top&&front.y+s.card<=s.end+14.0001);
+                for(long k=0;k<n;k++){
+                    RZStackPose c=walletPose(s,k,j);
+                    if(!c.visible)continue;
+                    RZStackPose next=walletPose(s,k+1,j);
+                    double exposed=(next.visible?next.y:s.end)-c.y;
+                    VERIFY_MOTION(fabs(exposed-(k==j?s.card-(n>1?14:0):s.band))<.0001);
+                }
                 VERIFY_MOTION(walletStop(s,j,0)==j);
                 if(j+1>=n)continue;
                 VERIFY_MOTION(walletStop(s,j+.35,500)==j+1);
                 VERIFY_MOTION(walletStop(s,j+.66,-500)==j);
                 for(int f=0;f<=120;f++){
-                    double t=f/120.,p=walletDrag(s,j,-s.stride*t);
+                    double t=f/120.,travel=walletTravel(s,j+1)-walletTravel(s,j);
+                    double p=walletDrag(s,j,-travel*t);
                     VERIFY_MOTION(fabs(p-(j+t))<1e-6);
-                    double last=-999,full=0;
+                    VERIFY_MOTION(fabs(walletPose(s,j+1,j).y-walletPose(s,j+1,p).y-travel*t)<1e-6);
+                    VERIFY_MOTION(fabs(walletDrag(s,j+1,travel*(1-t))-p)<1e-6);
+                    double last=-999;
+                    int live=0;
                     for(long index=0;index<n;index++){
                         RZStackPose card=walletPose(s,index,p);
-                        if(card.alpha<.00001)continue;
-                        VERIFY_MOTION(card.y>=s.top-.00001&&card.y+card.h<=s.end+.00001);
-                        VERIFY_MOTION(card.y>=last-.00001&&card.h>=49&&card.scale>=.89);
-                        VERIFY_MOTION(card.h/card.scale<=s.card+.001);
-                        double visible=card.h/card.scale;
-                        if(stackTextAlpha(visible)>0)VERIFY_MOTION(visible-81>=46);
-                        if(stackChipAlpha(visible,s.card,w-38)>0)
-                            VERIFY_MOTION(visible-81>s.card*.34+(w-38)*.077);
-                        last=card.y;full+=card.face;
+                        double start=walletPose(s,index,j).y,finish=walletPose(s,index,j+1).y;
+                        VERIFY_MOTION(fabs(card.y-(start+(finish-start)*t))<.0001);
+                        if(!card.visible)continue;
+                        VERIFY_MOTION(card.y>=s.top-s.band-.0001&&card.y<s.end);
+                        VERIFY_MOTION(card.y-last>=s.band-.0001);
+                        if(live)VERIFY_MOTION(card.y-last<=s.card-14+.0001);
+                        else VERIFY_MOTION(card.y<=s.top+.0001);
+                        last=card.y;live++;
                     }
-                    VERIFY_MOTION(fabs(full-1)<.0001);
+                    VERIFY_MOTION(live>=s.peers+1&&live<=s.peers+2&&last+s.card>=s.end-.0001);
                 }
             }
         }
@@ -402,11 +420,12 @@ int main(void){
         for(int n=2;n<=31;n++){
             RZWalletGrid g=walletGrid(width,height,top+188,bottom,n);
             VERIFY_MOTION(g.h>=84 && g.w>130);
+            VERIFY_MOTION(fabs(g.w/g.h-1.605)<.00001);
             if(n<=10&&width>=375)VERIFY_MOTION(walletSlot(g,n-1).y+g.h*.5<=height-bottom-16);
             for(int i=0;i<n;i++)for(int j=0;j<n;j++){
                 CGPoint a=walletSlot(g,i),b=walletSlot(g,j);
                 VERIFY_MOTION(a.x-g.w*.5>=18&&a.x+g.w*.5<width-18);
-                VERIFY_MOTION(i==j||fabs(a.x-b.x)>=g.w+g.gap||fabs(a.y-b.y)>=g.h+g.gap);
+                VERIFY_MOTION(i==j||fabs(a.x-b.x)>=g.w+g.gap-.00001||fabs(a.y-b.y)>=g.h+g.gap-.00001);
                 VERIFY_MOTION(walletDestination(g,n,i,b)==j);
                 long used[31]={0};
                 for(int k=0;k<n;k++){

@@ -1,6 +1,7 @@
 #pragma once
 #import "Inventory.h"
 #import "Workbook.h"
+#import "PersonalBalances.h"
 
 static void runLocal(void (^job)(void)){
     static NSOperationQueue *jobs;
@@ -149,10 +150,12 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
             if(!patch||self->snapshot!=Book||!commit(patch)){
                 notice(self,@"同步未完成",ReadError?:@"账单校验或本机写入失败，原账本未替换。");return;
             }
+            NSString *marked=matchPersonalClaims(YES);
             Day=today();Tabs.selectedIndex=0;impact();refreshPage();
             NSDictionary *summary=[Book[@"history"] lastObject];
             NSString *message=F(@"新增 %ld 笔，更新 %ld 笔，相同 %ld 笔，保留本机 %ld 笔。\n当前账本共 %lu 笔，已写入并回读核对。",N(summary[@"count"]),N(summary[@"updates"]),N(summary[@"matched"]),N(summary[@"preserved"]),ROWS.count);
             if(N(summary[@"paired"]))message=F(@"%@\n已关联回导记录 %ld 笔。",message,N(summary[@"paired"]));
+            if(marked)message=F(@"%@\n%@",message,marked);
             [Tabs dismissViewControllerAnimated:YES completion:^{
                 refreshPage();
                 UIAlertController *a=[UIAlertController alertControllerWithTitle:@"同步完成" message:message preferredStyle:1];

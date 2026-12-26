@@ -121,7 +121,9 @@ static BOOL validBook(id b){
     // before treating an imported backup as a source of automatic plans.
     if(b[@"debtBases"]&&![b[@"debtBases"] isKindOfClass:[NSDictionary class]])return NO;
     for(NSString *key in b[@"debtBases"])if(!text(key).length||![b[@"debtBases"][key] isKindOfClass:[NSNumber class]])return NO;
-    for(NSString *field in @[@"removedAccounts",@"debtSeedVersions"]){
+    if(b[@"pendingExpenses"]&&![b[@"pendingExpenses"] isKindOfClass:[NSDictionary class]])return NO;
+    for(NSString *key in b[@"pendingExpenses"])if(!text(key).length||![b[@"pendingExpenses"][key] isKindOfClass:[NSNumber class]])return NO;
+    for(NSString *field in @[@"removedAccounts",@"debtSeedVersions",@"claimSeedKeys"]){
         if(b[field]&&![b[field] isKindOfClass:[NSArray class]])return NO;
         for(id value in b[field])if(!text(value).length)return NO;
     }

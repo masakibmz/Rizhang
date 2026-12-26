@@ -70,14 +70,9 @@ static BOOL saveToGoal(NSString *uid,NSDictionary *parts,BOOL take,NSString *dat
     NSMutableArray *events=[NSMutableArray new];
     for(NSString *key in parts){
         if(![opts containsObject:key]||![parts[key] isKindOfClass:[NSNumber class]])return NO;
-        if(accountRemoved(key)){*why=@"该来源账户已删除，请先在设置中恢复。";return NO;}
         NSInteger n=N(parts[key]);if(n<=0||n>999999999999L)return NO;
-        if(!take&&(!knownAccount(key)||n>payableFunds(key))){
-            *why=F(@"「%@」可支配余额不足，当前为 %@。",accountDisplay(key),fundText(key));return NO;
-        }
-        if(take&&n>goalPair(uid,key)){
-            *why=F(@"最多可从「%@」取回 %@。",accountDisplay(key),money(goalPair(uid,key)));return NO;
-        }
+        NSString *failure=savingsPartError(key,n,uid,nil,take,NO,parts);
+        if(failure){*why=F(@"「%@」%@",accountDisplay(key),failure);return NO;}
         [events addObject:goalEvent(uid,key,take?-n:n,date,nil,nil)];
     }
     [events addObjectsFromArray:savingJournal()];

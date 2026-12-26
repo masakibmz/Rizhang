@@ -136,7 +136,14 @@ static BOOL checkExchange(void){
                     [self loading:NO];
                     if(!valid||ROWS.count){notice(self,@"备份格式不正确或账本非空",nil);return;}
                     choose(self,@"确认恢复本机账本",@[F(@"恢复 %lu 笔",[(NSArray *)backup[@"rows"] count])],^(NSString *s){
-                        if(!ROWS.count&&commit(backup)){applyMode();dismissToRoot();}else notice(self,@"未能保存",ReadError);
+                        if(!ROWS.count&&commit(backup)){
+                            NSString *marked=matchPersonalClaims(YES);
+                            applyMode();
+                            if(!marked)dismissToRoot();
+                            else [Tabs dismissViewControllerAnimated:YES completion:^{
+                                refreshPage();notice(Tabs,@"待报销标记",marked);
+                            }];
+                        }else notice(self,@"未能保存",ReadError);
                     });
                 });return;
             }

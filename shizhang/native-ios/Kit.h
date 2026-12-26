@@ -316,6 +316,7 @@ enum { RZHorizontalSurface=739010 };
 - (void)swipeBack;
 - (void)draw;
 - (void)reload;
+- (void)claimsChanged;
 - (void)finish:(double)y;
 - (double)rows:(NSArray *)list y:(double)y limit:(NSUInteger)limit;
 - (void)close;
@@ -368,6 +369,7 @@ enum { RZHorizontalSurface=739010 };
     generation=Generation;lastDay=Day;
     empty(scroll);[self draw];placeScroll(scroll,scroll.contentOffset.y);
 }
+- (void)claimsChanged{[self reload];}
 - (void)finish:(double)y{
     double offset=scroll.contentOffset.y;
     scroll.contentSize=(CGSize){width,hi(height,y+bottom+16)};
@@ -398,8 +400,10 @@ enum { RZHorizontalSurface=739010 };
                 EQ(prefix(r[@"date"],4),prefix(today(),4))?piece(r[@"date"],5,5):prefix(r[@"date"],10),piece(r[@"date"],11,5));
         NSString *detail=F(@"%@ · %@",moveRow(r)?prefix(r[@"date"],10):shortStamp,rowAccounts(r));
         if(EQ(r[@"type"],@"退款"))detail=F(@"%@ · %@",shortStamp,rowCategoryTitle(r,NO));
-        else if(!moveRow(r)&&refundedAmount(r))detail=F(@"%@ · %@",shortStamp,refundedAmount(r)>=CENTS(r)?@"已全退":@"部分退款");
-        else if(!moveRow(r)&&N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
+        else if(!pendingReimbursement(r)&&!moveRow(r)){
+            if(refundedAmount(r))detail=F(@"%@ · %@",shortStamp,refundedAmount(r)>=CENTS(r)?@"已全退":@"部分退款");
+            else if(N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
+        }
         label(b,box(67,36,w-182,21),detail,13,.02,MUTED,0);
         NSString *price=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
         b.priceLabel=label(b,box(w-116,14,101,40),price,17,.4,rowColor(r),2);

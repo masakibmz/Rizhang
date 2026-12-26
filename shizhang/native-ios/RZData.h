@@ -106,9 +106,11 @@ static NSString *accountDisplay(NSString *name){
     NSString *alias=text(dictOrEmpty(dictOrEmpty(Book[@"wallet"])[name])[@"label"]);
     return alias.length?alias:name;
 }
+#import "Reimbursement.h"
 static NSString *rowAccounts(NSDictionary *r){
     NSString *from=text(r[@"from"]).length?accountDisplay(r[@"from"]):@"未指定账户";
     if(moveRow(r)&&text(r[@"to"]).length)return F(@"%@ → %@",from,accountDisplay(r[@"to"]));
+    if(pendingReimbursement(r))return F(@"待报销 · %@",from);
     return from;
 }
 static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);return k<0||k>=typeNames().count?1:k;}

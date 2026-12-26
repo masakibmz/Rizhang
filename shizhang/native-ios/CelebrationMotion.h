@@ -1,7 +1,14 @@
 #pragma once
 static double partyPhase(double t){return hi(0,lo(1,t));}
-static double coinImpact(int n){return .36+.17*n;}
-static double coinPhase(double time,int n){return partyPhase(1+(time-coinImpact(n))/.34);}
+static long savingsAmountAt(long initial,long final,double elapsed){
+    if(elapsed<=0)return initial;
+    if(elapsed>=.48)return final;
+    double left=1-elapsed/.48;
+    return initial+(long)round((final-initial)*(1-left*left*left));
+}
+static double savingsProgress(long saved,long target){
+    return target>0?partyPhase((double)saved/target):0;
+}
 typedef struct {double x,y,tilt,scale,alpha;} RZRibbonBit;
 static RZRibbonBit confettiAt(long n,double elapsed,double radius){
     double t=hi(0,elapsed-.012*(n%6)),phase=n*2.39996323;

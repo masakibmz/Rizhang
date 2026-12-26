@@ -79,6 +79,36 @@ static NSArray *savingsOptions(BOOL destinations){
 static NSInteger savingsTotal(NSDictionary *parts){
     NSInteger total=0;for(NSString *source in parts)total+=N(parts[source]);return total;
 }
+// Editing an existing draft replaces that source's amount. Only a real
+// withdrawal shares one ceiling with other rows in the same draft.
+static NSInteger savingsPartLimit(NSString *key,NSString *goal,NSString *target,BOOL take,BOOL physical,NSDictionary *parts){
+    if(!key.length||accountRemoved(key)||!everydayAccount(key))return 0;
+    NSInteger cap;
+    if(!take)cap=knownAccount(key)?payableFunds(key):0;
+    else if(goal.length)cap=goalPair(goal,key);
+    else if(!physical)cap=savedPair(key,target);
+    else cap=payableFunds(target)-(savingsTotal(parts)-N(parts[key]));
+    return cap>0?cap:0;
+}
+static NSString *savingsPartError(NSString *key,NSInteger amount,NSString *goal,NSString *target,BOOL take,BOOL physical,NSDictionary *parts){
+    if(amount<0||amount>999999999999L)return @"请输入有效金额，最多保留两位小数。";
+    if(!amount)return nil; // Clearing a field removes it from the draft.
+    if(accountRemoved(key))return @"请先在设置中恢复该账户。";
+    if(!everydayAccount(key))return @"请选择日常账户。";
+    if(!take&&!knownAccount(key))return F(@"请先填写「%@」的余额。",accountDisplay(key));
+    NSInteger cap=savingsPartLimit(key,goal,target,take,physical,parts);
+    if(amount<=cap)return nil;
+    if(Hidden)return take?@"超出可取回金额。":@"超出该账户的可支配余额。";
+    return F(@"%@，最多可%@ %@。",take?@"超出可取回金额":@"可支配余额不足",take?@"取回":@"存入",money(cap));
+}
+static BOOL setSavingsPart(NSMutableDictionary *parts,NSString *key,NSString *input,NSString *goal,NSString *target,BOOL take,BOOL physical,NSString **error){
+    NSInteger amount=input.length?parseAmount(input):0;
+    *error=savingsPartError(key,amount,goal,target,take,physical,parts);
+    if(*error)return NO;
+    if(amount)[parts setObject:@(amount) forKeyedSubscript:key];
+    else [parts removeObjectForKey:key];
+    return YES;
+}
 static NSString *depositError(NSString *target,NSDictionary *parts,BOOL withdrawal,BOOL physical){
     if(![savingsOptions(YES) containsObject:target])return @"请选择存款账户。";
     if(!parts.count)return @"请至少填写一个金额。";
@@ -87,14 +117,9 @@ static NSString *depositError(NSString *target,NSDictionary *parts,BOOL withdraw
         if(![eligible containsObject:source]||EQ(source,target))return @"账户已变化，请重新选择。";
         if(![parts[source] isKindOfClass:[NSNumber class]]||N(parts[source])<=0||N(parts[source])>999999999999L)
             return @"请核对转账金额。";
-        if(!withdrawal){
-            if(!knownAccount(source))return F(@"请先在钱包填写「%@」的余额。",accountDisplay(source));
-            if(payableFunds(source)<N(parts[source]))return F(@"「%@」可支配余额不足，现有 %@。",accountDisplay(source),paymentText(source));
-        }else if(!physical&&savedPair(source,target)<N(parts[source])){
-            return F(@"「%@」在这笔存款中最多可取回 %@。",accountDisplay(source),money(savedPair(source,target)));
-        }
+        NSString *failure=savingsPartError(source,N(parts[source]),nil,target,withdrawal,physical,parts);
+        if(failure)return F(@"「%@」%@",accountDisplay(source),failure);
     }
-    if(withdrawal&&physical&&savingsTotal(parts)>payableFunds(target))return @"实际存款不足。留在原账户里的部分请用「释放留存」取回。";
     return nil;
 }
 static BOOL depositSavings(NSString *target,NSDictionary *parts,BOOL withdrawal,BOOL physical,NSString *date,NSString **error){

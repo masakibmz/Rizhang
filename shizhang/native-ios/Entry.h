@@ -27,6 +27,7 @@ static void dismissToRoot(void){
  @public NSDictionary *before,*after;
     NSString *previousDay;
     RZCelebration *celebration;
+    __weak LedgerScreen *context;
     double deadline;
 }
 - (void)expire;
@@ -41,37 +42,38 @@ static RZSaveBanner *saveConfirmation;
 }
 - (void)undo{
     if(saveConfirmation!=self||!before)return;
-    if(CACurrentMediaTime()>deadline||after!=Book||Tabs.presentedViewController){
+    LedgerScreen *page=context;
+    if(CACurrentMediaTime()>deadline||after!=Book||!self.window||
+       Tabs.presentedViewController!=page.navigationController||page.presentedViewController){
         [self expire];return;
     }
-    if(!undoSavedEntry(before,after)){notice(Tabs,@"未能撤销",ReadError?:@"原记录仍已保存。");return;}
+    if(!undoSavedEntry(before,after)){notice(page?:Tabs,@"未能撤销",ReadError?:@"原记录仍已保存。");return;}
     Day=previousDay;lastSavedRecord=nil;
-    [self expire];refreshPage();if(saveFeedbackEnabled())feedback();
+    [self expire];[page reload];refreshPage();if(saveFeedbackEnabled())feedback();
 }
 @end
-static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,BOOL deposit,BOOL reached){
+static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,LedgerScreen *page,NSString *action){
     [saveConfirmation expire];
-    if(saved!=Book||!Tabs.view.window||Tabs.presentedViewController||
+    if(saved!=Book||!Tabs.view.window||Tabs.presentedViewController!=page.navigationController||page.presentedViewController||
         (Tabs.selectedIndex!=0&&Tabs.selectedIndex!=3))return;
-    UIView *host=Tabs.view;
-    double bottom=[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
+    UIView *host=page?page.view:Tabs.view;
+    double bottom=page?H(host)-hi(8,host.safeAreaInsets.bottom):[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
     if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
     double w=118;
     RZSaveBanner *pill=[[RZSaveBanner alloc]initWithFrame:box((W(host)-w)*.5,bottom-61,w,44)];
-    saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;
+    saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;pill->context=page;
     pill->deadline=CACurrentMediaTime()+5;
     pill.backgroundColor=rgb(isNight()?0xECF1FB:0x20283A);roundView(pill,22);
     roundedShadow(pill,22,10,4,.15);[host addSubview:pill];
     UIColor *ink=isNight()?rgb(0x142038):WHITE;
     glyph(pill,box(9,0,25,44),@"arrow.uturn.backward",14,ink);
-    NSString *action=Tabs.selectedIndex==3?(deposit?@"撤销存入":@"撤销取回"):@"撤销上笔";
     UIButton *b=tap(pill,pill.bounds,action,pill,@selector(undo),0);
     label(b,box(32,0,w-40,44),action,15,.34,ink,1);
     [pill performSelector:@selector(expire) withObject:nil afterDelay:5];
     if(!title.length)return;
     RZCelebration *effect=[[RZCelebration alloc]initWithFrame:host.bounds];
     pill->celebration=effect;[host addSubview:effect];
-    [effect start:EQ(title,@"已记一笔")?@"又记了一笔！":title saving:deposit achieved:reached];
+    [effect start:EQ(title,@"已记一笔")?@"又记了一笔！":title];
 }
 #import "EntryLayout.h"
 #import "EntryDraft.h"
@@ -582,7 +584,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL selected,BOOL a
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();
     [Tabs dismissViewControllerAnimated:YES completion:^{
-        [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,NO,NO);
+        [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,nil,@"撤销上笔");
     }];
 }
 @end
@@ -605,8 +607,10 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
 @public NSDictionary *record;
     UIView *mark,*metaPanel;
     UILabel *nameLabel,*priceLabel;
+    BOOL claimChanged;
 }
 @property(weak) id<RZRecordClosing> flightOwner;
+@property(weak) LedgerScreen *originPage;
 @end
 @implementation Detail
 - (BOOL)canSwipeBack{return !self.flightOwner&&[super canSwipeBack];}
@@ -630,6 +634,12 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
         refund.backgroundColor=alpha(ORANGE,.09);roundView(refund,16);y+=58;
     }
     NSMutableArray *values=[NSMutableArray array];
+    if(EQ(record[@"type"],@"支出")){
+        BOOL pending=pendingReimbursement(record);
+        NSString *title=pending?@"已标记待报销 · 取消标记":@"标记为待报销";
+        UIButton *control=button(metaPanel,box(17,y,width-34,46),title,pending?ORANGE:INK,15,self,@selector(toggleClaim),0);
+        control.backgroundColor=pending?alpha(ORANGE,.11):PAPER;roundView(control,16);y+=58;
+    }
     [values addObject:@[@"时间",record[@"date"]]];
     [values addObject:@[@"类型",record[@"type"]]];
     if(reserveChange(record))[values addObject:@[@"存款方式",reserveChange(record)>0?@"原账户留存":@"释放留存"]];
@@ -682,6 +692,18 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     metaPanel.frame=box(0,fieldY,width,y+60);
     [self finish:fieldY+y+60];
 }
+- (void)toggleClaim{
+    if(!setReimbursement(record,!pendingReimbursement(record))){notice(self,@"未能保存标记",ReadError?:@"请核对原账单。");return;}
+    claimChanged=YES;
+    [self reload];feedback();
+}
+- (void)viewDidDisappear:(BOOL)animated{
+    [super viewDidDisappear:animated];
+    if(!claimChanged)return;
+    // Preserve the source row until the return transition has finished.
+    claimChanged=NO;
+    if(self.originPage)[self.originPage claimsChanged];else refreshPage();
+}
 - (void)linked:(UIButton *)sender{
     NSDictionary *r=catalog()[@"byId"][sender.accessibilityLabel];if(r)openDetail(self,r);
 }
@@ -713,5 +735,9 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[self presentViewController:ask animated:YES completion:nil];
 }
 @end
-static void openDetail(UIViewController *vc,NSDictionary *record){Detail *d=[Detail new];d->record=record;showSheet(vc,d);}
+static void openDetail(UIViewController *vc,NSDictionary *record){
+    Detail *d=[Detail new];d->record=record;
+    if([vc isKindOfClass:[LedgerScreen class]])d.originPage=(LedgerScreen *)vc;
+    showSheet(vc,d);
+}
 #import "RecordFlight.h"

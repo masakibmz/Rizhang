@@ -117,7 +117,7 @@ static void seedInteractions(void){
 - (void)reviewOpen{[self tapped:passes[0]];}
 - (void)reviewDeck{
     if(!Demo||passes.count<3||[Review hasSuffix:@"-wallet"])return;
-    [(UIButton *)passes.firstObject sendActionsForControlEvents:tapEvent];
+    [fold sendActionsForControlEvents:tapEvent];
     if([Review hasSuffix:@"-walletcard"])[self performSelector:@selector(reviewOpen) withObject:nil afterDelay:.56];
     if([Review hasSuffix:@"-walletlift"]||[Review hasSuffix:@"-walletmove"])
         [self performSelector:@selector(reviewDrag) withObject:nil afterDelay:.56];

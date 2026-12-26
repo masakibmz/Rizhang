@@ -11,6 +11,12 @@ art=work/'RZAssets'
 subprocess.run(['node','native-ios/assets.mjs',art],cwd=root,check=True)
 # Keep the original app ID, executable and data directory for in-place upgrades.
 brand=json.loads(subprocess.check_output(['node','preview-ios/assets.mjs',app],cwd=root))
+# Remember the count of unresolved local annotations in app preferences.
+privacy=app/'PrivacyInfo.xcprivacy'
+manifest=plistlib.loads(privacy.read_bytes())
+manifest['NSPrivacyAccessedAPITypes'].append(dict(NSPrivacyAccessedAPIType='NSPrivacyAccessedAPICategoryUserDefaults',
+    NSPrivacyAccessedAPITypeReasons=['CA92.1']))
+privacy.write_bytes(plistlib.dumps(manifest))
 icons=brand['icons']
 icon_files=[f'{stem}@{scale}x.png' for stem in icons for scale in (2,3)]
 syslibs={
@@ -24,7 +30,7 @@ syslibs={
     'UniformTypeIdentifiers':('', '', 'UTType'),
     'UserNotifications':('', '', 'UNUserNotificationCenter UNMutableNotificationContent UNNotificationRequest UNNotificationSound UNCalendarNotificationTrigger')
 }
-syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents')
+syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults')
 # ARC cleanup for weak references captured by the native swipe actions.
 for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
     path,functions,classes=syslibs[library]
@@ -86,7 +92,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.10',CFBundleVersion='27',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.11',CFBundleVersion='28',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -106,6 +112,14 @@ if '--personal' in sys.argv:
         if not (item.get('name') and item.get('issuer') and item.get('type') in (2,4)
                 and type(item.get('cents')) is int and 0<=item['cents']<=999999999999):
             raise ValueError('Invalid private configuration')
+    claims=data.get('pendingExpenses',[])
+    seen=set()
+    for item in claims:
+        if not (all(isinstance(item.get(k),str) and item[k] for k in ('key','minute','category','account'))
+                and len(item['minute'])==16 and type(item.get('cents')) is int and 0<item['cents']<=999999999999
+                and item['key'] not in seen):
+            raise ValueError('Invalid pending expense configuration')
+        seen.add(item['key'])
     personal=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
 with tempfile.TemporaryDirectory(dir=work) as build:
     dst=Path(build)/'Payload'/'Shizhang.app'

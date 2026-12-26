@@ -8,7 +8,6 @@ static UIColor *material(NSDictionary *spec,NSString *name){
    if(!color||[spec[@"manual"] boolValue])color=N(RZLibrary[@"paint"][idx]);
    return rgb(color?:0x224dda);
 }
-enum { RZChipTag=138825 };
 static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString *name,long number){
    long k=N(spec[@"type"]),paint=N(spec[@"paint"]);
    BOOL autoInk=!N(spec[@"manual"])&&N(RZLibrary[@"tints"][text(spec[@"issuer"])?:@""]);
@@ -16,7 +15,7 @@ static UIView *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,NSString
    paper.clipsToBounds=YES;
    gradient(paper,alpha(WHITE,.13),alpha([UIColor blackColor],.30),paper.layer.cornerRadius);
    picture(paper,paper.bounds,[UIImage imageNamed:F(@"card-%ld",autoInk?(k==2?7L:6L):paint)],0);
-   if(k==1||k==2)picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0).tag=RZChipTag;
+   if(k==1||k==2)picture(paper,box(W(paper)*.064,H(paper)*.34,W(paper)*.1,W(paper)*.077),[UIImage imageNamed:@"chip"],0);
    return paper;
 }
 static void editFunds(UIViewController *,NSString *,Choice);

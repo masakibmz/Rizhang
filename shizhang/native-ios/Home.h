@@ -47,7 +47,7 @@
     finger=nil;
 }
 @end
-static NSArray *ledgerFilters(void){return @[@"全部",@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"];}
+static NSArray *ledgerFilters(void){return @[@"全部",@"支出",@"收入",@"转账",@"还款",@"退款",@"报销",@"待报销"];}
 static void openLedgerDay(NSString *date);
 static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 @interface LedgerHome:LedgerScreen<RZReelInput,UIGestureRecognizerDelegate>{
@@ -148,7 +148,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  if(!month&&filter>=0){
     NSMutableArray *filtered=[NSMutableArray new];
     NSString *type=ledgerFilters()[filter+1];
-    for(NSDictionary *r in records)if(EQ(r[@"type"],type))[filtered addObject:r];
+    for(NSDictionary *r in records)if(EQ(type,@"待报销")?pendingReimbursement(r):EQ(r[@"type"],type))[filtered addObject:r];
     displayed=filtered;
  }
  double y=top+54;

@@ -13,7 +13,7 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
 @public NSArray *records;
     BOOL searchOnOpen;
     NSArray *filtered,*searchTerms;
-    NSDictionary *indexedCategories,*indexedWallet;
+    NSDictionary *indexedCategories,*indexedWallet,*indexedExpenses;
     UISearchBar *searchBox;
     UITableView *table;
     UILabel *countLabel;
@@ -41,7 +41,10 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
     searchBox.frame=box(10,top+4,width-20,53);
     countLabel.frame=box(22,top+59,width-44,26);
     table.frame=box(14,top+94,width-28,hi(100,height-top-bottom-104));
-    countLabel.text=F(@"共 %lu 笔",filtered.count);
+    if(EQ(searchBox.text,@"待报销")){
+        NSInteger total=0;for(NSDictionary *r in filtered)total+=CENTS(r);
+        countLabel.text=F(@"待报销 %lu 笔 · 合计 %@",filtered.count,money(total));
+    }else countLabel.text=F(@"共 %lu 笔",filtered.count);
     [table reloadData];
 }
 - (NSInteger)tableView:(UITableView *)view numberOfRowsInSection:(NSInteger)section{
@@ -60,10 +63,12 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
 }
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)s{
     NSString *q=s.lowercaseString;
-    if(indexedCategories!=Book[@"categoryPrefs"]||indexedWallet!=Book[@"wallet"]){
+    if(indexedCategories!=Book[@"categoryPrefs"]||indexedWallet!=Book[@"wallet"]||indexedExpenses!=Book[@"pendingExpenses"]){
+        indexedExpenses=Book[@"pendingExpenses"];
         indexedCategories=Book[@"categoryPrefs"];indexedWallet=Book[@"wallet"];searchTerms=nil;
     }
-    if(q.length&&!searchTerms){
+    BOOL pendingOnly=EQ(q,@"待报销");
+    if(q.length&&!pendingOnly&&!searchTerms){
         NSMutableArray *indexed=[NSMutableArray new];
         for(NSDictionary *r in records){
             [indexed addObject:F(@"%@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@",r[@"date"],r[@"type"],r[@"category"],r[@"sub"],r[@"note"],r[@"from"],r[@"to"],r[@"tags"],decimal(CENTS(r)),r[@"id"],r[@"ref"],text(r[@"extra"][@"记账者"]),text(r[@"extra"][@"账本"]),rowCategoryTitle(r,NO),rowCategoryTitle(r,YES),rowAccounts(r)).lowercaseString];
@@ -72,10 +77,16 @@ static void pageHeading(LedgerScreen *vc,NSString *name){
     }
     if(q.length){
         NSMutableArray *list=[NSMutableArray new];
-        for(NSUInteger i=0;i<records.count;i++)if([searchTerms[i] containsString:q])[list addObject:records[i]];
+        for(NSUInteger i=0;i<records.count;i++)
+            if(pendingOnly?pendingReimbursement(records[i]):[searchTerms[i] containsString:q])[list addObject:records[i]];
         filtered=list;
     }else filtered=records;
     table.contentOffset=(CGPoint){0,0};[self draw];
+}
+- (void)claimsChanged{
+    double old=table.contentOffset.y;
+    [self searchBar:searchBox textDidChange:searchBox.text];
+    placeScroll(table,old);
 }
 - (void)searchBarSearchButtonClicked:(UISearchBar *)s{[s resignFirstResponder];}
 @end
@@ -187,7 +198,7 @@ static void budgetPrompt(UIViewController *vc){
        if(i)separator(toggles,16,ty);
        NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振"])[i];
        label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
-       if(i==2)label(toggles,box(16,141,w-98,25),@"记账和存钱时播放庆祝动画",13,.06,MUTED,0);
+       if(i==2)label(toggles,box(16,141,w-98,25),@"记账庆祝、存钱进度和触感",13,.06,MUTED,0);
        UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
        sw.on=i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
