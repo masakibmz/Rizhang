@@ -32,6 +32,14 @@ static void seedInteractions(void){
             [items addObject:r];
         }
     }
+    if([Review hasSuffix:@"-reportscroll"]){
+        for(int m=0;m<6;m++)for(int i=0;i<4;i++){
+            NSMutableDictionary *r=newRow();
+            r[@"type"]=@"收入";r[@"category"]=(@[@"兼职",@"奖金",@"红包",@"其他"])[i];
+            r[@"date"]=F(@"%@ 10:20:00",shift(Day,-m,YES));r[@"from"]=@"招商银行";
+            r[@"amount"]=@((5-i)*12500+(m+i)*700);[items addObject:r];
+        }
+    }
     if([Review hasSuffix:@"-calendar6"]||[Review hasSuffix:@"-reel"]){
         Day=@"2026-11-28";
         for(int d=1;d<=30;d++)for(int i=0;i<(d%5)+2;i++){
@@ -68,6 +76,9 @@ static void seedInteractions(void){
     chartChoice.selectedSegmentIndex=1-chartChoice.selectedSegmentIndex;
     [chartChoice sendActionsForControlEvents:changedEvent];
 }
+- (void)reviewScroll{
+    if(Demo)[scroll setContentOffset:(CGPoint){0,lo(scrollLimit(scroll),RZReportHeading+4)} animated:YES];
+}
 - (void)reviewGraph{
     if(!Demo)return;
     if([Review hasSuffix:@"-reportpick"]){[self chooseFocus:ranking.firstObject];return;}
@@ -77,6 +88,11 @@ static void seedInteractions(void){
             [self performSelector:@selector(reviewSwitch) withObject:nil afterDelay:.30];
             [self performSelector:@selector(reviewSwitch) withObject:nil afterDelay:.45];
         }
+    }
+    if([Review hasSuffix:@"-reportscroll"]){
+        [(UIButton *)((UILabel *)metrics[1]).superview sendActionsForControlEvents:tapEvent];
+        [self column:3 key:nil];[self reviewSwitch];
+        [self performSelector:@selector(reviewScroll) withObject:nil afterDelay:.65];
     }
     if([Review hasSuffix:@"-reportincome"]){
         [(UIButton *)((UILabel *)metrics[1]).superview sendActionsForControlEvents:tapEvent];

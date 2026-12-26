@@ -13,7 +13,7 @@ async def main(bundle,folder,*scenes):
     path.mkdir(parents=True,exist_ok=True)
     async with UserspaceRsdTunnel(autopair=False) as rsd, DvtProvider(rsd) as dvt, ProcessControl(dvt) as app, Screenshot(dvt) as screen:
         for name in scenes:
-            if not re.fullmatch(r'(light|dark)-(home|entry|calendar6?|daymovie|recordmovie|reel(end|input)?|report(pick|bar|movie|reverse|income)?|wallet(deck|lift|move|card)?|settings|detail|search|data|scroll|test|keyboard)|normal',name):raise ValueError(name)
+            if not re.fullmatch(r'(light|dark)-(home|entry|calendar6?|daymovie|recordmovie|reel(end|input)?|report(pick|bar|movie|reverse|income|scroll)?|wallet(deck|lift|move|card)?|settings|detail|search|data|scroll|test|keyboard)|normal',name):raise ValueError(name)
             pid=await app.launch(bundle,environment={'SHIZHANG_REVIEW':name} if name!='normal' else {})
             if name.endswith('movie'):
                 await asyncio.sleep(.85)

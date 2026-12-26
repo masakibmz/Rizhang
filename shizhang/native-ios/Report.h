@@ -1,13 +1,13 @@
 #pragma once
 #import "ReportGraph.h"
 
-@interface LedgerReport:LedgerScreen<UIGestureRecognizerDelegate>{
+@interface LedgerReport:LedgerScreen<UIGestureRecognizerDelegate,UIScrollViewDelegate>{
     NSDictionary *grouped;
     NSArray *ranking,*records,*months,*window;
     NSString *focus,*period,*monthAnchor,*original;
     BOOL income,bars,scrubbed;
     RZGraph *graph;
-    UIView *details,*leaving;
+    UIView *details,*leaving,*tools,*rule;
     RZDateTitle *heading;
     double start;
     UISegmentedControl *chartChoice;
@@ -16,18 +16,41 @@
 }
 @end
 @implementation LedgerReport
+- (BOOL)scrollBelowStatusBar{return YES;}
+- (void)viewDidLoad{
+    [super viewDidLoad];
+    scroll.bounces=YES;
+    scroll.delegate=self;
+}
+- (void)layoutPageForWidthChange:(BOOL)newWidth{
+    // Only width affects the graph and row layout. Changes to system bars
+    // must not rebuild the report or restart the scroll during deceleration.
+    if(newWidth||!graph){[self reload];return;}
+    double end=hi(height,start+H(details)+bottom+16);
+    if(scroll.contentSize.height!=end)scroll.contentSize=(CGSize){width,end};
+    [self scrollViewDidScroll:scroll];
+}
+- (void)scrollViewDidScroll:(UIScrollView *)v{
+    if(!tools)return;
+    double y=reportToolsY(v.contentOffset.y);
+    if(tools.frame.origin.y!=y)tools.frame=box(0,y,width,RZReportTools);
+    BOOL hide=v.contentOffset.y<=RZReportHeading;
+    if(rule.hidden!=hide)rule.hidden=hide;
+}
 - (void)draw{
     self.view.backgroundColor=plain();pageHeading(self,@"报告");
     if(!period||!EQ(monthAnchor,Day)){period=prefix(Day,7);months=nil;focus=nil;}
     monthAnchor=Day;window=nil;details=leaving=nil;
-    double y=top+68,prevX=lo(186,width-157);
-    monthArrow(scroll,box(7,y,40,44),self,@selector(prev:),-1);
-    heading=dateTitle(scroll,box(47,y,prevX-47,44),YES,self,@selector(pickDay));
-    monthArrow(scroll,box(prevX,y,40,44),self,@selector(prev:),1);
+    double prevX=lo(186,width-157);
+    tools=block(scroll,box(0,RZReportHeading,width,RZReportTools),plain(),0);
+    monthArrow(tools,box(7,0,40,44),self,@selector(prev:),-1);
+    heading=dateTitle(tools,box(47,0,prevX-47,44),YES,self,@selector(pickDay));
+    monthArrow(tools,box(prevX,0,40,44),self,@selector(prev:),1);
     chartChoice=[[UISegmentedControl alloc] initWithItems:@[symbol(@"chart.pie",16),symbol(@"chart.bar",16)]];
-    chartChoice.frame=box(width-115,y+4,93,36);chartChoice.selectedSegmentIndex=bars?1:0;
-    [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[scroll addSubview:chartChoice];
-    y+=48;
+    chartChoice.frame=box(width-115,4,93,36);chartChoice.selectedSegmentIndex=bars?1:0;
+    [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[tools addSubview:chartChoice];
+    rule=block(tools,box(20,RZReportTools-.5,width-40,.5),[UIColor separatorColor],0);
+    double y=RZReportHeading+RZReportTools;
     double h=lo(300,width*.71);
     graph=[[RZGraph alloc]initWithFrame:box(20,y,width-40,h)];graph.opaque=NO;graph.backgroundColor=CLEAR;
     [scroll addSubview:graph];
@@ -35,14 +58,15 @@
     graph->clear=tap(graph,box(W(graph)-42,h-50,40,40),@"清除选择",self,@selector(reset),0);
     roundView(graph->clear,20);graph->clear.backgroundColor=alpha(MUTED,.10);
     glyph(graph->clear,box(11,11,18,18),@"xmark",13,INK);
+    // Vertical pans never have to wait out a long press. A deliberate
+    // hold still lets the user trace a ring in any direction.
     UILongPressGestureRecognizer *press=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(trackRing:)];
-    press.minimumPressDuration=0;press.delegate=self;[graph addGestureRecognizer:press];
-    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(trackColumns:)];
-    pan.delegate=self;[graph addGestureRecognizer:pan];
-    [scroll.panGestureRecognizer requireGestureRecognizerToFail:press];
+    press.minimumPressDuration=.24;press.allowableMovement=8;press.delegate=self;[graph addGestureRecognizer:press];
+    UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(trackChart:)];
+    pan.maximumNumberOfTouches=1;pan.delegate=self;[graph addGestureRecognizer:pan];
     [scroll.panGestureRecognizer requireGestureRecognizerToFail:pan];
     UITapGestureRecognizer *click=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(point:)];
-    [click requireGestureRecognizerToFail:press];[graph addGestureRecognizer:click];
+    click.delegate=self;[click requireGestureRecognizerToFail:press];[graph addGestureRecognizer:click];
     y+=h+11;
     UIView *strip=block(scroll,box(18,y,width-36,75),alpha(ORANGE,.07),22);
     metrics=[NSMutableArray new];double w=(width-46)/3;
@@ -54,6 +78,7 @@
        [metrics addObject:v];roundView(b,17);
     }
     start=y+88;[self updateMonth];
+    [self scrollViewDidScroll:scroll];
 }
 - (void)chart{
     BOOL next=chartChoice.selectedSegmentIndex==1;
@@ -88,23 +113,28 @@
     graph->data=window;graph->dates=months;graph->active=active;graph->income=income;
     [graph retarget:focus duration:details?.515:0];[self updateRows];
 }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)finger{
+    if([graph switching]||scroll.dragging||[finger.view isDescendantOfView:graph->clear])return NO;
+    if([g isKindOfClass:[UITapGestureRecognizer class]])return YES;
+    if(bars)return [g isKindOfClass:[UIPanGestureRecognizer class]];
+    return [graph sectorAt:[finger locationInView:graph] inner:70]!=nil;
+}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g{
-    if([graph switching])return NO;
-    if([g isKindOfClass:[UILongPressGestureRecognizer class]]){
-        return !bars&&[graph sectorAt:[g locationInView:graph] inner:70]!=nil;
-    }
-    CGPoint v=[(UIPanGestureRecognizer *)g velocityInView:graph];
-    return bars&&fabs(v.x)>fabs(v.y)*1.2;
+    if([graph switching]||scroll.dragging)return NO;
+    if(![g isKindOfClass:[UIPanGestureRecognizer class]])return YES;
+    UIPanGestureRecognizer *pan=(UIPanGestureRecognizer *)g;
+    return reportHorizontalDrag([pan translationInView:graph],[pan velocityInView:graph]);
 }
 - (void)chooseFocus:(NSString *)key{
     if(key==focus||EQ(key,focus))return;
     focus=key;[graph retarget:focus duration:.235];[self updateRows];feedback();
 }
-- (void)trackRing:(UILongPressGestureRecognizer *)g{
+- (void)trackRing:(UIGestureRecognizer *)g{
     CGPoint p=[g locationInView:graph];
     if(g.state==1){
-        original=focus;touch=p;scrubbed=NO;
-        [self chooseFocus:[graph sectorAt:p inner:70]];
+        original=focus;touch=p;scrubbed=[g isKindOfClass:[UIPanGestureRecognizer class]];
+        NSString *key=[graph sectorAt:p inner:scrubbed?48:70];
+        if(key)[self chooseFocus:key];
     }else if(g.state==2){
         if(fabs(p.x-touch.x)>6||fabs(p.y-touch.y)>6)scrubbed=YES;
         NSString *key=[graph sectorAt:p inner:48];
@@ -120,7 +150,8 @@
        period=months[index];focus=key;[self updateMonth];feedback();
     }else if(key)[self chooseFocus:EQ(key,focus)?nil:key];
 }
-- (void)trackColumns:(UIPanGestureRecognizer *)g{
+- (void)trackChart:(UIPanGestureRecognizer *)g{
+    if(!bars){[self trackRing:g];return;}
     if(g.state<=3)[self column:[graph columnAt:[g locationInView:graph]] key:nil];
 }
 - (void)point:(UIGestureRecognizer *)g{
@@ -141,7 +172,8 @@
 - (void)pick:(UIButton *)btn{
     if(btn.tag<0||btn.tag>=ranking.count)return;
     [self chooseFocus:ranking[btn.tag]];
-    if(scroll.contentOffset.y>start)[scroll setContentOffset:(CGPoint){0,lo(scrollLimit(scroll),start-6)} animated:easeOn()];
+    double target=reportDetailsOffset(start);
+    if(scroll.contentOffset.y>target)[scroll setContentOffset:(CGPoint){0,lo(scrollLimit(scroll),target)} animated:easeOn()];
 }
 - (void)reset{[self chooseFocus:nil];}
 - (NSDictionary *)section{
@@ -182,6 +214,7 @@
      }
    }
    details.frame=box(0,start,width,hi(48,y));[self finish:start+y];
+   [scroll bringSubviewToFront:tools];
    UIView *out=leaving,*incoming=details;out.userInteractionEnabled=NO;
    if(!out||!easeOn()){[out removeFromSuperview];leaving=nil;return;}
    double direction=focus?1:-1;

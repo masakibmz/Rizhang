@@ -1,7 +1,12 @@
 /* Only the mark positions, numbers and row order change with the month. */
-#morePage:has(.reportPage){overflow-anchor:none;--rSoft:#edf2ff}
+#morePage:has(.reportPage){overflow-anchor:none;scroll-padding-top:52px;--rSoft:#edf2ff}
 .dark #morePage:has(.reportPage){--rSoft:#222e50}
+#morePage>header{margin-inline:calc(-1 * var(--inset))}
 .reportPage{touch-action:pan-y;position:relative}
+/* Keep the month controls inside the safe scroll viewport. */
+.rTools{position:sticky;top:0;z-index:4}
+.rTools:before{content:"";position:absolute;inset:0 calc(-1 * var(--inset));background:var(--bg);z-index:-1;border-bottom:.5px solid var(--rule)}
+#screen:has(#morePage:not([hidden])):before{background:var(--bg)}
 .rTools,.rMonth,.chartModes{display:flex;align-items:center}
 .rTools{justify-content:space-between;gap:4px;height:52px;margin:2px -3px 0 -11px}
 .rMonth button{height:43px;min-width:37px}
@@ -16,7 +21,7 @@
 .reportGraph{--size:clamp(221px,71cqw,295px);height:var(--size);position:relative;margin:1px auto 11px;isolation:isolate}
 .reportGraph:after{content:'';position:absolute;z-index:-1;inset:-7px 0;pointer-events:none;background:radial-gradient(ellipse at 50% 56%,var(--rSoft),transparent 69%);opacity:.8}
 .ringScene{position:relative;display:flex;height:100%;align-items:center;justify-content:center}
-.dial{position:relative;width:var(--size);height:var(--size);touch-action:none;cursor:grab}
+.dial{position:relative;width:var(--size);height:var(--size);touch-action:pan-y;cursor:grab}
 .dial:active{cursor:grabbing}
 .dial .wheelSVG,.dialIcons{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .wheelSVG{color:var(--muted)}

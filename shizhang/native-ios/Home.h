@@ -192,7 +192,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  UIButton *eye=tap(scroll,box(width-58,y-2,44,44),@"金额显隐",self,@selector(privacy),0);
  glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",16,MUTED);y+=44;separator(scroll,22,y);
  double available=height-y-hi(bottom,80);
- list=[[UIScrollView alloc]initWithFrame:box(0,y+1,width,hi(110,available))];
+ list=[[RZButtonScroll alloc]initWithFrame:box(0,y+1,width,hi(110,available))];
  boundScroll(list);list.showsVerticalScrollIndicator=NO;[scroll addSubview:list];
  if(month)[self calendar];else [self timeline];
  scroll.contentSize=(CGSize){width,height};building=NO;

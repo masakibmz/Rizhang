@@ -269,23 +269,6 @@ function reportAction(op,i,segment){
 }
 function setupDial(s){
  const trendRow=s.q('.trendRows')
- let moving=null
- trendRow.onpointerdown=e=>{
-   if(e.button||!e.isPrimary)return
-   moving={id:e.pointerId,x:e.clientX,moved:false}
- }
- trendRow.onpointermove=e=>{
-   if(!moving||e.pointerId!==moving.id)return
-   if(!moving.moved&&Math.abs(e.clientX-moving.x)<6)return
-   moving.moved=true
-   trendRow.setPointerCapture(e.pointerId)
-   const r=trendRow.getBoundingClientRect()
-   reportMonth(s.months[Math.min(5,Math.floor(6*clamp((e.clientX-r.left)/r.width)))])
- }
- trendRow.onpointerup=trendRow.onpointercancel=()=>{
-   if(moving?.moved)swallow=performance.now()+140
-   moving=null
- }
  let touch=null
  function sectorAt(e){
    const box=s.ring.getBoundingClientRect()
@@ -294,30 +277,46 @@ function setupDial(s){
    const part=[...s.parts.values()].find(p=>p.from<=angle&&angle<p.to&&reportSlices(s.data,s.focus).some(a=>a.id===p.id))
    return {radius:Math.hypot(x,y),id:part?.id}
  }
+ // A touch is only a candidate. Don't expand wedges or replace the list
+ // until a tap finishes or a clearly horizontal scrub begins.
  s.host.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button||e.target.closest('button,.trendRows'))return
-   const {radius,id}=sectorAt(e)
-   if(s.switching)return
-   const dial=!s.mode&&radius>=70&&radius<=140&&id!=null
-   touch={x:e.clientX,y:e.clientY,dial,original:s.focus,moved:false}
-   if(dial){s.host.setPointerCapture(e.pointerId);setReportFocus(s,id)}
+   if(!e.isPrimary||e.button||s.switching)return
+   const bars=trendRow.contains(e.target)
+   if(!bars&&e.target.closest('button'))return
+   const a=!s.mode&&s.ring.contains(e.target)?sectorAt(e):null
+   const dial=a&&a.radius>=70&&a.radius<=140&&a.id!=null
+   touch={pointer:e.pointerId,x:e.clientX,y:e.clientY,bars,dial,id:a?.id,original:s.focus,moved:false}
  })
  s.host.addEventListener('pointermove',e=>{
-    if(!touch)return
-    const dx=e.clientX-touch.x,dy=e.clientY-touch.y
-    if(!touch.moved&&Math.max(Math.abs(dx),Math.abs(dy))<6)return
-    if(touch.dial){
-       const a=sectorAt(e);if(a.radius>48&&a.id!=null)setReportFocus(s,a.id)
-    }else if(!touch.moved&&Math.abs(dx)>1.3*Math.abs(dy))s.host.setPointerCapture(e.pointerId)
-    touch.moved=true
+   if(!touch||touch.pointer!==e.pointerId)return
+   const dx=e.clientX-touch.x,dy=e.clientY-touch.y
+   if(!touch.moved){
+     if(Math.max(Math.abs(dx),Math.abs(dy))<8*scale)return
+     if(Math.abs(dx)<=1.3*Math.abs(dy)){touch=null;return}
+     touch.moved=true
+     s.host.setPointerCapture(e.pointerId)
+   }
+   if(touch.bars){
+     const r=trendRow.getBoundingClientRect()
+     reportMonth(s.months[Math.min(5,Math.floor(6*clamp((e.clientX-r.left)/r.width)))])
+   }else if(touch.dial){
+     const a=sectorAt(e)
+     if(a.radius>48&&a.id!=null)setReportFocus(s,a.id)
+   }
  })
- s.host.addEventListener('pointercancel',()=>{if(touch?.dial)setReportFocus(s,touch.original);touch=null})
+ s.host.addEventListener('pointercancel',e=>{
+   if(touch?.pointer!==e.pointerId)return
+   if(touch.dial&&touch.moved)setReportFocus(s,touch.original)
+   touch=null
+ })
  s.host.addEventListener('pointerup',e=>{
-    if(!touch)return
-    const dx=e.clientX-touch.x,dy=e.clientY-touch.y
-    if(touch.dial){
-       if(!touch.moved&&s.focus===touch.original)setReportFocus(s,null)
-    }else if(Math.abs(dx)/scale>45&&Math.abs(dx)>Math.abs(dy)*1.4)change(dx>0?-1:1)
-    touch=null
+   if(touch?.pointer!==e.pointerId)return
+   const t=touch
+   touch=null
+   if(t.bars)return
+   const dx=e.clientX-t.x,dy=e.clientY-t.y
+   if(t.dial){
+     if(!t.moved&&Math.max(Math.abs(dx),Math.abs(dy))<8*scale)setReportFocus(s,t.original===t.id?null:t.id)
+   }else if(Math.abs(dx)/scale>45&&Math.abs(dx)>Math.abs(dy)*1.4)change(dx>0?-1:1)
  })
 }

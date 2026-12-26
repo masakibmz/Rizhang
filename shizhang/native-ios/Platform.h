@@ -416,6 +416,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event;
 @end
 @interface UIGestureRecognizer:NSObject
+@property(weak) id delegate;
 - (instancetype)initWithTarget:(id)target action:(SEL)action;
 @property(readonly) NSInteger state;
 @property(readonly) UIView *view;
@@ -423,7 +424,6 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 @interface UIPanGestureRecognizer:UIGestureRecognizer
 - (CGPoint)translationInView:(UIView *)view;
 - (CGPoint)velocityInView:(UIView *)view;
-@property(weak) id delegate;
 @property NSUInteger maximumNumberOfTouches;
 @end
 @protocol UIGestureRecognizerDelegate @end
@@ -657,7 +657,6 @@ extern BOOL UIAccessibilityIsReduceMotionEnabled(void);
 @interface UILongPressGestureRecognizer:UIGestureRecognizer
 @property double minimumPressDuration;
 @property CGFloat allowableMovement;
-@property(weak) id delegate;
 @end
 @interface UIPinchGestureRecognizer:UIGestureRecognizer
 @property CGFloat scale;

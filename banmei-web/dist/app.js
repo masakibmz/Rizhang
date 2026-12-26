@@ -116,7 +116,11 @@ function render(){
  setTheme();headings()
  $('#ledger').hidden=tab>1;$('#morePage').hidden=tab!==2
  if(tab<2){showDay();showMonth();rest()}
- if(tab===2)mountReport($('#morePage'))
+ const header=$('#app header'),panel=$('#morePage')
+ if(tab===2){
+   mountReport(panel)
+   if(header.parentNode!==panel)panel.prepend(header)
+ }else if(header.parentNode===panel)$('#app').prepend(header)
  walletView(tab===3)
 }
 function rest(){

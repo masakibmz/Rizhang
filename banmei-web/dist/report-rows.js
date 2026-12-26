@@ -35,9 +35,8 @@ function showReportRows(s,initial=false){
  const next=g?document.createElement('div'):s.ranking
  if(g){
    const panel=s.host.parentElement
-   if(panel.scrollTop>section.offsetTop){
-     panel.scrollTo({top:Math.max(0,section.offsetTop-6),behavior:reduce.matches?'auto':'smooth'})
-   }
+   const target=Math.max(0,s.host.offsetTop+section.offsetTop-s.q('.rTools').offsetHeight-6)
+   if(panel.scrollTop>target)panel.scrollTo({top:target,behavior:reduce.matches?'auto':'smooth'})
    next.className='recordRows list'
    next.innerHTML=entries.map(r=>row(r)).join('')
    next.setAttribute('role','group')

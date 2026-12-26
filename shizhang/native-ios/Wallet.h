@@ -26,6 +26,7 @@
 }
 @end
 @implementation LedgerWallet
+- (BOOL)scrollBelowStatusBar{return YES;}
 - (void)contents:(RZPass *)b{
     NSString *a=b.key,*badge=badgeName(a),*name=accountDisplay(a);
     long kind=accountKind(a);
@@ -328,7 +329,7 @@
 }
 - (void)reorder:(UILongPressGestureRecognizer *)g{
     if(opened||!expanded)return;
-    CGPoint point=[g locationInView:self.view];
+    CGPoint point=[g locationInView:self.view];point.y-=scroll.frame.origin.y;
     if(g.state==1){[self liftCard:(RZPass *)g.view at:point];return;}
     if(!held)return;
     if(g.state==2){finger=point;[self moveHeld];return;}

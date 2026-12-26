@@ -22,6 +22,7 @@ static NSString *appDisplayName(void){
 }
 static double lo(double a,double b){return a<b?a:b;}
 static double hi(double a,double b){return a>b?a:b;}
+#import "ScrollLayout.h"
 static UIColor *rgb(unsigned color){
     return [UIColor colorWithRed:((color>>16)&255)/255. green:((color>>8)&255)/255. blue:(color&255)/255. alpha:1];
 }
@@ -67,6 +68,23 @@ static void boundScroll(UIScrollView *v){
     v.alwaysBounceVertical=NO;v.bounces=NO;
     v.showsHorizontalScrollIndicator=NO;
 }
+// A row can highlight right away and still hand a slow drag to UIKit.
+@interface RZButtonScroll:UIScrollView @end
+@implementation RZButtonScroll
+- (instancetype)initWithFrame:(CGRect)frame{
+    self=[super initWithFrame:frame];
+    if(self){
+        self.clipsToBounds=YES;
+        self.delaysContentTouches=NO;
+        self.canCancelContentTouches=YES;
+    }
+    return self;
+}
+- (BOOL)touchesShouldCancelInContentView:(UIView *)view{
+    if([view isKindOfClass:[UIButton class]]||[view isKindOfClass:[UISegmentedControl class]])return YES;
+    return [super touchesShouldCancelInContentView:view];
+}
+@end
 static double scrollLimit(UIScrollView *v){return hi(0,v.contentSize.height-H(v));}
 static void placeScroll(UIScrollView *v,double y){
     y=hi(0,lo(y,scrollLimit(v)));
@@ -280,9 +298,12 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
 @end
 @implementation RowButton @end
 @implementation LedgerScreen
+- (BOOL)scrollBelowStatusBar{return NO;}
+- (void)layoutPageForWidthChange:(BOOL)newWidth{[self reload];}
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=BG;
-    scroll=[UIScrollView new];boundScroll(scroll);scroll.showsVerticalScrollIndicator=NO;
+    scroll=[self scrollBelowStatusBar]?[[RZButtonScroll alloc]initWithFrame:self.view.bounds]:[UIScrollView new];
+    boundScroll(scroll);scroll.showsVerticalScrollIndicator=NO;
     [self.view addSubview:scroll];
     if(self.navigationController)self.navigationItem.leftBarButtonItem=navButton(@"xmark",self,@selector(close));
 }
@@ -294,9 +315,12 @@ static void addGlassActions(UIView *host,double x,double y,id target,SEL search,
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
     UIEdgeInsets insets=self.view.safeAreaInsets;
-    if(width!=W(self.view)||height!=H(self.view)||top!=insets.top||bottom!=insets.bottom){
-        width=W(self.view);height=H(self.view);top=insets.top;bottom=insets.bottom;
-        scroll.frame=self.view.bounds;[self reload];
+    RZViewport area=rzViewport(H(self.view),insets.top,[self scrollBelowStatusBar]);
+    BOOL newWidth=width!=W(self.view);
+    if(newWidth||height!=area.height||top!=area.top||bottom!=insets.bottom||scroll.frame.origin.y!=area.y){
+        width=W(self.view);height=area.height;top=area.top;bottom=insets.bottom;
+        if(newWidth||H(scroll)!=height||scroll.frame.origin.y!=area.y)scroll.frame=box(0,area.y,width,height);
+        [self layoutPageForWidthChange:newWidth];
     }
 }
 - (void)reload {

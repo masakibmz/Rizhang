@@ -10,6 +10,7 @@ static double hi(double a,double b){return a>b?a:b;}
 #include "../native-ios/WalletLayout.h"
 #include "../native-ios/ReelMotion.h"
 #include "../native-ios/ReportShape.h"
+#include "../native-ios/ScrollLayout.h"
 #include "../native-ios/RecordMotion.h"
 #include "../native-ios/EntryLayout.h"
 #include "../native-ios/ChoiceMotion.h"
@@ -172,6 +173,47 @@ static void checkReelWindow(void){
     }
     puts("PASS: bounded reel, no rebinding for the full six-receipt round trip.");
 }
+static void checkReportScrolling(void){
+    const double screens[][4]={{320,568,20,49},{375,667,20,49},{375,812,44,83},
+                                {393,852,59,94},{402,874,62,94},{430,932,59,95},{440,956,62,94}};
+    for(int i=0;i<7;i++){
+        double w=screens[i][0],h=screens[i][1],top=screens[i][2],bottom=screens[i][3];
+        RZViewport full=rzViewport(h,top,0),page=rzViewport(h,top,1);
+        VERIFY_MOTION(full.y==0&&full.top==top&&full.height==h);
+        VERIFY_MOTION(page.y==top&&page.top==0&&page.y+page.height==h);
+        double start=RZReportHeading+RZReportTools+lo(300,w*.71)+11+88;
+        for(int n=0;n<=24;n++){
+            double end=start+51+n*68,limit=hi(0,end+bottom+16-page.height);
+            VERIFY_MOTION(page.y+end-limit<=h-bottom-16+.001);
+            double focus=lo(limit,reportDetailsOffset(start));
+            VERIFY_MOTION(start-reportToolsY(focus)>=RZReportTools+5.99);
+            // Include pull-down and bottom overscroll, and both sides of
+            // the point where the month control stops moving.
+            double last=page.y+RZReportHeading+80;
+            for(double y=-80;y<=limit+80;y+=.25){
+                double screenY=page.y+reportToolsY(y)-y;
+                VERIFY_MOTION(screenY>=top&&screenY<=last&&last-screenY<=.25);
+                if(y>=RZReportHeading)VERIFY_MOTION(screenY==top);
+                last=screenY;
+            }
+        }
+        RZWalletGrid g=walletGrid(w,h,top+188,bottom,15);
+        RZWalletGrid v=walletGrid(w,page.height,188,bottom,15);
+        for(int j=0;j<15;j++){
+            CGPoint a=walletSlot(g,j),b=walletSlot(v,j);
+            VERIFY_MOTION(fabs(a.y-b.y-page.y)<.001&&fabs(a.x-b.x)<.001);
+            VERIFY_MOTION(walletDestination(v,15,j,(CGPoint){a.x,a.y-page.y})==j);
+        }
+    }
+    for(int dx=-24;dx<=24;dx++)for(int dy=-24;dy<=24;dy++){
+        CGPoint d={dx,dy},v={dx*50,dy*50},zero={0,0};
+        if(abs(dx)<=abs(dy))VERIFY_MOTION(!reportHorizontalDrag(d,v));
+        if(abs(dx)>2*abs(dy))VERIFY_MOTION(reportHorizontalDrag(d,v));
+        VERIFY_MOTION(reportHorizontalDrag(d,v)==reportHorizontalDrag(zero,v));
+    }
+    VERIFY_MOTION(!reportHorizontalDrag((CGPoint){9,-12},(CGPoint){240,-10}));
+    puts("PASS: safe scrolling, pinned month, reachable rows, wallet coordinates and pan directions.");
+}
 static void checkChartTiming(void){
     for(int hz=60;hz<=120;hz+=30){
         double dt=1./hz;
@@ -241,7 +283,7 @@ static void checkChartGeometry(double width){
     }
 }
 int main(void){
-    checkChartTiming();
+    checkReportScrolling();checkChartTiming();
     checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
     VERIFY_MOTION(recordDuration(0,1)==.500&&recordDuration(1,0)==.420);
     for(int i=0;i<3;i++){
