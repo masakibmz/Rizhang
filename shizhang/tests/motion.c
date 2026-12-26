@@ -654,10 +654,44 @@ static void checkTimelineSelection(void){
     puts("PASS: day selection centered with symmetric margins, unclipped at either scroll edge, empty/filter/80-row limits.");
 }
 static void checkReportScrolling(void){
+    for(long w=320;w<=440;w++){
+        RZMonthTools t=monthTools(w);
+        VERIFY_MOTION(t.scopeWidth>=88&&t.chartWidth>=88);
+        VERIFY_MOTION(t.scopeX>=t.next+RZAction+4&&t.chartX>=t.scopeX+t.scopeWidth+4);
+        VERIFY_MOTION(t.chartX+t.chartWidth==w-t.margin);
+        RZCalendarTools tools=calendarTools(w);
+        VERIFY_MOTION(tools.detail>=44&&tools.chooser>=44&&tools.toggle>=44);
+        VERIFY_MOTION(tools.detail-tools.heading>=30);
+        VERIFY_MOTION(tools.margin+tools.detail+tools.chooser+tools.toggle+8<=tools.nav);
+        VERIFY_MOTION(tools.nav+3*RZAction==w-tools.margin);
+        for(int text=46;text<=500;text+=25)for(int value=48;value<=280;value+=14){
+            RZDetailHeading heading=reportHeading(w,text,value);
+            VERIFY_MOTION(heading.title>0&&heading.amount>0);
+            VERIFY_MOTION(heading.x>=RZPageInset+heading.title+9);
+            VERIFY_MOTION(heading.x+heading.amount<=w-RZPageInset-RZAction-9);
+        }
+        for(int cases=0;cases<4;cases++){
+            double h=lo(300,w*.71)-94,low=cases&1?-700:0,high=cases&2?3650:0;
+            RZYearScale y=yearScale(w-40,h,low,high);
+            VERIFY_MOTION(y.zero>=0&&y.zero<=h+.0001);
+            for(int m=0;m<12;m++){
+                RZYearColumn bar=yearColumn(y,m,m%2?low:high);
+                VERIFY_MOTION(bar.x>=0&&bar.x+bar.width<=w-40&&bar.width>0);
+                VERIFY_MOTION(bar.height>0&&bar.y>=0&&bar.y+bar.height<=h+.0001);
+                VERIFY_MOTION(reportColumn(w-40,bar.x+bar.width*.5,12)==m);
+            }
+        }
+    }
+    puts("PASS: monthly and annual toolbar targets, calendar switch, long totals, all 12 months and negative bars at 121 widths.");
     for(long w=320;w<=440;w++)for(long weeks=4;weeks<=6;weeks++)for(int both=0;both<2;both++){
         double cell=(w-38)/7.-3;
         for(int h=160;h<=540;h++){
-            RZCalendarRows r=calendarRows(h,cell,weeks,both);
+            RZCalendarRows r=calendarRows(h,cell,weeks,both,1);
+            RZCalendarRows simple=calendarRows(h,cell,weeks,both,0);
+            VERIFY_MOTION(!simple.side&&simple.numberY>=0&&simple.numberY+simple.number<simple.amountY);
+            VERIFY_MOTION(simple.amountY+simple.line*(1+both)<=simple.height-2);
+            VERIFY_MOTION(simple.scroll?simple.content-h>=48:simple.content==h);
+            if(h>=304)VERIFY_MOTION(!simple.scroll);
             VERIFY_MOTION(r.content>=h&&r.height*weeks<=r.content+.0001);
             VERIFY_MOTION(r.scroll?r.content-h>=40:r.content==h);
             VERIFY_MOTION(r.side>=14&&2*r.side+2<=cell&&r.iconY>=r.number);
@@ -677,7 +711,7 @@ static void checkReportScrolling(void){
         RZMonthTools controls=monthTools(w);
         VERIFY_MOTION(controls.next==controls.margin+2*RZAction);
         VERIFY_MOTION(controls.chartX>=controls.next+RZAction+8);
-        VERIFY_MOTION(controls.chartX+controls.chartWidth==w-RZPageInset);
+        VERIFY_MOTION(controls.chartX+controls.chartWidth==w-controls.margin);
         for(int n=0;n<=24;n++){
             double end=start+RZSectionHeight+n*68,limit=hi(0,end+bottom+16-page.height);
             VERIFY_MOTION(page.y+end-limit<=h-bottom-16+.001);

@@ -39,24 +39,47 @@ static RZHeaderLayout pageHeaderLayout(double width,double scrollY,double top,in
     double week=day&&room-today>=170?36:0;
     return (RZHeaderLayout){scrollY+top,room-week-today,week,today,actions};
 }
-typedef struct {double margin,next,chartX,chartWidth;} RZMonthTools;
+typedef struct {double margin,next,chartX,chartWidth,scopeX,scopeWidth;} RZMonthTools;
 static RZMonthTools monthTools(double w){
-    double chartWidth=lo(116,hi(94,w*.28));
-    return (RZMonthTools){RZPageInset,RZPageInset+2*RZAction,w-RZPageInset-chartWidth,chartWidth};
+    double margin=lo(RZPageInset,hi(2,(w-316)*.5));
+    double gap=lo(10,hi(4,(w-2*margin-7*RZAction)*.25));
+    double segment=lo(110,(w-2*margin-3*RZAction-2*gap)*.5);
+    double chartX=w-margin-segment;
+    double scopeX=(margin+3*RZAction+chartX-segment)*.5;
+    return (RZMonthTools){margin,margin+2*RZAction,chartX,segment,scopeX,segment};
+}
+typedef struct {double title,x,amount;} RZDetailHeading;
+static RZDetailHeading reportHeading(double w,double title,double amount){
+    double space=w-2*RZPageInset-RZAction-10;
+    double titleW=lo(title,hi(space*.39,space-10-amount));
+    return (RZDetailHeading){titleW,RZPageInset+titleW+10,lo(amount,space-titleW-10)};
 }
 static double reportToolsY(double offset){return RZReportHeading+offset;}
 enum { RZCalendarBoth,RZCalendarOut,RZCalendarIn };
-typedef struct {double height,side,iconY,amountY,line,number,content;int scroll;} RZCalendarRows;
-static RZCalendarRows calendarRows(double viewport,double cell,long weeks,int both){
+typedef struct {double margin,nav,heading,detail,chooser,toggle;} RZCalendarTools;
+static RZCalendarTools calendarTools(double w){
+    double margin=lo(20,hi(8,(w-304)*.5)),nav=w-margin-3*RZAction;
+    double chooser=w>=400?58:50,toggle=w>=400?52:46;
+    double detail=nav-margin-chooser-toggle-8;
+    return (RZCalendarTools){margin,nav,detail>=116?82:detail>=74?42:0,detail,chooser,toggle};
+}
+typedef struct {double height,side,iconY,amountY,line,number,content;int scroll;double numberY;} RZCalendarRows;
+static RZCalendarRows calendarRows(double viewport,double cell,long weeks,int both,int icons){
     // Allocate the exact available height before enabling scrolling. When
     // every week fits there must be no tiny draggable remainder.
     double fit=(viewport-4)/weeks;
-    int scroll=fit<(both?58:52);
+    int scroll=fit<(icons?(both?58:52):(both?50:46));
     double h=scroll?(both?70:64):lo(96,fit);
+    if(!icons){
+        double number=h>=54?19:17,line=both?(h>=54?14:13):17;
+        double free=h-2-number-(both?2:1)*line;
+        double gap=lo(6,free*.34),y=(free-gap)*.42;
+        return (RZCalendarRows){h,0,y+number*.5,y+number+gap,line,number,scroll?h*weeks+4:viewport,scroll,y};
+    }
     double number=h>=65?18:16,line=both?(h>=67?14:12):16;
     double amountY=h-3-line*(both?2:1);
     double side=lo(23,lo((cell-4)*.5,amountY-number-1));
-    return (RZCalendarRows){h,side,(number+amountY-side)*.5,amountY,line,number,scroll?h*weeks+4:viewport,scroll};
+    return (RZCalendarRows){h,side,(number+amountY-side)*.5,amountY,line,number,scroll?h*weeks+4:viewport,scroll,0};
 }
 static double reportDetailsOffset(double start){return hi(0,start-RZReportHeading-RZReportTools-6);}
 

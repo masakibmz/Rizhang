@@ -346,6 +346,71 @@ static int checkRepayment(void){
   puts("PASS: repayment shortcuts, eligible accounts, isolated drafts, fees and reversal.");
   return 0;
 }
+static int checkAnnualReports(void){
+    Book=blankBook();Hidden=NO;
+    NSMutableArray *entries=[NSMutableArray new];
+    void (^add)(NSString *,NSString *,NSString *,NSInteger,NSInteger,NSString *)=
+      ^(NSString *date,NSString *type,NSString *category,NSInteger value,NSInteger fee,NSString *flag){
+        NSMutableDictionary *r=newRow();
+        r[@"type"]=type;r[@"category"]=category;r[@"date"]=date;r[@"amount"]=@(value);
+        r[@"fee"]=@(fee);r[@"flag"]=flag;
+        [entries addObject:[r copy]];
+    };
+    add(@"2023-12-31 23:59:59",@"收入",@"外快",600,0,@"");
+    add(@"2023-12-31 22:05:12",@"支出",@"餐饮",810,0,@"");
+    for(int i=0;i<13;i++)add(@"2024-01-01 00:00:00",@"收入",@"外快",100,0,@"");
+    add(@"2024-02-29 09:00:15",@"收入",@"外快",410,0,@"");
+    add(@"2024-12-31 23:59:59",@"收入",@"外快",235,0,@"");
+    add(@"2024-12-31 23:59:59",@"收入",@"外快",9999,0,@"不计收支");
+    add(@"2024-03-20 08:42:11",@"支出",@"餐饮",1350,0,@"");
+    add(@"2024-01-13 14:00:00",@"退款",@"餐饮",330,0,@"");
+    add(@"2024-02-14 18:00:00",@"支出",@"购物",820,0,@"不计收支");
+    add(@"2024-03-02 17:20:11",@"转账",@"",80000,50,@"");
+    add(@"2024-05-02 17:20:11",@"还款",@"",50000,25,@"");
+    add(@"2025-01-01 00:00:00",@"收入",@"外快",300,0,@"");
+    for(int i=0;i<10;i++)add(F(@"2024-%02d-10 12:37:59",i+1),@"收入",F(@"其他分组%d",i),i+1,0,@"");
+    TEST(EQ(previousPeriod(@"2024-01"),@"2023-12")&&EQ(previousPeriod(@"2024"),@"2023"));
+    TEST(EQ(reportMonthInYear(@"2024-02",2023),@"2023-02"));
+    for(int sorted=0;sorted<=1;sorted++){
+        TEST(commit(@{@"rows":sorted?sortedRows(entries):[entries copy]}));
+        TEST(([reportYears(@"2024-11",@"2026-02") isEqual:@[@"2026",@"2025",@"2024",@"2023"]]));
+        NSDictionary *out=annualReport(@"2024-01",NO),*income=annualReport(@"2024-09",YES);
+        TEST(N(out[@"expense"])==1095&&N(income[@"income"])==2000);
+        TEST(N(out[@"net"])==1095&&N(income[@"net"])==2000&&N(out[@"income"])==2000);
+        TEST(N(out[@"series"][@"01"])==-330&&N(out[@"series"][@"03"])==1400);
+        TEST(N(out[@"groups"][@"餐饮"][@"v"])==1020);
+        NSDictionary *month=reportData(rowsFor(@"2024-01"),YES);
+        NSArray *parts=reportSlices(income,@"外快");
+        NSDictionary *yearGroup=reportSection(income,parts,@"外快");
+        NSDictionary *monthGroup=reportSection(month,reportSlices(month,@"外快"),@"外快");
+        TEST([monthGroup[@"rows"] count]==13&&N(monthGroup[@"v"])==1300);
+        TEST([yearGroup[@"rows"] count]==15&&N(yearGroup[@"v"])==1945);
+        TEST(N(yearGroup[@"series"][@"02"])==410&&N(yearGroup[@"series"][@"12"])==235);
+        TEST(!reportSection(income,parts,nil));
+        for(NSDictionary *g in parts){
+            NSDictionary *section=reportSection(income,parts,g[@"name"]);
+            long total=0;
+            for(NSString *k in section[@"series"])total+=N(section[@"series"][k]);
+            TEST(section==g&&N(section[@"v"])==total&&sum(section[@"rows"],nil).in==total);
+        }
+        TEST([reportSection(income,parts,remainingKey)[@"rows"] count]==5);
+        NSDictionary *emptyYear=annualReport(@"2022-12",YES);
+        TEST(![emptyYear[@"rows"] count]&&!N(reportSection(emptyYear,reportSlices(emptyYear,nil),@"外快")[@"v"]));
+        Totals t=sum(rowsFor(@"2024"),nil);
+        RZPeriodChange diff=periodChange(@"2024",t,YES);
+        TEST(diff.available&&diff.in==1400&&diff.out==285);
+        RZPeriodChange jan=periodChange(@"2024-01",sum(rowsFor(@"2024-01"),nil),YES);
+        TEST(jan.available&&jan.in==701&&jan.out==-1140);
+        TEST(!periodChange(@"2023",t,YES).available&&!periodChange(@"2024",t,NO).available);
+        TEST(EQ(differenceText(-1140),@"¥11.40")&&EQ(differenceText(1400),@"¥14")&&EQ(differenceText(0),@"持平"));
+        Hidden=YES;
+        TEST(!periodChange(@"2024",t,YES).available&&!differenceText(123).length);
+        TEST(EQ(money(N(yearGroup[@"v"])),@"¥ ••••"));Hidden=NO;
+    }
+    Book=blankBook();
+    puts("PASS: annual vs monthly category totals beyond 12 rows, leap day, year boundaries, remainder series, refunds, fees, period deltas and masking.");
+    return 0;
+}
 static int checkLookupIndexes(void){
     Book=blankBook();
     NSMutableArray *rows=[NSMutableArray new];
@@ -805,6 +870,7 @@ int main(int argc,char **argv){
   TEST(checkSavingsLimits()==0);
   TEST(checkRepayment()==0);
   TEST(checkLookupIndexes()==0);
+  TEST(checkAnnualReports()==0);
   TEST(checkDueDay()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);

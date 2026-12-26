@@ -111,7 +111,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     RZPageGlide pageGlide;
     double pageX,gripX;
     NSInteger pageDirection,warmToken,calendarMode;
-    BOOL paging;
+    BOOL paging,calendarIcons;
 }
 - (RZPeriodPanel *)buildDate:(NSString *)date heading:(RZPageTitle *)heading;
 - (void)finishPaging;
@@ -125,6 +125,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 - (void)viewDidLoad{
  [super viewDidLoad];month=[self monthly];filter=-1;
  if(month&&!Demo){
+    calendarIcons=[[NSUserDefaults standardUserDefaults] integerForKey:@"RZCalendarIcons"]==1;
     NSInteger saved=[[NSUserDefaults standardUserDefaults] integerForKey:@"RZCalendarAmounts"];
     if(saved>=RZCalendarBoth&&saved<=RZCalendarIn)calendarMode=saved;
  }
@@ -240,6 +241,9 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch{
  if(gesture!=datePan)return YES;
  lastInteraction=CACurrentMediaTime();
+ // A horizontal drag on the display switch belongs to the switch.
+ if(month)for(UIView *v=touch.view;v&&v!=self.view;v=v.superview)
+    if([v isKindOfClass:[UISwitch class]])return NO;
  return page&&page.list.superview==page&&![touch.view isDescendantOfView:pageHeader];
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{
@@ -358,9 +362,17 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  }
  y+=drumHeight+1;
  Totals t0=sum(page.records,nil);
- for(long k=0;k<2;k++){
+ if(month){
+   RZPeriodChange delta=periodChange(ym,t0,page.records.count>0);
+   for(int k=0;k<2;k++){
+      double x=k?width*.51:22,w=k?width-60-x:width*.51-x-10;
+      UIView *caption=block(page,box(x,y,w,20),CLEAR,0);
+      metricCaption(caption,k?@"月收入":@"月支出",k,k?delta.in:delta.out,delta.available,NO,NO);
+      label(page,box(x,y+19,w,24),money(k?t0.in:t0.out),17,.48,receiptTint(k),0);
+   }
+ }else for(long k=0;k<2;k++){
    double x=22+k*(width-70)*.52,w=(width-70)*.48;
-   label(page,box(x,y,51,40),k?@"收入":month?@"月支出":EQ(date,today())?@"今日支出":@"支出",13,0,MUTED,0);
+   label(page,box(x,y,51,40),k?@"收入":EQ(date,today())?@"今日支出":@"支出",13,0,MUTED,0);
    label(page,box(x+(k?34:53),y,w-(k?34:53),40),money(k?t0.in:t0.out),15,.43,receiptTint(k),0);
  }
  UIButton *eye=tap(page,box(width-58,y-2,44,44),@"金额显隐",self,@selector(privacy),0);
@@ -627,21 +639,26 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  empty(page.list);[self calendar];placeScroll(page.calendarGrid,y);
  [self scheduleNeighbours];
 }
+- (void)toggleCalendarIcons:(UISwitch *)control{
+ if(!month||page.list.superview!=page||control.on==calendarIcons)return;
+ [self finishPaging];calendarIcons=control.on;earlier=later=nil;warmToken++;
+ if(!Demo)[[NSUserDefaults standardUserDefaults] setInteger:calendarIcons forKey:@"RZCalendarIcons"];
+ double y=page.calendarGrid.contentOffset.y;
+ [page.calendarGrid removeFromSuperview];[self calendarDates];placeScroll(page.calendarGrid,y);
+ [self scheduleNeighbours];
+}
 - (void)calendar{
- page.cells=[NSMutableDictionary new];page.dayNumbers=[NSMutableDictionary new];
- double navX=width-RZPageInset-3*RZAction;
- double space=navX-RZPageInset,chooser=space<180?53:62;
- BOOL compact=space<184;
- double heading=compact?42:83;
+ RZCalendarTools tools=calendarTools(width);
+ double navX=tools.nav,chooser=tools.chooser,heading=tools.heading;
  NSString *total=F(@"%lu 笔",page.records.count);
- UIButton *detail=tap(page.list,box(RZPageInset,4,space-chooser-4,44),F(@"查看本月明细，%@",total),self,@selector(allHere),0);
- sectionTitle(detail,0,0,heading,compact?@"明细":@"本月明细");
+ UIButton *detail=tap(page.list,box(tools.margin,4,tools.detail,44),F(@"查看本月明细，%@",total),self,@selector(allHere),0);
+ if(heading)sectionTitle(detail,0,0,heading,heading<80?@"明细":@"本月明细");
  UILabel *countLabel=label(detail,box(heading,0,W(detail)-heading,44),total,14,.18,MUTED,0);
  double countWidth=lo(W(countLabel),[countLabel sizeThatFits:(CGSize){500,44}].width+1);
- detail.frame=box(RZPageInset,4,heading+countWidth,44);
+ detail.frame=box(tools.margin,4,hi(44,heading+countWidth),44);
  NSArray *labels=@[@"收支",@"支出",@"收入"];
  UIButton *mode=[UIButton buttonWithType:0];
- mode.frame=box(RZPageInset+W(detail)+4,4,chooser,44);[page.list addSubview:mode];
+ mode.frame=box(tools.margin+W(detail)+4,4,chooser,44);[page.list addSubview:mode];
  mode.accessibilityLabel=F(@"月历显示，%@",labels[calendarMode]);
  fitChevron(label(mode,mode.bounds,labels[calendarMode],14,.28,ORANGE,1),glyph(mode,mode.bounds,@"chevron.down",11,ORANGE));
  NSMutableArray *actions=[NSMutableArray new];__weak LedgerHome *weak=self;
@@ -652,7 +669,20 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     option.state=k==calendarMode?1:0;[actions addObject:option];
  }
  mode.menu=[UIMenu menuWithTitle:@"" children:actions];mode.showsMenuAsPrimaryAction=YES;
- monthNavigator(page.list,navX,4,@"今天",self,@selector(move:));
+ UISwitch *icons=[UISwitch new];icons.onTintColor=ORANGE;icons.on=calendarIcons;
+ icons.accessibilityLabel=@"月历显示分类图标和笔数";
+ CGSize size=[icons sizeThatFits:(CGSize){80,44}];
+ icons.bounds=box(0,0,size.width,size.height);
+ icons.center=(CGPoint){tools.margin+W(detail)+4+chooser+tools.toggle*.5,26};
+ icons.transform=transform(0,lo(.86,(tools.toggle-2)/hi(1,size.width)),0,0);
+ [icons addTarget:self action:@selector(toggleCalendarIcons:) forControlEvents:changedEvent];[page.list addSubview:icons];
+ periodNavigator(page.list,navX,4,@"今天",self,@selector(move:),NO);
+ double col=(width-38)/7;
+ for(int j=0;j<7;j++)label(page.list,box(19+j*col,49,col,24),piece(@"一二三四五六日",j,1),13,.09,MUTED,1);
+ [self calendarDates];
+}
+- (void)calendarDates{
+ page.cells=[NSMutableDictionary new];page.dayNumbers=[NSMutableDictionary new];
  NSString *first=F(@"%@-01",prefix(page.date,7));int offset=(int)(N([dateFormat(@"e") stringFromDate:toDate(first)])+5)%7;
  int last=(int)N(piece(shift(shift(first,1,YES),-1,NO),8,2));
  double col=(width-38)/7;
@@ -661,7 +691,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  page.list.scrollEnabled=NO;page.list.contentSize=page.list.bounds.size;
  UIScrollView *grid=[[RZButtonScroll alloc]initWithFrame:box(0,76,width,H(page.list)-76)];
  page.calendarGrid=grid;boundScroll(grid);[page.list addSubview:grid];
- RZCalendarRows rows=calendarRows(H(grid),col-3,weeks,both);
+ RZCalendarRows rows=calendarRows(H(grid),col-3,weeks,both,calendarIcons);
  double hh=rows.height;
  grid.contentSize=(CGSize){width,rows.content};grid.scrollEnabled=rows.scroll;grid.bounces=rows.scroll;
  if(rows.scroll)[grid.panGestureRecognizer requireGestureRecognizerToFail:datePan];
@@ -671,7 +701,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     NSString *key=prefix(r[@"date"],10);NSMutableArray *group=byDay[key];
     if(!group){group=[NSMutableArray new];byDay[key]=group;}[group addObject:r];
  }
- for(int j=0;j<7;j++)label(page.list,box(19+j*col,49,col,24),piece(@"一二三四五六日",j,1),13,.09,MUTED,1);
+ NSString *now=today();
  for(int j=0;j<last;j++){
    NSString *d=F(@"%@-%02d",prefix(page.date,7),j+1);
    double x=20+((offset+j)%7)*col,y=((offset+j)/7)*hh;
@@ -679,8 +709,10 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    UIButton *b=tap(grid,box(x,y,col-3,hh-2),d,self,@selector(day:),j);
    page.cells[d]=b;
    if(EQ(d,page.date)){b.backgroundColor=selectionTint();roundView(b,14);}
-   page.dayNumbers[d]=label(b,box(0,0,W(b),rows.number),F(@"%d",j+1),14,.33,EQ(d,page.date)?ORANGE:INK,1);
+   page.dayNumbers[d]=label(b,box(0,rows.numberY,W(b),rows.number),F(@"%d",j+1),calendarIcons?14:15,.33,EQ(d,page.date)?ORANGE:INK,1);
+   if(EQ(d,now))block(b,box(W(b)*.5+10,rows.numberY+2,4,4),ORANGE,2).userInteractionEnabled=NO;
    if(a.count){
+     if(calendarIcons){
       // Reserve disjoint bands for date, icons and amount, even on a
       // six-week month at the narrowest phone width.
       BOOL pair=a.count>1;double gap=2;
@@ -692,13 +724,14 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
          UILabel *extra=label(b,box(left+side+gap,iy,side,side),F(@"+%lu",a.count-1),11,.34,ORANGE,1);
          extra.backgroundColor=alpha(ORANGE,.11);roundView(extra,side*.32);extra.clipsToBounds=YES;
       }
-      for(int income=0;income<2;income++){
+     }
+     for(int income=0;income<2;income++){
          if(!both&&income!=(calendarMode==RZCalendarIn))continue;
          long amount=income?totals.in:totals.out;
          if(!amount)continue;
          double lineY=rows.amountY+(income&&both?rows.line:0);
          NSString *s=calendarFigure(amount,income);
-         label(b,box(0,lineY,W(b),rows.line),s,rows.line<=12?10:11,.21,receiptTint(income),1);
+         label(b,box(0,lineY,W(b),rows.line),s,calendarIcons?(rows.line<=12?10:11):rows.line>=14?12:11,.21,receiptTint(income),1);
       }
    }
  }

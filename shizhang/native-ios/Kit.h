@@ -180,6 +180,27 @@ static void trailingValue(UIView *host,CGRect frame,NSString *value,double size,
     glyph(host,box(x+w-13,y,13,h),@"chevron.right",12,MUTED);
 }
 static UIColor *selectionTint(void){return alpha(ORANGE,isNight()?.19:.10);}
+// The sign belongs to an SF Symbol, independently centred in the tag.
+// Keep the caption and its tag together while the total occupies a full row.
+static void metricCaption(UIView *host,NSString *name,BOOL income,NSInteger delta,BOOL show,BOOL annual,BOOL center){
+    empty(host);host.userInteractionEnabled=NO;
+    double w=W(host),h=H(host);
+    UILabel *caption=label(host,box(0,0,w,h),name,13,.16,MUTED,center?1:0);
+    if(Hidden||!show)return;
+    NSString *value=differenceText(delta);
+    double labelW=[caption sizeThatFits:(CGSize){200,h}].width+1;
+    double gap=5,mark=delta?11:0;
+    UIColor *ink=delta?receiptTint(delta>0?income:!income):MUTED;
+    UIView *tag=block(host,box(0,0,1,18),alpha(ink,isNight()?.20:.095),7);
+    UILabel *v=label(tag,box(0,0,1,18),value,11,.29,ink,1);
+    double preferred=[v sizeThatFits:(CGSize){600,18}].width+mark+10;
+    double tagW=lo(w-labelW-gap,preferred),x=center?(w-labelW-gap-tagW)*.5:0;
+    caption.frame=box(x,0,labelW,h);
+    tag.frame=box(x+labelW+gap,(h-18)*.5,tagW,18);
+    v.frame=box(mark+4,0,tagW-mark-8,18);v.minimumScaleFactor=.50;
+    if(delta)glyph(tag,box(4,0,10,18),delta>0?@"arrowtriangle.up.fill":@"arrowtriangle.down.fill",8,ink);
+    v.accessibilityLabel=F(@"较%@%@%@",annual?@"上年":@"上月",delta>0?@"增加":delta<0?@"减少":@"",value);
+}
 static UILabel *sectionTitle(UIView *host,double x,double y,double w,NSString *name){
     return label(host,box(x,y,w,RZAction),name,19,.5,INK,0);
 }
@@ -190,11 +211,11 @@ static UIButton *sectionIcon(UIView *host,double x,double y,NSString *icon,NSStr
     b.backgroundColor=selectionTint();roundView(b,RZAction*.5);
     [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];return b;
 }
-static void monthNavigator(UIView *host,double x,double y,NSString *reset,id target,SEL action){
+static void periodNavigator(UIView *host,double x,double y,NSString *reset,id target,SEL action,BOOL annual){
     for(int i=-1;i<=1;i++){
         UIButton *b=[UIButton buttonWithType:1];b.frame=box(x+(i+1)*RZAction,y,RZAction,RZAction);
         b.tag=i;b.tintColor=ORANGE;
-        b.accessibilityLabel=i<0?@"上个月":i?@"下个月":reset;
+        b.accessibilityLabel=i<0?(annual?@"上一年":@"上个月"):i?(annual?@"下一年":@"下个月"):reset;
         if(i)[b setImage:symbol(i<0?@"chevron.left":@"chevron.right",15) forState:0];
         else [b setTitle:reset forState:0];
         [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];
@@ -358,7 +379,7 @@ static void selectDay(LedgerScreen *vc);
     double w=lo(layout.title-22,[caption sizeThatFits:(CGSize){500,48}].width+1);
     picker.frame=box(RZPageInset,RZTopCenter-24,w+22,48);
     caption.frame=box(0,0,w,48);caret.center=(CGPoint){w+12,24};
-    picker.accessibilityLabel=F(@"%@，%@",value,tab==RZDayTab?@"选择日期":@"选择月份");
+    picker.accessibilityLabel=F(@"%@，%@",value,tab==RZDayTab?@"选择日期":[value hasSuffix:@"年"]?@"选择年份":@"选择月份");
     double x=RZPageInset+w+24;
     week.frame=box(x,RZTopCenter-12,layout.week,24);
     todayButton.frame=box(x+layout.week,RZTopCenter-22,layout.today,44);

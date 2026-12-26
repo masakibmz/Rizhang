@@ -1,4 +1,19 @@
 #pragma once
+// Use the same baseline for every month, including net refund months.
+typedef struct {double pitch,height,zero,unit;} RZYearScale;
+typedef struct {double x,y,width,height;} RZYearColumn;
+static RZYearScale yearScale(double width,double height,double low,double high){
+    double unit=height/hi(1,high-low);
+    return (RZYearScale){width/12,height,high==low?height:high*unit,unit};
+}
+static RZYearColumn yearColumn(RZYearScale scale,int index,double value){
+    double width=lo(22,scale.pitch*.61),length=hi(2,fabs(value)*scale.unit);
+    double y=value<0?scale.zero:scale.zero-length;
+    return (RZYearColumn){(index+.5)*scale.pitch-width*.5,hi(0,lo(scale.height-length,y)),width,length};
+}
+static long reportColumn(double width,double x,int count){
+    return (long)lo(count-1,hi(0,floor(x*count/hi(1,width))));
+}
 // Arc-length coordinates shared by the ring, intermediate frames and bars.
 // u is the fraction of the month's value. v is distance from the centreline.
 static const double circle=6.283185307179586;

@@ -136,7 +136,7 @@ static NSUInteger periodBound(NSArray *rows,NSString *match,NSUInteger low,BOOL 
 }
 static NSArray *rowsFor(NSString *match){
     NSArray *rows=ROWS;
-    if((match.length==10||match.length==7)&&descendingDates(rows)){
+    if((match.length==10||match.length==7||match.length==4)&&descendingDates(rows)){
         NSUInteger start=periodBound(rows,match,0,NO);
         if(start==rows.count||![rows[start][@"date"] hasPrefix:match])return [NSArray array];
         NSUInteger end=periodBound(rows,match,start+1,YES);
@@ -145,6 +145,30 @@ static NSArray *rowsFor(NSString *match){
     NSMutableArray *selected=[NSMutableArray new];
     for(NSDictionary *r in rows)if([r[@"date"] hasPrefix:match])[selected addObject:r];
     return selected;
+}
+typedef struct {BOOL available;NSInteger out,in;} RZPeriodChange;
+static NSString *previousPeriod(NSString *period){
+    NSInteger year=N(prefix(period,4)),month=N(piece(period,5,2));
+    if(period.length==4)return year>1?F(@"%04ld",(long)year-1):nil;
+    if(period.length!=7||month<1||month>12)return nil;
+    if(month==1){year--;month=13;}
+    return year>0?F(@"%04ld-%02ld",(long)year,(long)month-1):nil;
+}
+// Compare like calendar periods. An empty book before the first import
+// is not a previous period with zero income or zero expenses.
+static RZPeriodChange periodChange(NSString *period,Totals current,BOOL hasRecords){
+    if(Hidden||!hasRecords)return (RZPeriodChange){0};
+    NSString *prior=previousPeriod(period);
+    NSArray *rows=prior?rowsFor(prior):nil;
+    if(!rows.count)return (RZPeriodChange){0};
+    Totals before=sum(rows,nil);
+    return (RZPeriodChange){YES,current.out-before.out,current.in-before.in};
+}
+static NSString *differenceText(NSInteger change){
+    if(Hidden)return @"";
+    if(!change)return @"持平";
+    NSString *value=money(change<0?-change:change);
+    return change%100?value:prefix(value,value.length-3);
 }
 static NSDictionary *blankBook(void){
     return @{@"format":@"shizhang-v1",@"revision":@0,@"budget":@0,@"rows":[NSArray array],@"history":[NSArray array],@"theme":@"auto",@"account":@"",@"balances":[NSDictionary new]};
