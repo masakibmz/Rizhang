@@ -91,12 +91,17 @@ static NSInteger spending(NSDictionary *r,BOOL forBudget){
     if(moveRow(r))return N(r[@"fee"]);
     return EQ(r[@"type"],@"退款")?-CENTS(r):CENTS(r);
 }
+// Search runs on an immutable row snapshot. Keep this calculation independent
+// of Book and the UI so it can share the report's exact cent-based rules.
+static void addRowToTotals(Totals *t,NSDictionary *r){
+    t->out+=spending(r,NO);
+    if(EQ(r[@"type"],@"收入")&&![r[@"flag"] containsString:@"收支"])t->in+=CENTS(r);
+}
 static Totals sum(NSArray *rows,NSString *match){
     Totals t={0,0};
     for(NSDictionary *r in rows){
         if(match.length&&![r[@"date"] hasPrefix:match])continue;
-        t.out+=spending(r,NO);
-        if(EQ(r[@"type"],@"收入")&&![r[@"flag"] containsString:@"收支"])t.in+=CENTS(r);
+        addRowToTotals(&t,r);
     }
     return t;
 }

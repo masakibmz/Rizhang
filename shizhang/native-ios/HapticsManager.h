@@ -2,6 +2,8 @@
 typedef enum { RZLight,RZSelection,RZSuccess,RZWarning } RZHaptic;
 @interface HapticsManager:NSObject
 + (void)prepareSuccess;
++ (void)prepareSave;
++ (void)prepareLanding;
 + (void)send:(RZHaptic)type;
 + (void)amountKey:(id)sender;
 @end
@@ -13,9 +15,21 @@ typedef enum { RZLight,RZSelection,RZSuccess,RZWarning } RZHaptic;
     return pulse;
 }
 + (void)prepareSuccess{if(!Demo)[[self success] prepare];}
++ (void)prepareSave{
+    prepareCues();
+    if(saveFeedbackEnabled())[self prepareSuccess];
+}
++ (UISelectionFeedbackGenerator *)selection{
+    static UISelectionFeedbackGenerator *selection;
+    if(!selection)selection=[UISelectionFeedbackGenerator new];
+    return selection;
+}
++ (void)prepareLanding{
+    prepareCues();
+    if(!Demo)[[self selection] prepare];
+}
 + (void)send:(RZHaptic)type{
     if(Demo)return;
-    static UISelectionFeedbackGenerator *selection;
     static UIImpactFeedbackGenerator *light;
     static UINotificationFeedbackGenerator *warning;
     static double previous;
@@ -27,8 +41,7 @@ typedef enum { RZLight,RZSelection,RZSuccess,RZWarning } RZHaptic;
             if(!light)light=[[UIImpactFeedbackGenerator alloc]initWithStyle:0];
             [light impactOccurred];[light prepare];break;
         case RZSelection:
-            if(!selection)selection=[UISelectionFeedbackGenerator new];
-            [selection selectionChanged];[selection prepare];break;
+            [[self selection] selectionChanged];[[self selection] prepare];break;
         case RZSuccess:[[self success] impactOccurred];break;
         case RZWarning:
             if(!warning)warning=[UINotificationFeedbackGenerator new];
@@ -45,3 +58,10 @@ typedef enum { RZLight,RZSelection,RZSuccess,RZWarning } RZHaptic;
 @end
 static void feedback(void){[HapticsManager send:RZSelection];}
 static void impact(void){[HapticsManager send:RZSuccess];}
+// Enqueue the sound first and deliver the prewarmed pulse in this same
+// UI turn. Edits and withdrawals retain their haptic-only acknowledgement.
+static void savedFeedback(RZCue cue,BOOL playSound){
+    if(playSound)soundCue(cue);
+    if(saveFeedbackEnabled())[HapticsManager send:RZSuccess];
+}
+static void cardLanded(void){soundCue(RZCardLanded);feedback();}

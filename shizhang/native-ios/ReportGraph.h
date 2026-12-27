@@ -15,7 +15,7 @@ static UIBezierPath *rzSector(RZRibbon s,double u,double v,double expansion,doub
     double outer=s.edge+lift,inner=-s.edge-lift*.18;
     // The shrinking seam must not change which two corners are rounded.
     BOOL first=u<.000001,last=v>.999999;
-    double gap=lo(.016/circle*(1-t),.15*(v-u));u+=gap;v-=gap;
+    double gap=lo(.016/circle*(1-t),.15*(v-u))*rzSeamScale(s,v-u);u+=gap;v-=gap;
     double outRate=s.length+outer*s.bend,inRate=s.length+inner*s.bend;
     double limit=lo((v-u)*inRate/2.5,s.edge);
     double a=lo(limit,interpolate(6*scale,first?4:0,t));
@@ -55,7 +55,7 @@ static NSString *shortBar(long value){
  UIButton *clear;
  @private
  RZChartMotion motion;
- NSArray *pieces,*stacks,*stackSource,*defaultStacks;
+ NSArray *pieces,*stacks,*stackSource;
  RZChartPose pose;
  RZRibbon band;
  double aim,updatedAt,focusBegan,focusDuration,rise[6];
@@ -130,58 +130,59 @@ static NSString *shortBar(long value){
         double span=sumV>0?p->weight/sumV:0;
         p->from=pos;p->to=pos+span;pos+=span;
         if(pose.icons>0)p->icon.center=rzAt(band,(p->from+p->to)*.5,p->lift*3.4*scale*(1-pose.unroll));
-        p->icon.alpha=unitRZ((span*circle-.25)/.125)*p->opacity*pose.icons;
-        p->icon.transform=transform(0,1+.11*p->lift,0,0);
+        double room=span*circle*102;
+        p->icon.alpha=phaseRZ(room,13,18)*p->opacity*pose.icons;
+        if(p->icon.alpha>0)p->icon.transform=transform(0,lo(1,room/24)*(1+.11*p->lift),0,0);
     }
     [self setNeedsDisplay];
 }
-- (void)retarget:(NSString *)key duration:(double)time{
-    if(!readout)[self prepare];
-    highlight=key;
-    // Scrubbing among visible categories must not sort a whole year's
-    // records again. Expand a group only if it was in the combined slice.
-    if(stackSource!=data){
-        NSMutableArray *base=[NSMutableArray new];maxBar=1;
-        for(NSDictionary *summary in data){
-            [base addObject:reportSlices(summary,nil)];
-            maxBar=hi(maxBar,N(summary[@"net"]));
-        }
-        defaultStacks=base;stackSource=data;
-    }
-    NSMutableArray *custom=nil;
-    if(key&&!EQ(key,remainingKey))for(NSInteger j=0;j<data.count;j++){
-        NSDictionary *g=data[j][@"groups"][key];
-        if(N(g[@"v"])<=0||[defaultStacks[j] containsObject:g])continue;
-        if(!custom)custom=[defaultStacks mutableCopy];
-        custom[j]=reportSlices(data[j],key);
-    }
-    stacks=custom?:defaultStacks;parts=stacks[active];NSDictionary *current=data[active];
-    double total=N(current[@"total"]);
-    selection=reportSection(current,parts,key);
-    NSDictionary *pick=selection;
+- (void)updatePieces:(NSArray *)groups total:(double)total{
+    if(groups==parts)return;
+    parts=groups;
     NSMutableArray *next=pieces?[pieces mutableCopy]:[NSMutableArray new];
-    for(RZSlice *p in next){p->w1=p->l1=p->o1=0;}
+    NSMutableDictionary *byName=[NSMutableDictionary new];
+    for(RZSlice *p in next){p->w1=0;byName[p->key]=p;}
     for(NSDictionary *g in parts){
         NSString *name=g[@"name"];
-        RZSlice *p=nil;
-        for(RZSlice *candidate in next)if(EQ(candidate->key,name)){p=candidate;break;}
+        RZSlice *p=byName[name];
         if(!p){
             p=[RZSlice new];p->key=name;p->ink=rgb(dialInk(name));
             NSString *mark=RZLibrary[@"marks"][standardLabel(name)];
             UIImage *im=mark?[UIImage imageNamed:F(@"rz-%@",mark)]:nil;
-            if(!im)im=symbol(EQ(name,remainingKey)?@"ellipsis":iconName(name),17);
+            if(!im)im=symbol(iconName(name),17);
             double side=H(self)*.07;
             p->icon=picture(self,box(0,0,side,side),[im imageWithTintColor:WHITE renderingMode:1],0);
             [next addObject:p];
         }
         p->w1=N(g[@"v"])/hi(1,total);
-        p->l1=EQ(name,key)?1:0;p->o1=!key||p->l1?1:.38;
     }
     pieces=[next sortedArrayUsingComparator:^NSComparisonResult(RZSlice *a,RZSlice *b){
         long x=dialOrder(a->key),y=dialOrder(b->key);
         return x==y?[a->key compare:b->key]:x<y?-1:1;
     }];
+}
+- (void)retarget:(NSString *)key duration:(double)time{
+    if(!readout)[self prepare];
+    highlight=key;
+    // All rings and bars share the same immutable per-period partitions.
+    if(stackSource!=data){
+        NSMutableArray *base=[NSMutableArray new];maxBar=1;
+        for(NSDictionary *summary in data){
+            [base addObject:reportSlices(summary)];
+            maxBar=hi(maxBar,N(summary[@"net"]));
+        }
+        stacks=base;stackSource=data;
+    }
+    NSDictionary *current=data[active];
+    double total=N(current[@"total"]);
+    [self updatePieces:stacks[active] total:total];
+    selection=reportSection(current,key);
+    NSDictionary *pick=selection;
     for(RZSlice *p in pieces){
+        p->l1=p->w1>0&&EQ(p->key,key)?1:0;
+        // A narrow slice still needs contrast when a neighbour is selected.
+        double dim=p->w1<.02?.60:.38;
+        p->o1=p->w1<=0?0:(!key||p->l1?1:dim);
         p->w0=configured?p->weight:p->w1;p->l0=p->lift;p->o0=configured?p->opacity:p->o1;
     }
     NSInteger read1=pick?N(pick[@"v"]):N(current[@"net"]);
@@ -259,11 +260,13 @@ static NSString *shortBar(long value){
             NSString *key=part[@"name"];
             double opacity=!highlight?.53:EQ(highlight,key)?.97:.22;
             [alpha(rgb(dialInk(key)),opacity*a) setFill];[p fill];
-            [alpha(WHITE,.24*a) setStroke];p.lineWidth=.45;[p stroke];pos=end;
+            double seam=rzSeamScale(bar,end-pos);
+            if(seam>0){[alpha(WHITE,.24*a*seam) setStroke];p.lineWidth=.45;[p stroke];}
+            pos=end;
         }
     }
     for(RZSlice *p in pieces){
-        if(p->to-p->from<.000001||p->opacity<=0)continue;
+        if(p->to<=p->from||p->opacity<=0)continue;
         double opacity=p->opacity*(annual?dial:1);
         if(opacity<=0)continue;
         if(u<1){
@@ -273,7 +276,10 @@ static NSString *shortBar(long value){
         }
         UIBezierPath *path=rzSector(band,p->from,p->to,p->lift,scale);
         [alpha(p->ink,opacity) setFill];[path fill];
-        [alpha(WHITE,opacity*.32) setStroke];path.lineWidth=interpolate(1.15,.35,u);[path stroke];
+        double seam=rzSeamScale(band,p->to-p->from);
+        if(seam>0){
+            [alpha(WHITE,opacity*.32*seam) setStroke];path.lineWidth=interpolate(1.15,.35,u);[path stroke];
+        }
     }
 }
 - (void)paintAt:(double)now{

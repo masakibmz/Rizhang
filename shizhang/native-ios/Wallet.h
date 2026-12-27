@@ -68,7 +68,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double deckPosition,deckStart;
     long warmSerial;
     long front,grabbed,pendingSeat;
-    BOOL deckMoving,overTrash,dragFolded,visitedTrash;
+    BOOL deckMoving,landingPending,overTrash,dragFolded,visitedTrash;
     UILabel *accountCount;
     UILabel *trashTitle;
     BOOL horizontal;
@@ -257,6 +257,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(opened)[self drawInfo];
     [self arrange:NO];
     if(insert&&easeOn()&&self.view.window){
+        [HapticsManager prepareLanding];
         settling=YES;[self paintInsertion:0];insertStart=CACurrentMediaTime();
         insertClock=motionClock(self,@selector(advanceInsertion:));
     }
@@ -275,9 +276,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(clock!=insertClock)return;
     double elapsed=clock.targetTimestamp-insertStart;
     if(!self.view.window||!easeOn())elapsed=walletInsertSeconds;
+    if(elapsed>=walletInsertSeconds&&self.view.window)cardLanded();
     [self paintInsertion:elapsed];
     if(elapsed>=walletInsertSeconds){
-        [self stopInsertion];[self queueCards:.1];if(!Demo&&self.view.window){feedback();soundCue(RZCardLanded);}
+        [self stopInsertion];[self queueCards:.1];
     }
 }
 - (void)hide{scrollY=scroll.contentOffset.y;Hidden=!Hidden;Generation++;[self reload];}
@@ -409,7 +411,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [self reload];return YES;
 }
 - (void)viewDidAppear:(BOOL)animated{
-    [super viewDidAppear:animated];[self refreshClosingDate:today()];[self queueCards:.12];
+    [super viewDidAppear:animated];prepareCues();[self refreshClosingDate:today()];[self queueCards:.12];
 }
 - (void)fitHeading:(RZPass *)b amount:(double)extra{
     b.identity.transform=transform(0,1,0,(stack.heading-30)*extra);
@@ -467,7 +469,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     accountCount.hidden=names.count<2;
 }
 - (void)stopDeck{
-    [deckClock invalidate];deckClock=nil;deckMoving=NO;
+    [deckClock invalidate];deckClock=nil;deckMoving=NO;landingPending=NO;
 }
 - (void)resetDeck:(long)index{
     [self stopDeck];
@@ -498,20 +500,25 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(!scroll.window||expanded||opened||held){[self stopDeck];return;}
     BOOL finished=!easeOn()||clock.targetTimestamp>=deckGlide.began+deckGlide.duration;
     double position=finished?deckGlide.to:walletGlideAt(deckGlide,clock.targetTimestamp);
+    if(landingPending&&(finished||walletLandingFrame(deckGlide,clock.targetTimestamp,position))){
+        landingPending=NO;cardLanded();
+    }
     [self paintDeck:position];
     if(finished){
         deckPosition=front;[self stopDeck];[self queueCards:.08];
-        if(!Demo&&front!=walletWrap(grabbed,stack.count)){feedback();soundCue(RZCardLanded);}
     }
 }
 - (void)focusAccount:(long)index velocity:(double)speed{
     [self stopDeck];
     if(!passes.count||opened||expanded)return;
+    BOOL changed=walletWrap(index,stack.count)!=walletWrap(grabbed,stack.count);
     if(!easeOn()||fabs(index-deckPosition)<.001){
+        if(changed&&scroll.window)cardLanded();
         [self paintDeck:index];deckPosition=front;[self queueCards:.08];
-        if(!Demo&&front!=walletWrap(grabbed,stack.count)){feedback();soundCue(RZCardLanded);}
         return;
     }
+    landingPending=changed;
+    if(changed)[HapticsManager prepareLanding];
     deckGlide=walletGlide(deckPosition,index,speed,stack.stride,CACurrentMediaTime());
     deckClock=motionClock(self,@selector(advanceDeck:));
 }
@@ -702,6 +709,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     CGPoint velocity=[g velocityInView:self.view];
     if(!opened&&!expanded&&passes.count>1){
         if(g.state==1){
+            [HapticsManager prepareLanding];
             deckStart=deckPosition;grabbed=walletAnchor(deckStart);
             pendingSeat=deckClock?(long)deckGlide.to:grabbed;
             if(deckClock)touchStart=[g locationInView:pile];
@@ -905,7 +913,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 - (void)breakFeedback{
     if(!removalImpact)return;
-    if(!Demo&&self.view.window){[HapticsManager send:RZSuccess];soundCue(RZRemoved);}
+    if(!Demo&&self.view.window){soundCue(RZRemoved);[HapticsManager send:RZSuccess];}
     removalImpact=NO;
 }
 - (void)finishRemoval{
@@ -940,12 +948,13 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     // The alert owns the only path into this method. Do not operate on a
     // stale card after the wallet has been rebuilt in the background.
     if(![passes containsObject:card])return;
+    prepareCues();[HapticsManager prepareSuccess];
     if(!setAccountRemoved(card.key,YES)){
         [self reload];notice(self,@"未能删除",ReadError?:@"账户已变动，请重试。");return;
     }
     scroll.userInteractionEnabled=NO;scrollY=scroll.contentOffset.y;
     departing=card;
-    removalImpact=YES;[HapticsManager prepareSuccess];
+    removalImpact=YES;
     NSArray *left=visibleWalletAccounts();
     if(![left containsObject:focused?:@""])focused=left.count?left[(long)lo(front,left.count-1)]:nil;
     if(left.count<2)expanded=NO;
@@ -976,6 +985,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)confirmRemoval:(RZPass *)card{
     NSString *key=card.key;
     if(![accounts() containsObject:key]||self.presentedViewController||!self.view.window){[self reload];return;}
+    prepareCues();
     // Keep the original pass intact until both confirmation and persistence.
     settling=YES;scrollY=scroll.contentOffset.y;
     overTrash=NO;trashTitle.text=@"确认移出钱包";
@@ -1021,6 +1031,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     long from=b.tag,to=save?destination:from;
     NSArray *prior=passes;
     if(from!=to){
+        [HapticsManager prepareLanding];
         passes=[passes mutableCopy];[passes removeObjectAtIndex:from];[passes insertObject:b atIndex:to];
         for(long i=0;i<passes.count;i++)((RZPass *)passes[i]).tag=i;
     }
@@ -1039,7 +1050,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
        if(from!=to){
            NSMutableArray *order=[NSMutableArray new];for(RZPass *v in ordered)[order addObject:v.key];
            if(setWalletOrder(order,YES)){
-               soundCue(RZCardLanded);
+               if(self.view.window)cardLanded();
                if(self->passes==ordered){
                    self->names=order;self->generation=Generation;
                }
@@ -1052,7 +1063,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
        if(self->passes==ordered||[self->passes containsObject:b])self->settling=NO;
        [self queueCards:.08];
     });
-    if(save&&from!=to)feedback();
 }
 - (void)reorder:(UILongPressGestureRecognizer *)g{
     if(opened)return;

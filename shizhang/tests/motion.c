@@ -91,10 +91,16 @@ static void checkCaughtCards(void){
                 long target=origin+dir;
                 RZWalletGlide glide=walletGlide(origin,target,speed,s.stride,1);
                 double last=origin;
+                int pending=1,hits=0;
                 for(int frame=0;frame<hz;frame++){
                     double now=1+(double)frame/hz;
                     double position=walletGlideAt(glide,now);
                     VERIFY_MOTION(isfinite(position)&&dir*(position-last)>=-1e-8&&dir*(target-position)>=0);
+                    if(pending&&walletLandingFrame(glide,now,position)){
+                        double left=glide.began+glide.duration-now;
+                        VERIFY_MOTION(left<=.010&&left>=-1./hz&&fabs(position-target)<=.01);
+                        pending=0;hits++;
+                    }
                     if(fabs(position-walletAnchor(position))>.001){
                         VERIFY_MOTION(walletLanding(s,position,position,0,target)==target);
                         double reverse=walletDrag(s,position,dir*.58*s.stride);
@@ -106,12 +112,17 @@ static void checkCaughtCards(void){
                     }
                     last=position;
                 }
-                VERIFY_MOTION(last==target);
+                VERIFY_MOTION(last==target&&hits==1);
             }
         }
     }
     VERIFY_MOTION(walletDetailPan((CGPoint){0,-350},100,1)&&!walletDetailPan((CGPoint){0,-350},0,0));
-    puts("PASS: caught glides, fast reversals, end stops, seams and monotone card landings at 60/90/120 Hz.");
+    RZWalletGlide glide=walletGlide(0,1,0,240,0);
+    VERIFY_MOTION(!walletLandingFrame(glide,glide.duration-.011,1));
+    VERIFY_MOTION(!walletLandingFrame(glide,glide.duration-.005,.98));
+    VERIFY_MOTION(walletLandingFrame(glide,glide.duration-.005,.999));
+    VERIFY_MOTION(walletLandingFrame(glide,glide.duration+.050,1));
+    puts("PASS: caught glides, reversals, seams and one landing cue in the final 10 ms or target frame at 60/90/120 Hz.");
 }
 static void checkCelebration(void){
     for(int hz=60;hz<=120;hz+=30){
@@ -836,6 +847,27 @@ static void checkReportScrolling(void){
     VERIFY_MOTION(!reportHorizontalDrag((CGPoint){9,-12},(CGPoint){240,-10}));
     puts("PASS: safe scrolling, pinned month, reachable rows, wallet coordinates and pan directions.");
 }
+static void checkSearchAndSmallSlices(void){
+    for(int width=320;width<=440;width++){
+        for(int text=12;text<=270;text++){
+            RZSearchColumns c=searchColumns(width,text);
+            VERIFY_MOTION(c.count>=90&&22+c.count+RZSpaceS<=c.captionX+.001);
+            VERIFY_MOTION(c.captionX+44<c.valueX&&c.valueWidth>=64);
+            VERIFY_MOTION(fabs(c.valueX+c.valueWidth-(width-22))<.001);
+        }
+        RZRibbon ring=rzProject(width-40,lo(300,width*.71),0,0,30,160,0);
+        VERIFY_MOTION(!rzSeamScale(ring,.00001)&&!rzSeamScale(ring,.002));
+        VERIFY_MOTION(rzSeamScale(ring,.1)==1);
+        double previous=0;
+        for(int j=1;j<=500;j++){
+            double seam=rzSeamScale(ring,j*.0001);
+            VERIFY_MOTION(seam>=previous&&seam<=1);
+            previous=seam;
+        }
+        VERIFY_MOTION(!rzSeamScale(rzFlat(0,0,20,120),.01));
+    }
+    puts("PASS: search count, label and amount gutters at 121 widths, proportional seams for tiny ring and bar shares.");
+}
 static void checkChartTiming(void){
     for(int hz=60;hz<=120;hz+=30){
         double dt=1./hz;
@@ -914,7 +946,7 @@ int main(void){
     checkPeriodMotion();
     checkHomeUnderlay();
     checkTimelineSelection();
-    checkReportScrolling();checkChartTiming();
+    checkReportScrolling();checkSearchAndSmallSlices();checkChartTiming();
     checkEntry();checkTransferPath();checkReelWindow();checkChoiceActions();checkDirectReel();
     VERIFY_MOTION(recordDuration(0,1)==.500&&recordDuration(1,0)==.420);
     for(int i=0;i<3;i++){

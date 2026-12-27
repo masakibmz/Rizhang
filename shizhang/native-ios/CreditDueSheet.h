@@ -14,6 +14,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
 @implementation RZTodayCredit
 - (void)viewDidLoad{
     [super viewDidLoad];self.title=@"今日还款";
+    prepareCues();
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"暂不还" style:0 target:self action:@selector(close)];
 }
 - (void)viewDidAppear:(BOOL)animated{
@@ -56,6 +57,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     NSString *payer=payers[sender.tag],*key=recipient;
     NSString *problem=duePaymentProblem(key,payer,amount);
     if(problem){notice(self,@"暂时无法记录",problem);return;}
+    [HapticsManager prepareSave];
     NSDictionary *snapshot=shownBook;
     long value=amount;
     NSString *info=F(@"%@ → %@\n还款 %@\n仅记录已发生的还款，不会发起银行扣款。",
@@ -65,6 +67,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     [confirm addAction:[UIAlertAction actionWithTitle:@"确认记还款" style:0 handler:^(UIAlertAction *a){
         if(self->busy)return;
         self->busy=YES;
+        [HapticsManager prepareSave];
         NSString *priorDay=Day;
         NSString *posted=nil;
         NSString *error=postDuePayment(snapshot,self->day,key,payer,value,stamp([NSDate date]),&posted);
@@ -72,7 +75,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
             self->busy=NO;[self reload];notice(self,@"未记录还款",error);return;
         }
         NSDictionary *saved=Book;
-        if(saveFeedbackEnabled())impact();soundCue(RZRecorded);
+        savedFeedback(RZRecorded,YES);
         [saveConfirmation expire];
         // For several cards leave the remaining choices in the same sheet.
         NSArray *left=self->due.count>1?todayCreditKeys(self->day):nil;

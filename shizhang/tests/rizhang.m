@@ -38,20 +38,83 @@ static int checkSearchSnapshot(void){
         @"pendingExpenses":@{@"draft-a":@YES}};
     RZSearchIndex *index=[[RZSearchIndex alloc]initWithRows:list book:snapshot];
     Book=blankBook(); // in-flight query must not observe later writes
-    NSInteger total=-1;
+    RZSearchSummary summary;
     TEST([index matches:snapshot]&&![index matches:Book]);
-    TEST([index results:@"待报销" pendingTotal:&total].count==1&&total==1215);
-    TEST([index results:@"零钱" pendingTotal:&total].count==2&&total==0);
+    TEST([index results:@"待报销" summary:&summary].count==1&&summary.pending==1215);
+    TEST([index results:@"零钱" summary:&summary].count==2&&!summary.pending&&summary.flow.out==1215);
     for(NSString *q in @[@"lUnCh",@"吃喝",@"工作餐",@"12.15",@"同事",@"CLAIM-A",@"餐饮",@"午餐"]){
-        NSArray *results=[index results:q pendingTotal:&total];
-        TEST(results.count==1&&results.firstObject==list[0]&&total==0);
+        NSArray *results=[index results:q summary:&summary];
+        TEST(results.count==1&&results.firstObject==list[0]&&!summary.pending);
+        TEST(summary.hasExpense&&summary.flow.out==1215&&!summary.flow.in);
     }
-    TEST([index results:@"零钱 → 银行" pendingTotal:&total].firstObject==list[1]);
-    TEST([index results:@"无结果" pendingTotal:&total].count==0&&[index results:@"" pendingTotal:&total]==list);
+    TEST([index results:@"零钱 → 银行" summary:&summary].firstObject==list[1]);
+    TEST(!summary.hasExpense&&!summary.flow.out&&!summary.flow.in);
+    TEST([index results:@"无结果" summary:&summary].count==0&&[index results:@"" summary:&summary]==list);
     RZSearchIndex *empty=[[RZSearchIndex alloc]initWithRows:list book:Book];
-    TEST([empty results:@"待报销" pendingTotal:&total].count==0&&total==0);
-    TEST([empty results:@"工作餐" pendingTotal:&total].count==0);
+    TEST([empty results:@"待报销" summary:&summary].count==0&&!summary.pending);
+    TEST([empty results:@"工作餐" summary:&summary].count==0);
     puts("Search PASS: immutable snapshot, aliases, pending, transfer, amounts, empty query and changed preferences");
+    return 0;
+}
+static int checkReportSearch(void){
+    // A small December group used to vanish on changing selection when
+    // there were eight or more categories. Keep every contributing group.
+    NSMutableArray *december=[NSMutableArray new];
+    for(int i=0;i<14;i++){
+        NSMutableDictionary *r=newRow();
+        r[@"amount"]=@(100000+i);r[@"category"]=F(@"大分类%d",i);
+        [december addObject:[r copy]];
+    }
+    for(int i=0;i<64;i++){
+        NSMutableDictionary *r=newRow();
+        r[@"category"]=@"游戏";r[@"sub"]=@"样例甲";r[@"amount"]=@(100+i);
+        [december addObject:[r copy]];
+    }
+    for(NSArray *fields in @[
+        @[@"游戏",@"样例乙",@"支出",@1800,@0,@""],
+        @[@"游戏",@"样例甲",@"退款",@121,@0,@""],
+        @[@"游戏",@"样例甲",@"支出",@10000,@0,@"不计收支"],
+        @[@"另一个分类",@"样例甲",@"支出",@700,@0,@""],
+        @[@"已全退",@"其他",@"支出",@88,@0,@""],
+        @[@"已全退",@"其他",@"退款",@88,@0,@""],
+        @[@"净退款",@"其他",@"退款",@200,@0,@""],
+        @[@"测试转账",@"样例甲",@"转账",@10000,@15,@""],
+        @[@"测试还款",@"样例甲",@"还款",@50000,@0,@""],
+        @[@"测试收入",@"样例甲",@"收入",@2700,@0,@""]]){
+        NSMutableDictionary *r=newRow();
+        r[@"category"]=fields[0];r[@"sub"]=fields[1];r[@"type"]=fields[2];
+        r[@"amount"]=fields[3];r[@"fee"]=fields[4];r[@"flag"]=fields[5];
+        [december addObject:[r copy]];
+    }
+    NSDictionary *data=reportData(december,NO);
+    NSArray *parts=reportSlices(data);
+    TEST(parts.count==17);
+    NSInteger represented=0;
+    NSMutableSet *seen=[NSMutableSet new];
+    for(NSDictionary *group in parts){
+        NSString *key=group[@"name"];
+        TEST(![seen containsObject:key]&&N(group[@"v"])>0&&[group[@"rows"] count]);
+        TEST(reportSection(data,key)==group);
+        [seen addObject:key];represented+=N(group[@"v"]);
+    }
+    TEST(represented==N(data[@"total"])&&[seen containsObject:@"游戏"]);
+    TEST(![seen containsObject:@"已全退"]&&![seen containsObject:@"净退款"]&&![seen containsObject:@"测试收入"]);
+    TEST(![seen containsObject:@"测试还款"]&&[seen containsObject:@"测试转账"]);
+    TEST(N(reportSection(data,@"净退款")[@"v"])==-200&&!N(reportSection(data,@"空分类")[@"v"]));
+    NSArray *scoped=reportSection(data,@"游戏")[@"rows"];
+    RZSearchIndex *group=[[RZSearchIndex alloc]initWithRows:scoped book:Book];
+    RZSearchSummary result;
+    NSArray *hits=[group results:@"样例甲" summary:&result];
+    TEST(hits.count==65&&result.hasExpense&&result.flow.out==8295&&result.flow.out==sum(hits,nil).out);
+    TEST([group results:@"样例乙" summary:&result].count==1&&result.flow.out==1800);
+    TEST(![group results:@"未命中" summary:&result].count&&!result.flow.out&&!result.hasExpense);
+    RZSearchIndex *all=[[RZSearchIndex alloc]initWithRows:december book:Book];
+    hits=[all results:@"样例甲" summary:&result];
+    TEST(result.hasExpense&&result.flow.out==9010&&result.flow.in==2700&&result.flow.out==sum(hits,nil).out);
+    TEST([all results:@"测试收入" summary:&result].count==1&&!result.hasExpense&&result.flow.in==2700);
+    TEST([all results:@"已全退" summary:&result].count==2&&result.hasExpense&&!result.flow.out);
+    TEST([all results:@"" summary:&result]==december&&!result.hasExpense&&!result.flow.out&&!result.flow.in);
+    puts("PASS: all positive report slices and complete scoped search totals, hidden groups, refunds, transfers, fees, income and clear.");
     return 0;
 }
 // Compare with the pre-index ordering and fallback rules, including ties,
@@ -485,22 +548,22 @@ static int checkAnnualReports(void){
         TEST(N(out[@"series"][@"01"])==-330&&N(out[@"series"][@"03"])==1400);
         TEST(N(out[@"groups"][@"餐饮"][@"v"])==1020);
         NSDictionary *month=reportData(rowsFor(@"2024-01"),YES);
-        NSArray *parts=reportSlices(income,@"外快");
-        NSDictionary *yearGroup=reportSection(income,parts,@"外快");
-        NSDictionary *monthGroup=reportSection(month,reportSlices(month,@"外快"),@"外快");
+        NSArray *parts=reportSlices(income);
+        NSDictionary *yearGroup=reportSection(income,@"外快");
+        NSDictionary *monthGroup=reportSection(month,@"外快");
         TEST([monthGroup[@"rows"] count]==13&&N(monthGroup[@"v"])==1300);
         TEST([yearGroup[@"rows"] count]==15&&N(yearGroup[@"v"])==1945);
         TEST(N(yearGroup[@"series"][@"02"])==410&&N(yearGroup[@"series"][@"12"])==235);
-        TEST(!reportSection(income,parts,nil));
+        TEST(!reportSection(income,nil));
         for(NSDictionary *g in parts){
-            NSDictionary *section=reportSection(income,parts,g[@"name"]);
+            NSDictionary *section=reportSection(income,g[@"name"]);
             long total=0;
             for(NSString *k in section[@"series"])total+=N(section[@"series"][k]);
             TEST(section==g&&N(section[@"v"])==total&&sum(section[@"rows"],nil).in==total);
         }
-        TEST([reportSection(income,parts,remainingKey)[@"rows"] count]==5);
+        TEST(parts.count==11&&[reportSection(income,@"其他分组0")[@"rows"] count]==1);
         NSDictionary *emptyYear=annualReport(@"2022-12",YES);
-        TEST(![emptyYear[@"rows"] count]&&!N(reportSection(emptyYear,reportSlices(emptyYear,nil),@"外快")[@"v"]));
+        TEST(![emptyYear[@"rows"] count]&&!N(reportSection(emptyYear,@"外快")[@"v"]));
         Totals t=sum(rowsFor(@"2024"),nil);
         RZPeriodChange diff=periodChange(@"2024",t,YES);
         TEST(diff.available&&diff.in==1400&&diff.out==285);
@@ -513,7 +576,7 @@ static int checkAnnualReports(void){
         TEST(EQ(money(N(yearGroup[@"v"])),@"¥ ••••"));Hidden=NO;
     }
     Book=blankBook();
-    puts("PASS: annual vs monthly category totals beyond 12 rows, leap day, year boundaries, remainder series, refunds, fees, period deltas and masking.");
+    puts("PASS: annual vs monthly category totals beyond 12 rows, leap day, year boundaries, individual series, refunds, fees, period deltas and masking.");
     return 0;
 }
 static int checkLookupIndexes(void){
@@ -941,13 +1004,12 @@ int main(int argc,char **argv){
   NSDictionary *report=reportData(series,NO);
   TEST(N(report[@"net"])==6600&&N(report[@"income"])==12345);
   TEST(N(reportData(series,YES)[@"net"])==12345);
-  TEST(reportSlices(report,nil).count==7);
-  NSArray *selected=reportSlices(report,@"分组10");long total=0,matched=0;
-  TEST(selected.count==8);
+  NSArray *selected=reportSlices(report);long total=0,matched=0;
+  TEST(selected.count==11);
   for(NSDictionary *p in selected){total+=N(p[@"v"]);if(EQ(p[@"name"],@"分组10"))matched++;}
   TEST(total==6600&&matched==1);
-  TEST(reportSlices(reportData(@[],NO),nil).count==0);
-  puts("Report PASS: grouped slices, selected tail, palette, excluded entries, income and empty report");
+  TEST(reportSlices(reportData(@[],NO)).count==0);
+  puts("Report PASS: individual slices, palette, excluded entries, income and empty report");
   Demo=YES;Day=today();
   NSMutableData *raw=[NSMutableData new];unsigned char buf[65536];size_t n;
   while((n=fread(buf,1,sizeof buf,stdin))) [raw appendBytes:buf length:n];
@@ -976,6 +1038,7 @@ int main(int argc,char **argv){
   TEST(checkSyncTrash()==0);
   TEST(checkPhotoCleanup()==0);
   TEST(checkSearchSnapshot()==0);
+  TEST(checkReportSearch()==0);
   TEST(checkEntryHistory()==0);
   TEST(checkWalletTotals()==0);
   TEST(checkWalletChanges()==0);

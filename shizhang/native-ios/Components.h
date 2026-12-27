@@ -134,10 +134,25 @@ static UIButton *emptyState(UIView *host,CGRect frame,NSString *icon,NSString *t
     b.backgroundColor=selectionTint();roundView(b,RZRadiusControl);
     return b;
 }
+// The sheet's safe area owns the viewport throughout detent changes.
+// Only constrain it to the keyboard while the search field is editing.
+static NSLayoutConstraint *anchorSearchTable(UITableView *table,UIView *host,double inset,double header,double gap){
+    table.translatesAutoresizingMaskIntoConstraints=NO;
+    [table.leadingAnchor constraintEqualToAnchor:host.leadingAnchor constant:inset].active=YES;
+    [table.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-inset].active=YES;
+    [table.topAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.topAnchor constant:header].active=YES;
+    [table.heightAnchor constraintGreaterThanOrEqualToConstant:74].active=YES;
+    NSLayoutConstraint *edge=[table.bottomAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.bottomAnchor constant:-gap];
+    edge.priority=998;edge.active=YES;
+    NSLayoutConstraint *limit=[table.bottomAnchor constraintLessThanOrEqualToAnchor:host.keyboardLayoutGuide.topAnchor constant:-gap];
+    limit.priority=999;
+    return limit;
+}
+static double searchEmptyHeight(UITableView *table){return lo(RZEmptyHeight,hi(74,H(table)));}
 // Keep the action above the keyboard even in a compact detent.
 static UIView *emptySearch(UIView *host,UITableView *table,NSString *title,NSString *action,id owner,SEL selector){
     CGRect f=table.frame;
-    double h=lo(RZEmptyHeight,hi(74,H(table)));
+    double h=searchEmptyHeight(table);
     UIView *panel=block(host,box(f.origin.x,f.origin.y,W(table),h),CLEAR,0);
     emptyState(panel,panel.bounds,@"magnifyingglass",title,nil,action,owner,selector);
     return panel;

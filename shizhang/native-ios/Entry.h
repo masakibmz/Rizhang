@@ -128,6 +128,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 @implementation Entry
 - (void)viewDidLoad{
     [super viewDidLoad];
+    if(!editing)prepareCues();
     if(!item)item=freshEntry(defaultCategory(NO));
     drafts=[NSMutableDictionary new];
     photoItems=arrayOrEmpty(item[@"receiptPhotos"]);
@@ -396,8 +397,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
         CGRect frame=box(pad+j%4*(kw+gap),y+j/4*(keyH+gap),kw,ok?keyH*2+gap:keyH);
         UIButton *b=button(scroll,frame,j==3?@"":k,ok?onAccent():INK,ok||j==7?17:keyH<44?22:25,self,@selector(key:),j);
         b.accessibilityLabel=k;
-        // Touch down only primes the generator. Lifting outside cancels.
-        if(ok)[b addTarget:self action:@selector(prepareSavePulse) forControlEvents:1<<0];
+        // Touch down only primes feedback. Lifting outside cancels.
+        if(ok)[b addTarget:[HapticsManager class] action:@selector(prepareSave) forControlEvents:1<<0];
         b.backgroundColor=ok?ORANGE:PAPER;roundView(b,lo(RZRadiusControl,keyH*.31));
         if(j==3){[b setImage:symbol(@"delete.left",21) forState:0];b.tintColor=INK;}
     }
@@ -544,7 +545,6 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     long n=parseAmount(digits.length?digits:@"0");
     return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
 }
-- (void)prepareSavePulse{if(saveFeedbackEnabled())[HapticsManager prepareSuccess];}
 - (void)key:(UIButton *)b{
     if(committed)return;
     NSString *key=b.accessibilityLabel;
@@ -644,8 +644,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     }
     NSDictionary *savedBook=Book;
     committed=YES;
-    if(saveFeedbackEnabled())[HapticsManager send:RZSuccess];
-    if(!previous)soundCue(RZRecorded);
+    savedFeedback(RZRecorded,!previous);
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();

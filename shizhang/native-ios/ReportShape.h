@@ -27,6 +27,11 @@ typedef struct {
     double bend,mid,length,edge,radius,fit,x,y,progress,left,right;
 } RZRibbon;
 static double rzAngle(RZRibbon s,double u){return s.mid+(u-.5)*s.bend;}
+// Thin shares need their full color width. Fade the seam at the inner
+// edge, leaving all angular boundaries and tap targets proportional.
+static double rzSeamScale(RZRibbon s,double span){
+    return phaseRZ(span*s.fit*(s.length-s.edge*s.bend),1.5,6);
+}
 static CGPoint rzAt(RZRibbon s,double u,double v){
     if(!s.radius)return (CGPoint){s.x-v,s.y+(.5-u)*s.length};
     double a=rzAngle(s,u);

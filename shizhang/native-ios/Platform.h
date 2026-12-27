@@ -877,10 +877,27 @@ extern double CACurrentMediaTime(void);
 @interface UIViewController (Sheet)
 @property(readonly) UISheetPresentationController *sheetPresentationController;
 @end
-@interface UIKeyboardLayoutGuide:NSObject
-@property(readonly) CGRect layoutFrame;
+@interface NSLayoutConstraint:NSObject
+@property(getter=isActive) BOOL active;
+@property float priority;
 @end
+@interface NSLayoutAnchor:NSObject
+- (NSLayoutConstraint *)constraintEqualToAnchor:(NSLayoutAnchor *)anchor constant:(CGFloat)constant;
+- (NSLayoutConstraint *)constraintLessThanOrEqualToAnchor:(NSLayoutAnchor *)anchor constant:(CGFloat)constant;
+@end
+@interface NSLayoutDimension:NSLayoutAnchor
+- (NSLayoutConstraint *)constraintGreaterThanOrEqualToConstant:(CGFloat)constant;
+@end
+@interface UILayoutGuide:NSObject
+@property(readonly) CGRect layoutFrame;
+@property(readonly) NSLayoutAnchor *topAnchor,*bottomAnchor;
+@end
+@interface UIKeyboardLayoutGuide:UILayoutGuide @end
 @interface UIView (Keyboard)
+@property BOOL translatesAutoresizingMaskIntoConstraints;
+@property(readonly) NSLayoutAnchor *topAnchor,*bottomAnchor,*leadingAnchor,*trailingAnchor;
+@property(readonly) NSLayoutDimension *heightAnchor;
+@property(readonly) UILayoutGuide *safeAreaLayoutGuide;
 @property(readonly) UIKeyboardLayoutGuide *keyboardLayoutGuide;
 @end
 #endif

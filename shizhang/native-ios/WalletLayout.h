@@ -224,6 +224,11 @@ static double walletGlideAt(RZWalletGlide g,double now){
     double f=1-(1+(decay-g.slope)*t)*exp(-decay*t);
     return g.from+(g.to-g.from)*walletClamp(f/end);
 }
+// Use the upcoming display time. Limit the lead to the last 10 ms and
+// one percent of a seat, even on a short or interrupted glide.
+static int walletLandingFrame(RZWalletGlide g,double targetTime,double position){
+    return g.began+g.duration-targetTime<=.010&&fabs(g.to-position)<=.01;
+}
 static RZStackPose walletMiniPose(RZWalletGrid g,long index,double width){
     CGPoint slot=walletSlot(g,index);
     return (RZStackPose){slot.x-width*.5,slot.y,g.w/(width-38),0,0,0,1,0,0,0};

@@ -28,17 +28,12 @@ static NSString *savingsCaption(long amount,long target){
     double t=clock.targetTimestamp-began;
     if(t>=.48||Hidden||!easeOn()||!saveFeedbackEnabled()){
         [self paint:final];
-        if(final>initial)soundCue(RZStashed);
-        if(!Demo&&saveFeedbackEnabled())impact();
         [clock invalidate];return;
     }
     [self paint:savingsAmountAt(initial,final,t)];
 }
 - (void)start{
-    if(!saveFeedbackEnabled()||Hidden||!easeOn()||!value.window||initial==final){
-        if(final>initial)soundCue(RZStashed);
-        if(!Demo&&saveFeedbackEnabled())impact();return;
-    }
+    if(!saveFeedbackEnabled()||Hidden||!easeOn()||!value.window||initial==final)return;
     [self paint:initial];began=CACurrentMediaTime();
     motionClock(self,@selector(tick:));
 }
@@ -62,6 +57,7 @@ static NSString *savingsCaption(long amount,long target){
 @implementation RZSavingsSheet
 - (void)viewDidLoad{
     [super viewDidLoad];
+    if(!withdrawal)prepareCues();
     parts=[NSMutableDictionary new];date=stamp([NSDate date]);
     physical=!goalID&&withdrawal&&!savedIn(target);
     self.title=goalID?(withdrawal?@"取回":@"存入目标"):(withdrawal?@"取回存款":@"存入存款");
@@ -119,6 +115,7 @@ static NSString *savingsCaption(long amount,long target){
     }
     NSString *cta=parts.count?(goalID?F(@"确认%@ · %lu 个账户",withdrawal?@"取回":@"存入",parts.count):F(@"记录 %lu 笔转账",parts.count)):@"请选择账户并填写金额";
     UIButton *ok=button(scroll,box(18,y,w,52),cta,parts.count?onAccent():MUTED,17,self,@selector(save),0);
+    [ok addTarget:[HapticsManager class] action:@selector(prepareSave) forControlEvents:1<<0];
     ok.backgroundColor=parts.count?ORANGE:PAPER;roundView(ok,RZRadiusItem);ok.userInteractionEnabled=parts.count>0;
     [self finish:y+55];
 }
@@ -173,6 +170,7 @@ static NSString *savingsCaption(long amount,long target){
 }
 - (void)save{
     if(done)return;
+    [HapticsManager prepareSave]; // also covers the navigation item and VoiceOver
     NSString *error=nil,*priorDay=Day;
     NSDictionary *prior=Book;
     if(goalID&&[prefix(date,10) compare:today()]>0){notice(self,@"请选择今天或更早日期",@"未来的存入请使用自动计划。");return;}
@@ -182,6 +180,7 @@ static NSString *savingsCaption(long amount,long target){
         notice(self,@"尚未记账",error);return;
     }
     done=YES;
+    savedFeedback(RZStashed,!withdrawal);
     NSDictionary *after=Book;
     long current=goalID?goalSaved(goalID):currentFunds(target);
     LedgerScreen<RZSavingsResult> *page=self.resultPage;

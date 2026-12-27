@@ -496,6 +496,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  CategorySync updated;
  @private NSString *removed,*createKey;
  BOOL tileMode;
+ NSLayoutConstraint *keyboardLimit;
  RZDetailGrid subGrid;
  UIView *placeholder;
  UIButton *undoButton;
@@ -512,6 +513,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 - (void)viewDidLoad{
  [super viewDidLoad];filtered=names;search=[UISearchBar new];search.delegate=self;search.placeholder=account?@"搜索账户":@"搜索分类或品牌";search.searchBarStyle=2;[self.view addSubview:search];
  table=[[UITableView alloc]initWithFrame:box(0,0,0,0) style:0];boundScroll(table);table.rowHeight=RZFormRow;table.dataSource=self;table.keyboardDismissMode=1;table.separatorStyle=0;surfaceStyle(table,RZRadiusCard);table.clipsToBounds=YES;[self.view addSubview:table];scroll.hidden=YES;
+ keyboardLimit=anchorSearchTable(table,self.view,RZSpaceL,60,15);
  if(currencyList)search.placeholder=@"搜索币种名称或代码";
  if((account||categoryKind)&&[names.lastObject hasPrefix:@"＋ "]){
     createKey=names.lastObject;
@@ -559,21 +561,22 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 }
 - (void)draw{
     [self closeActions];search.frame=box(8,top,width-16,54);
-    table.frame=box(16,top+60,width-32,height-top-bottom-75);
-    if(tileMode){subGrid=detailGrid(W(table));table.rowHeight=subGrid.row;table.estimatedRowHeight=0;}
+    if(tileMode){subGrid=detailGrid(width-2*RZSpaceL);table.rowHeight=subGrid.row;table.estimatedRowHeight=0;}
     [table reloadData];[self refreshPlaceholder];
+}
+- (void)layoutPageForWidthChange:(BOOL)newWidth{
+    // A half-sheet drag changes the height every frame. Preserve visible
+    // cells, their column positions and the scroll position throughout.
+    if(newWidth){[UIView performWithoutAnimation:^{[self reload];}];return;}
+    if(search.frame.origin.y!=top)search.frame=box(8,top,width-16,54);
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
-    if(!width)return;
-    double end=height-bottom,keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
-    if(keyboard>top+120)end=lo(end,keyboard);
-    double h=hi(74,end-top-75);
-    if(H(table)!=h){
-        table.frame=box(RZSpaceL,top+60,width-2*RZSpaceL,h);
-        if(placeholder)[self refreshPlaceholder];
-    }
+    if(placeholder&&(H(placeholder)!=searchEmptyHeight(table)||placeholder.frame.origin.y!=table.frame.origin.y))
+        [self refreshPlaceholder];
 }
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)bar{keyboardLimit.active=YES;}
+- (void)searchBarTextDidEndEditing:(UISearchBar *)bar{keyboardLimit.active=NO;}
 - (void)searchBarSearchButtonClicked:(UISearchBar *)bar{[bar resignFirstResponder];}
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section{
     if(!tileMode)return filtered.count;
@@ -647,7 +650,13 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     return cell;
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)p{
- if(tileMode)return [self tileBand:tv path:p];
+ if(tileMode){
+    // Newly exposed bands must not inherit the sheet's spring. Otherwise
+    // every new button interpolates from a zero frame at the left edge.
+    __block UITableViewCell *band;
+    [UIView performWithoutAnimation:^{band=[self tileBand:tv path:p];}];
+    return band;
+ }
  RZChoiceCell *cell=(RZChoiceCell *)[tv dequeueReusableCellWithIdentifier:@"choice"];
  if(!cell){cell=[[RZChoiceCell alloc]initWithStyle:0 reuseIdentifier:@"choice"];cell.selectionStyle=0;cell.backgroundColor=PAPER;}
  if(cell==openRow)openRow=nil;

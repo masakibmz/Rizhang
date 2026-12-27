@@ -1,13 +1,14 @@
 #pragma once
 // One immutable display snapshot per list. Only the serial search queue
 // builds or reads terms. Workers never access Book, UIKit or the live caches.
+typedef struct {Totals flow;NSInteger pending;BOOL hasExpense;} RZSearchSummary;
 @interface RZSearchIndex:NSObject{
     NSArray *rows,*terms;
     NSDictionary *categories,*wallet,*marks;
 }
 - (instancetype)initWithRows:(NSArray *)list book:(NSDictionary *)book;
 - (BOOL)matches:(NSDictionary *)book;
-- (NSArray *)results:(NSString *)query pendingTotal:(NSInteger *)total;
+- (NSArray *)results:(NSString *)query summary:(RZSearchSummary *)summary;
 @end
 @implementation RZSearchIndex
 - (instancetype)initWithRows:(NSArray *)list book:(NSDictionary *)book{
@@ -20,8 +21,8 @@
 - (BOOL)matches:(NSDictionary *)book{
     return categories==book[@"categoryPrefs"]&&wallet==book[@"wallet"]&&marks==book[@"pendingExpenses"];
 }
-- (NSArray *)results:(NSString *)query pendingTotal:(NSInteger *)total{
-    *total=0;
+- (NSArray *)results:(NSString *)query summary:(RZSearchSummary *)summary{
+    *summary=(RZSearchSummary){0};
     if(!query.length)return rows;
     NSString *q=query.lowercaseString;
     BOOL claims=EQ(q,@"待报销");
@@ -44,7 +45,12 @@
     for(NSDictionary *r in rows){
         if(claims?pendingIn(r,marks):[terms[i] containsString:q]){
             [list addObject:r];
-            if(claims)*total+=CENTS(r);
+            if(claims)summary->pending+=CENTS(r);
+            else{
+                NSInteger before=summary->flow.out;
+                addRowToTotals(&summary->flow,r);
+                if(before!=summary->flow.out)summary->hasExpense=YES;
+            }
         }
         i++;
     }

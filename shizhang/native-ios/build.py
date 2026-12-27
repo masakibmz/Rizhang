@@ -1,7 +1,9 @@
 """Build an ARM64 preview package. Developer provisioning and signing are performed in Sideloadly."""
 from pathlib import Path
 import os, tempfile, subprocess, zipfile, struct, stat, shutil, plistlib, json, sys
+from sounds.levels import check_cues
 root=Path(__file__).resolve().parent.parent
+cue_files=check_cues()
 work=Path(tempfile.gettempdir())/'shizhang-build-tools'
 work.mkdir(exist_ok=True)
 zig=os.environ.get('ZIG') or shutil.which('zig') or str(work/'ziglang'/'zig.exe')
@@ -29,15 +31,22 @@ syslibs={
     'QuartzCore':('', '_CACurrentMediaTime _kCATransitionPush _kCATransitionFade _kCATransitionFromTop _kCATransitionFromBottom', 'CATransition CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
     'UniformTypeIdentifiers':('', '', 'UTType'),
     'PhotosUI':('', '', 'PHPickerFilter PHPickerViewController PHPickerConfiguration'),
-    'AVFAudio':('', '_AVAudioSessionCategoryAmbient _AVAudioSessionRouteChangeNotification','AVAudioSession AVAudioPlayer'),
+    'AVFAudio':('', '_AVAudioSessionCategoryAmbient _AVAudioSessionRouteChangeNotification '
+        '_AVAudioSessionInterruptionNotification _AVAudioSessionInterruptionTypeKey '
+        '_AVAudioSessionInterruptionReasonKey _AVAudioSessionMediaServicesWereResetNotification '
+        '_AVAudioEngineConfigurationChangeNotification',
+        'AVAudioSession AVAudioFile AVAudioFormat AVAudioPCMBuffer AVAudioEngine AVAudioNode AVAudioPlayerNode'),
     'UserNotifications':('', '', 'UNUserNotificationCenter UNMutableNotificationContent UNNotificationRequest UNNotificationSound UNCalendarNotificationTrigger')
 }
-syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults NSCache NSNotificationCenter')
-# ARC cleanup for weak references captured by the native swipe actions.
-for library,symbol in [('System','__Unwind_Resume'),('objc','___objc_personality_v0')]:
+syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',syslibs['Foundation'][2]+' NSDateComponents NSUserDefaults NSCache NSNotification NSNotificationCenter')
+# ARC cleanup, audio FIFO and the Objective-C exception boundary on route loss.
+for library,symbol in [('System','__Unwind_Resume _dispatch_queue_create _dispatch_queue_attr_make_with_qos_class '
+                         '_dispatch_async _dispatch_time _dispatch_after'),
+                       ('objc','___objc_personality_v0 _objc_begin_catch _objc_end_catch')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
 syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification _NSFontAttributeName _NSForegroundColorAttributeName',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UIGraphicsImageRenderer UIAction UIMenu')
+syslibs['UIKit']=('',syslibs['UIKit'][1],syslibs['UIKit'][2]+' UILayoutGuide UIKeyboardLayoutGuide NSLayoutAnchor NSLayoutDimension NSLayoutConstraint')
 # Text-based API interfaces for the linker only. No framework code is redistributed.
 for name,(path,func,classes) in syslibs.items():
     path=path or '/System/Library/Frameworks/'+name+'.framework/'+name
@@ -56,18 +65,28 @@ def run(*args):
     subprocess.run([zig,'cc','-target','aarch64-ios.16.0',*args],cwd=root,check=True)
 run('-Oz','-g0','-fobjc-arc','-fblocks','-Werror','-c','native-ios/Main.m','-o',work/'App.o')
 # Use LLVM's Mach-O linker. Leave room for load commands and supply a
-# replaceable ad hoc signature. The provisioning signature is added on install.
+# replaceable ad hoc signature. Pass only the output name so Darwin LLD
+# cannot store a Windows user profile path as its CodeDirectory identifier.
 lld=os.environ.get('LLD') or shutil.which('ld64.lld') or str(work/'rust-lld.exe')
 driver=[lld] if Path(lld).stem=='ld64.lld' else [lld,'-flavor','darwin']
 subprocess.run([*driver,'-arch','arm64','-platform_version','ios','16.0','26.0',
                 '-headerpad','0x1000','-adhoc_codesign','-fixup_chains','-L'+str(work),
-                work/'App.o',*['-l'+n for n in syslibs],'-o',app/'Shizhang'],check=True)
+                work/'App.o',*['-l'+n for n in syslibs],'-o','Shizhang'],cwd=app,check=True)
 binary=(app/'Shizhang').read_bytes()
 magic,cpu,sub,kind,count=struct.unpack_from('<5I',binary)
 assert (magic,cpu,kind)==(0xfeedfacf,0x100000c,2)
 # Catch mismatched Objective-C getter declarations before installing a new build.
 assert b'\0hidden\0' not in binary, 'UIView visibility getter must be isHidden'
 assert b'UITabBarController' in binary and b'WKWebView' not in binary
+for required in (b'_OBJC_CLASS_$_AVAudioEngine',b'_OBJC_CLASS_$_AVAudioPlayerNode',b'_OBJC_CLASS_$_AVAudioPCMBuffer',
+                 b'_AVAudioSessionCategoryAmbient',b'_AVAudioSessionInterruptionNotification',b'_AVAudioSessionInterruptionReasonKey',
+                 b'_AVAudioSessionMediaServicesWereResetNotification',b'_AVAudioEngineConfigurationChangeNotification',
+                 b'isPlaying',b'isRunning',b'setPreferredIOBufferDuration:error:',b'readIntoBuffer:error:',
+                 b'scheduleBuffer:completionCallbackType:completionHandler:',b'_objc_begin_catch'):
+    assert required+b'\0' in binary, 'Missing audio binding '+required.decode()
+for selector in (b'constraintLessThanOrEqualToAnchor:constant:',b'setTranslatesAutoresizingMaskIntoConstraints:',
+                 b'searchBarTextDidBeginEditing:',b'searchBarTextDidEndEditing:'):
+    assert selector+b'\0' in binary, 'Missing search layout selector '+selector.decode()
 # Inspect the emitted protocol metadata, not just the delegate class name in Info.plist.
 for required in (b'UISceneDelegate', b'UIWindowSceneDelegate', b'UIApplicationDelegate'):
     assert b'\x00'+required+b'\x00' in binary, 'Missing UIKit protocol '+required.decode()
@@ -90,11 +109,12 @@ assert signature and sum(signature)==len(binary), 'Missing code signature at end
 offset,length=signature
 magic,superblob_length,blobs=struct.unpack_from('>III',binary,offset)
 assert magic==0xfade0cc0 and superblob_length<=length and blobs>0
+assert str(work).encode('utf-8') not in binary[offset:], 'Local build path in ad hoc signature'
 print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length,'bytes')
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.28',CFBundleVersion='45',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.29',CFBundleVersion='46',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -128,7 +148,6 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     dst.mkdir(parents=True)
     for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
         shutil.copyfile(app/f,dst/f)
-    cue_files=['rz-01-record.wav','rz-02-save.wav','rz-03-card.wav','rz-04-remove.wav']
     for fname in cue_files:
         shutil.copyfile(root/'native-ios'/'sounds'/fname,dst/fname)
     library=json.loads((art/'RZLibrary.json').read_bytes())

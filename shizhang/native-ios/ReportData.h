@@ -17,18 +17,15 @@ static NSArray *reportYears(NSString *period,NSString *current){
     }
     return [years.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [b compare:a];}];
 }
-static NSString *const remainingKey=@"\u2063其余分类";
 static NSString *reportTitle(NSString *key,BOOL income){
-    return EQ(key,remainingKey)?@"其余分类":categoryTitle(income?@"收入":@"支出",nil,key);
+    return categoryTitle(income?@"收入":@"支出",nil,key);
 }
 static long dialOrder(NSString *key){
-    if(EQ(key,remainingKey))return -1;
     NSNumber *order=RZLibrary[@"dialOrder"][standardLabel(key)];
     if(order)return N(order);
     return 1000+(key.length?[key characterAtIndex:0]:0);
 }
 static unsigned dialInk(NSString *key){
-    if(EQ(key,remainingKey))return 0x94a4bd;
     NSArray *palette=RZLibrary[@"dialPalette"];
     return palette.count?(unsigned)N(palette[dialOrder(key)%palette.count]):0x4269f5;
 }
@@ -51,31 +48,25 @@ static NSDictionary *buildReportData(NSArray *rows,BOOL income,BOOL annual){
     NSArray *rank=[groups.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){
         long x=N(groups[a][@"v"]),y=N(groups[b][@"v"]);return x==y?[a compare:b]:x>y?-1:1;
     }];
-    long total=0,positive=0;
-    for(NSString *key in rank)if(N(groups[key][@"v"])>0){total+=N(groups[key][@"v"]);positive++;}
+    long total=0;
+    for(NSString *key in rank)if(N(groups[key][@"v"])>0)total+=N(groups[key][@"v"]);
     Totals t=sum(rows,nil);
     return @{@"ranking":rank,@"groups":groups,@"rows":rows,@"included":included,@"income":@(t.in),@"expense":@(t.out),
              @"series":series?:[NSDictionary new],
-             @"net":@(income?t.in:t.out),@"total":@(total),@"positive":@(positive)};
+             @"net":@(income?t.in:t.out),@"total":@(total)};
 }
 static NSDictionary *reportData(NSArray *rows,BOOL income){return buildReportData(rows,income,NO);}
 static NSDictionary *annualReport(NSString *period,BOOL income){
     return buildReportData(rowsFor(prefix(period,4)),income,YES);
 }
-static NSArray *reportSlices(NSDictionary *data,NSString *focus){
-    NSMutableArray *parts=[NSMutableArray new],*rest=[NSMutableArray new];
-    NSMutableDictionary *series=[NSMutableDictionary new];
-    long sumRest=0,limit=N(data[@"positive"])>7?6:7,rank=0;
+// Selection changes emphasis only. Every positive group in this period
+// keeps its own value, rows and angular order, regardless of its rank.
+static NSArray *reportSlices(NSDictionary *data){
+    NSMutableArray *parts=[NSMutableArray new];
     for(NSString *name in data[@"ranking"]){
-        NSDictionary *g=data[@"groups"][name];long v=N(g[@"v"]);
-        if(v<=0)continue;
-        if(rank++<limit||EQ(name,focus))[parts addObject:g];
-        else {
-            sumRest+=v;[rest addObjectsFromArray:g[@"rows"]];
-            for(NSString *m in g[@"series"])addCount(series,m,N(g[@"series"][m]));
-        }
+        NSDictionary *group=data[@"groups"][name];
+        if(N(group[@"v"])>0)[parts addObject:group];
     }
-    if(sumRest)[parts addObject:@{@"name":remainingKey,@"rows":sortedRows(rest),@"v":@(sumRest),@"series":series}];
     return [parts sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
         long x=dialOrder(a[@"name"]),y=dialOrder(b[@"name"]);
         return x==y?[a[@"name"] compare:b[@"name"]]:x<y?-1:1;
@@ -83,9 +74,8 @@ static NSArray *reportSlices(NSDictionary *data,NSString *focus){
 }
 // The ring, detail heading, full list and trend all use this one group.
 // Preserve a chosen category when a different period has no matches.
-static NSDictionary *reportSection(NSDictionary *data,NSArray *parts,NSString *key){
+static NSDictionary *reportSection(NSDictionary *data,NSString *key){
     if(!key)return nil;
-    for(NSDictionary *part in parts)if(EQ(part[@"name"],key))return part;
     return data[@"groups"][key]?:@{@"name":key,@"v":@0,@"rows":[NSArray array]};
 }
 static NSArray *monthWindow(NSArray *months,BOOL income){

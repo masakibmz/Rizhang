@@ -31,6 +31,15 @@ static RZRecordColumns recordColumns(double width,int timeline){
     double amount=lo(120,room*(timeline?.60:.54));
     return (RZRecordColumns){start,room-amount,width-inset-amount,amount};
 }
+// The count and the full-precision amount share a single fixed-height row.
+// Preserve the gutter even when a large amount has to shrink to fit.
+typedef struct {double count,captionX,valueX,valueWidth;} RZSearchColumns;
+static RZSearchColumns searchColumns(double width,double measuredAmount){
+    double available=width-44,caption=44,gap=6;
+    double value=lo(hi(64,measuredAmount+2),available*.67-caption-gap-RZSpaceS);
+    double x=width-22-value;
+    return (RZSearchColumns){x-22-gap-caption-RZSpaceS,x-gap-caption,x,value};
+}
 // Both halves scale around their own centers. Spend only the newly freed
 // space on horizontal travel so the text gap survives every reel position.
 typedef struct {double start,name,amountX,amount,nameShift,amountShift;} RZReceiptColumns;

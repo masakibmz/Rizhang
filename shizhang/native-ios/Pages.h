@@ -16,12 +16,14 @@
     NSArray *filtered;
     NSOperationQueue *searchQueue;
     RZSearchIndex *index;
-    NSInteger queryID,pendingTotal;
+    NSInteger queryID;
+    RZSearchSummary summary;
     BOOL searching;
     UIView *placeholder;
     UISearchBar *searchBox;
     UITableView *table;
-    UILabel *countLabel;
+    NSLayoutConstraint *keyboardLimit;
+    UILabel *countLabel,*totalTitle,*totalValue;
 }
 @end
 @implementation LedgerList
@@ -30,11 +32,14 @@
     searchBox=[UISearchBar new];searchBox.delegate=self;searchBox.placeholder=@"分类、备注、账户、日期、金额或 ID";searchBox.searchBarStyle=2;
     [self.view addSubview:searchBox];
     countLabel=label(self.view,box(0,0,0,0),@"",14,.12,MUTED,0);
+    totalTitle=label(self.view,box(0,0,0,0),@"",RZTypeNote,RZRegular,MUTED,2);
+    totalValue=amountLabel(self.view,box(0,0,0,0),@"",RZTypeLead,RZSemibold,INK,2);
     table=[[UITableView alloc]initWithFrame:box(0,0,0,0) style:0];
     table.rowHeight=table.estimatedRowHeight=RZRecordRow;table.separatorStyle=0;
     table.keyboardDismissMode=1;boundScroll(table);
     surfaceStyle(table,RZRadiusCard);table.clipsToBounds=YES;
     table.dataSource=self;[self.view addSubview:table];scroll.hidden=YES;
+    keyboardLimit=anchorSearchTable(table,self.view,14,94,10);
     if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
     filtered=records;
     searchQueue=[NSOperationQueue new];searchQueue.maxConcurrentOperationCount=1;
@@ -44,37 +49,50 @@
     [super viewDidAppear:animated];
     if(searchOnOpen){searchOnOpen=NO;[searchBox becomeFirstResponder];}
 }
-- (void)draw{
-    searchBox.frame=box(10,top+4,width-20,53);
-    countLabel.frame=box(22,top+59,width-44,26);
-    table.frame=box(14,top+94,width-28,hi(100,height-top-bottom-104));
-    if(searching)countLabel.text=@"正在搜索…";
-    else if(EQ(searchBox.text,@"待报销"))
-        countLabel.text=F(@"待报销 %lu 笔 · 合计 %@",filtered.count,money(pendingTotal));
-    else countLabel.text=F(@"共 %lu 笔",filtered.count);
+- (void)showSearchSummary{
+    BOOL claims=EQ(searchBox.text,@"待报销");
+    BOOL show=!searching&&searchBox.text.length&&filtered.count;
+    countLabel.text=searching?@"正在搜索…":F(@"%@ %lu 笔",claims?@"待报销":@"共",(unsigned long)filtered.count);
+    totalTitle.hidden=totalValue.hidden=!show;
+    if(!show){
+        totalTitle.text=totalValue.text=nil;
+        countLabel.frame=box(22,top+59,width-44,26);return;
+    }
+    BOOL income=!claims&&!summary.hasExpense&&summary.flow.in>0;
+    totalTitle.text=claims?@"合计":income?@"总收入":@"总支出";
+    totalValue.text=money(claims?summary.pending:income?summary.flow.in:summary.flow.out);
+    totalValue.textColor=claims||Hidden?INK:receiptTint(income);
+    RZSearchColumns c=searchColumns(width,[totalValue sizeThatFits:(CGSize){1200,26}].width);
+    countLabel.frame=box(22,top+59,c.count,26);
+    totalTitle.frame=box(c.captionX,top+59,44,26);
+    totalValue.frame=box(c.valueX,top+59,c.valueWidth,26);
+}
+- (void)refreshPlaceholder{
     [placeholder removeFromSuperview];placeholder=nil;
     if(!searching&&!filtered.count){
         BOOL query=searchBox.text.length>0;
-        placeholder=block(self.view,box(14,top+94,width-28,RZEmptyHeight),CLEAR,0);
+        placeholder=block(self.view,box(14,top+94,width-28,searchEmptyHeight(table)),CLEAR,0);
         emptyState(placeholder,placeholder.bounds,query?@"magnifyingglass":@"doc.text",query?@"没有找到匹配的账单":@"这里还没有账单",
             query?@"试试更短的关键词，或改用日期、账户搜索":@"记账时可以选择日期与账户",query?@"清除搜索":@"记一笔",
             self,query?@selector(clearSearch):@selector(startEntry));
     }
+}
+- (void)draw{
+    searchBox.frame=box(10,top+4,width-20,53);
+    [self showSearchSummary];[self refreshPlaceholder];
     [table reloadData];
+}
+- (void)layoutPageForWidthChange:(BOOL)newWidth{
+    if(newWidth){[UIView performWithoutAnimation:^{[self reload];}];return;}
+    if(searchBox.frame.origin.y!=top+4){
+        searchBox.frame=box(10,top+4,width-20,53);
+        [self showSearchSummary];
+    }
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
-    if(!width)return;
-    double end=height-bottom,keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
-    if(keyboard>top+170)end=lo(end,keyboard);
-    double h=hi(84,end-top-104);
-    if(H(table)!=h)table.frame=box(14,top+94,width-28,h);
-    if(placeholder&&H(placeholder)>h){
-        [placeholder removeFromSuperview];
-        BOOL query=searchBox.text.length>0;
-        placeholder=emptySearch(self.view,table,query?@"没有找到匹配的账单":@"这里还没有账单",query?@"清除搜索":@"记一笔",
-            self,query?@selector(clearSearch):@selector(startEntry));
-    }
+    if(placeholder&&(H(placeholder)!=searchEmptyHeight(table)||placeholder.frame.origin.y!=table.frame.origin.y))
+        [self refreshPlaceholder];
 }
 - (NSInteger)tableView:(UITableView *)view numberOfRowsInSection:(NSInteger)section{
     return filtered.count;
@@ -86,9 +104,11 @@
         cell.selectionStyle=0;cell.backgroundColor=PAPER;
     }
     if(!cell.recordButton||W(cell.recordButton)!=W(view)){
-        [cell.recordButton.superview removeFromSuperview];
-        UIView *row=block(cell.contentView,box(0,0,W(view),RZRecordRow),CLEAR,0);
-        cell.recordButton=[self newRecordButton:row offset:0];
+        [UIView performWithoutAnimation:^{
+            [cell.recordButton.superview removeFromSuperview];
+            UIView *row=block(cell.contentView,box(0,0,W(view),RZRecordRow),CLEAR,0);
+            cell.recordButton=[self newRecordButton:row offset:0];
+        }];
     }
     if((NSUInteger)path.row<filtered.count)[self bindRecord:filtered[path.row] button:cell.recordButton split:path.row>0];
     return cell;
@@ -103,24 +123,26 @@
     [searchQueue cancelAllOperations];
     [placeholder removeFromSuperview];placeholder=nil;
     if(!query.length){
-        searching=NO;filtered=records;[self draw];placeScroll(table,offset);return;
+        searching=NO;summary=(RZSearchSummary){0};filtered=records;[self draw];placeScroll(table,offset);return;
     }
     if(!index||![index matches:Book])index=[[RZSearchIndex alloc]initWithRows:records book:Book];
-    searching=YES;countLabel.text=@"正在搜索…";
+    searching=YES;[self showSearchSummary];
     __weak LedgerList *owner=self;
     RZSearchIndex *snapshot=index;
     [searchQueue addOperationWithBlock:^{
-        NSInteger total=0;
-        NSArray *results=[snapshot results:query pendingTotal:&total];
+        RZSearchSummary totals;
+        NSArray *results=[snapshot results:query summary:&totals];
         [[NSOperationQueue mainQueue] addOperationWithBlock:^{
             LedgerList *page=owner;
             if(!page||request!=page->queryID)return;
             if(![snapshot matches:Book]){[page search:query offset:offset];return;}
-            page->filtered=results;page->pendingTotal=total;page->searching=NO;
+            page->filtered=results;page->summary=totals;page->searching=NO;
             [page draw];placeScroll(page->table,offset);
         }];
     }];
 }
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)bar{keyboardLimit.active=YES;}
+- (void)searchBarTextDidEndEditing:(UISearchBar *)bar{keyboardLimit.active=NO;}
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)s{[self search:[s copy] offset:0];}
 - (void)clearSearch{searchBox.text=@"";[self search:@"" offset:0];}
 - (void)claimsChanged{[self search:searchBox.text offset:table.contentOffset.y];}
@@ -167,6 +189,11 @@ static char volumeObservation;
 @end
 @implementation LedgerSettings
 - (void)viewDidLoad{[super viewDidLoad];self.title=@"设置";}
+- (void)viewWillAppear:(BOOL)animated{
+    preparePreviewCues();
+    [super viewWillAppear:animated];
+}
+- (void)warmSample{preparePreviewCues();}
 - (void)refreshAudioInfo{
     routeText.text=soundRoute();
     NSString *message=@"音效跟随手机静音模式。";
@@ -214,25 +241,27 @@ static char volumeObservation;
     }
 }
 - (void)previewSound{
-    hasPreview=NO;[self refreshAudioInfo];
+    hasPreview=NO;
     __weak LedgerSettings *owner=self;
     requestCue(selectedCue,^(RZPlayResult result){
         LedgerSettings *page=owner;if(!page)return;
         page->hasPreview=YES;page->previewResult=result;[page refreshAudioInfo];
     });
+    [self refreshAudioInfo];
 }
 - (void)sample:(UIButton *)b{
-    selectedCue=(RZCue)b.tag;[self markSample];[self previewSound];
+    selectedCue=(RZCue)b.tag;[self previewSound];[self markSample];
 }
 - (void)toggleSamples{
-    showCues=!showCues;hasPreview=NO;[self reload];
+    showCues=!showCues;hasPreview=NO;
+    if(showCues){preparePreviewCues();[self previewSound];}
+    [self reload];
     if(!showCues)return;
     double end=cueStatus.superview.frame.origin.y+H(cueStatus.superview)+bottom+14;
     double y=lo(scrollLimit(scroll),hi(scroll.contentOffset.y,end-height));
     [scroll setContentOffset:(CGPoint){0,y} animated:easeOn()];
-    [self previewSound];
 }
-- (void)beginVolume{draggingVolume=YES;}
+- (void)beginVolume{draggingVolume=YES;preparePreviewCues();}
 - (void)resetVolume{
     draggingVolume=NO;
     volumeSlider.value=soundPercent()/100.f;
@@ -259,6 +288,7 @@ static char volumeObservation;
     UIView *card=block(scroll,box(18,y,w,h),PAPER,RZRadiusCard);
     label(card,box(16,0,w-182,56),@"操作音效",16,.19,INK,0);
     UIButton *listen=button(card,box(w-158,6,80,44),showCues?@"收起试听":@"试听",ORANGE,15,self,@selector(toggleSamples),0);
+    if(!showCues)[listen addTarget:self action:@selector(warmSample) forControlEvents:1<<0];
     listen.backgroundColor=selectionTint();roundView(listen,RZRadiusControl);
     UISwitch *sw=[UISwitch new];sw.frame=box(w-66,13,51,31);sw.tag=4;
     sw.accessibilityLabel=@"操作音效";sw.on=effectsEnabled();sw.onTintColor=ORANGE;
@@ -279,6 +309,7 @@ static char volumeObservation;
     for(int i=0;i<RZCueCount;i++){
         samples[i]=nil;if(!showCues)continue;
         UIButton *b=tap(card,box(16+(i%2)*(cell+8),111+(i/2)*55,cell,47),cueTitle(i),self,@selector(sample:),i);
+        [b addTarget:self action:@selector(warmSample) forControlEvents:1<<0];
         samples[i]=b;roundView(b,RZRadiusControl);
         glyph(b,box(9,0,25,47),@"play.fill",14,nil);
         label(b,box(36,0,cell-42,47),cueTitle(i),15,.23,INK,0);
