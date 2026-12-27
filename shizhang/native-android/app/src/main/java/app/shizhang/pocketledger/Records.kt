@@ -75,17 +75,23 @@ fun ArtPicture(
     scale: ContentScale = ContentScale.Crop,
 ) {
     val s = rz
+    val file =
+        remember(name, photo, s.active) {
+            if (photo && isId(name)) s.files.photo(name, s.active) else null
+        }
+    val cached = remember(name, file) { s.art.cached(file?.path ?: "art/$name")?.asImageBitmap() }
     val bitmap by
-        produceState<ImageBitmap?>(null, name, s.active) {
-            val file = if (photo && isId(name)) s.files.photo(name) else null
+        produceState(cached, name, file) {
             value =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                            (if (file != null) s.art.fromFile(file) else s.art.load("art/$name"))
-                                ?.asImageBitmap()
-                        }
-                        .getOrNull()
-                }
+                cached
+                    ?: withContext(Dispatchers.IO) {
+                        runCatching {
+                                (if (file != null) s.art.fromFile(file)
+                                    else s.art.load("art/$name"))
+                                    ?.asImageBitmap()
+                            }
+                            .getOrNull()
+                    }
         }
     bitmap?.let { Image(it, null, modifier, contentScale = scale) } ?: Box(modifier)
 }
@@ -175,7 +181,7 @@ fun BillList(spec: ListFilter) {
             )
         }
         if (pending > 0)
-            T(
+            AmountText(
                 "待报销   " + money(pending, b.hidden),
                 14,
                 pal.tint,
@@ -295,7 +301,9 @@ fun BillDetail(id: String) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     T(key, 15, pal.muted, modifier = Modifier.width(84.dp))
-                    T(value, 15, pal.ink, Medium, Modifier.weight(1f), TextAlign.End, 30)
+                    if (key in listOf("原币金额", "锁定汇率", "优惠券", "手续费", "已退款", "净支出"))
+                        AmountText(value, 15, pal.ink, Medium, Modifier.weight(1f), TextAlign.End)
+                    else T(value, 15, pal.ink, Medium, Modifier.weight(1f), TextAlign.End, 30)
                 }
             }
         }
@@ -329,12 +337,11 @@ fun BillDetail(id: String) {
         }
         Gap(20)
         CTA("移入回收站", danger = true, secondary = true) {
-            s.question =
-                Question("移入回收站？", "该账单退出收支和账户余额，30 天内可以恢复。", "移入", true) {
-                    s.change("已移入回收站", back = true, after = { s.sounds.play(3, s.book) }) {
-                        moveToTrash(id)
-                    }
+            s.ask("移入回收站？", "该账单退出收支和账户余额，30 天内可以恢复。", "移入", true) {
+                s.change("已移入回收站", back = true, after = { s.sounds.play(3, s.book) }) {
+                    moveToTrash(id)
                 }
+            }
         }
     }
 }
@@ -350,10 +357,9 @@ fun TrashScreen() {
             if (b.trash.isEmpty()) null
             else
                 ({
-                    s.question =
-                        Question("清空回收站？", "将永久清除 ${b.trash.size} 笔已删除记录，无法撤销。", "永久清除", true) {
-                            s.change("回收站已清空") { purge(trash.map { it.id }.toSet()) }
-                        }
+                    s.ask("清空回收站？", "将永久清除 ${b.trash.size} 笔已删除记录，无法撤销。", "永久清除", true) {
+                        s.change("回收站已清空") { purge(trash.map { it.id }.toSet()) }
+                    }
                 }),
         )
         LazyColumn(
@@ -396,10 +402,9 @@ fun TrashScreen() {
                             Modifier.hit { s.change("已恢复") { recover(row.id) } }.padding(13.dp),
                         )
                         IconTap("Trash2", "彻底删除", ink = pal.red, size = 18) {
-                            s.question =
-                                Question("彻底删除？", "该操作无法撤销。", "彻底删除", true) {
-                                    s.change("已清除") { purge(setOf(row.id)) }
-                                }
+                            s.ask("彻底删除？", "该操作无法撤销。", "彻底删除", true) {
+                                s.change("已清除") { purge(setOf(row.id)) }
+                            }
                         }
                     }
                 }

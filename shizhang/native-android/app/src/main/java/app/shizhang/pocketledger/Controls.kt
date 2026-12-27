@@ -1,8 +1,5 @@
 package app.shizhang.pocketledger
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.content.Context
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -28,9 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import java.time.*
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 val accents = listOf(0x1c50cf, 0x7040c5, 0xad306b, 0xb93038, 0x984403, 0x0f7048, 0x006c79, 0x434755)
 val nights = listOf(0x98b9ff, 0xc0a5ff, 0xff9bc4, 0xff9895, 0xffbd7a, 0x70e0b8, 0x78dee5, 0xc2c8d4)
@@ -123,21 +120,15 @@ fun Amount(
     align: TextAlign? = null,
     hidden: Boolean = bk.hidden,
     prefix: String = "",
+    weight: FontWeight = Bold,
 ) {
-    val text = (if (hidden) "" else prefix) + money(cents, hidden)
-    var scale by remember(text, size) { mutableFloatStateOf(1f) }
-    Text(
-        text,
-        modifier,
+    AmountText(
+        (if (hidden) "" else prefix) + money(cents, hidden),
+        size,
         color,
-        (size * scale).sp,
-        fontWeight = Bold,
-        textAlign = align,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        style = TextStyle(fontFeatureSettings = "tnum", letterSpacing = (-.28).sp),
-        onTextLayout = { if (it.didOverflowWidth && scale > .62f) scale -= .06f },
+        weight,
+        modifier,
+        align,
     )
 }
 
@@ -297,12 +288,17 @@ fun Hint(text: String) {
 }
 
 @Composable
+fun MoneyOption(title: String, value: String, icon: String = "", click: (() -> Unit)? = null) =
+    Option(title, value, icon, monetary = true, click = click)
+
+@Composable
 fun Option(
     title: String,
     value: String = "",
     icon: String = "",
     tint: Color = pal.ink,
     selected: Boolean = false,
+    monetary: Boolean = false,
     click: (() -> Unit)? = null,
 ) {
     Row(
@@ -322,7 +318,10 @@ fun Option(
             Space(11)
         }
         T(title, 16, tint, Medium, Modifier.weight(1f))
-        if (value.isNotEmpty())
+        if (monetary) {
+            Space(6)
+            AmountText(value, 15, pal.muted, Medium, Modifier.weight(1.65f), TextAlign.End)
+        } else if (value.isNotEmpty())
             T(value, 14, pal.muted, modifier = Modifier.weight(1.2f), align = TextAlign.End)
         if (selected) {
             Space(6)
@@ -388,7 +387,7 @@ fun CTA(
             .padding(horizontal = 8.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        T(title, 16, if (secondary) color else if (danger) Color.White else pal.onTint, Semi)
+        FitLabel(title, 16, if (secondary) color else if (danger) Color.White else pal.onTint, Semi)
     }
 }
 
@@ -425,11 +424,12 @@ fun Segments(
                 ) {
                     if (icons) Glyph(name, 17, if (index == selected) pal.tint else pal.muted)
                     else
-                        T(
+                        FitLabel(
                             name,
                             14,
                             if (index == selected) pal.ink else pal.muted,
                             if (index == selected) Semi else Medium,
+                            Modifier.padding(horizontal = 3.dp),
                         )
                 }
             }
@@ -516,31 +516,12 @@ fun Field(
         )
         if (value.isNotEmpty()) Glyph("CircleX", 18, pal.muted, Modifier.hit("清空") { change("") })
     }
-    if (autofocus)
-        LaunchedEffect(Unit) {
-            delay(120)
-            request.requestFocus()
+    if (autofocus) {
+        val page = LocalRoute.current
+        val state = rz
+        LaunchedEffect(page) {
+            snapshotFlow { page.progress >= 1f || page.closing }.first { it }
+            if (!page.closing && state.stack.lastOrNull() === page) request.requestFocus()
         }
-}
-
-fun chooseDay(context: Context, date: LocalDate, done: (LocalDate) -> Unit) {
-    DatePickerDialog(
-            context,
-            { _, year, month, day -> done(LocalDate.of(year, month + 1, day)) },
-            date.year,
-            date.monthValue - 1,
-            date.dayOfMonth,
-        )
-        .show()
-}
-
-fun chooseTime(context: Context, time: LocalTime, done: (LocalTime) -> Unit) {
-    TimePickerDialog(
-            context,
-            { _, hour, minute -> done(LocalTime.of(hour, minute)) },
-            time.hour,
-            time.minute,
-            true,
-        )
-        .show()
+    }
 }

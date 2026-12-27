@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
@@ -48,8 +49,10 @@ fun WalletScreen() {
     val b = bk
     val names = b.cards
     val compactWindow = LocalConfiguration.current.screenHeightDp < 715
-    var grid by remember(s.active) { mutableStateOf(false) }
-    var first by remember(names) { mutableIntStateOf(0) }
+    var grid by rememberSaveable { mutableStateOf(false) }
+    var frontName by rememberSaveable { mutableStateOf("") }
+    val first = names.indexOf(frontName).coerceAtLeast(0)
+    val gridScroll = rememberLazyListState()
     val balances = b.knownBalances()
     val assets = balances.filter { it > 0 }.sum()
     val liabilities = -balances.filter { it < 0 }.sum()
@@ -92,12 +95,13 @@ fun WalletScreen() {
                         Modifier.height(44.dp).hit("存钱") { s.open("goals") },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        T(
+                        AmountText(
                             if (b.goals.isEmpty()) "存钱"
                             else "存钱 " + money(b.journal.sumOf { it.long("delta") }, b.hidden),
                             14,
                             pal.tint,
                             Semi,
+                            Modifier.weight(1f, false),
                         )
                         Glyph("ChevronRight", 17, pal.tint)
                     }
@@ -113,7 +117,7 @@ fun WalletScreen() {
                 else
                     Amount(
                         assets - liabilities,
-                        if (compactWindow) 27 else 34,
+                        if (compactWindow) 29 else 36,
                         pal.ink,
                         Modifier.padding(start = 17.dp, end = 17.dp, bottom = 8.dp),
                     )
@@ -128,8 +132,8 @@ fun WalletScreen() {
                             Box(Modifier.width(.7.dp).height(52.dp).background(pal.line))
                             Space(14)
                         }
-                        Column(Modifier.weight(1f)) {
-                            T(if (i == 0) "总资产" else "总负债", 13, pal.muted, Medium)
+                        Column(Modifier.weight(1f).padding(end = if (i == 0) 6.dp else 0.dp)) {
+                            FitLabel(if (i == 0) "总资产" else "总负债", 13, pal.muted, Medium)
                             Gap(2)
                             if (balances.isEmpty()) T("—", 20, pal.muted, Bold)
                             else
@@ -140,7 +144,7 @@ fun WalletScreen() {
                                 )
                             Gap(2)
                             if (!compactWindow)
-                                T(
+                                AmountText(
                                     if (i == 0)
                                         if (balances.isEmpty()) "计入 0 个账户"
                                         else "可支配 " + money(totalAvailable, b.hidden)
@@ -148,6 +152,7 @@ fun WalletScreen() {
                                     else "${credit.size} 个信用账户",
                                     12,
                                     if (i == 1 && warning > 0) pal.tint else pal.muted,
+                                    Medium,
                                 )
                         }
                     }
@@ -190,6 +195,7 @@ fun WalletScreen() {
                 grid ->
                     LazyColumn(
                         Modifier.fillMaxSize(),
+                        state = gridScroll,
                         contentPadding =
                             PaddingValues(
                                 bottom =
@@ -206,7 +212,7 @@ fun WalletScreen() {
                                     Pass(
                                         key,
                                         Modifier.weight(1f).hit {
-                                            first = names.indexOf(key)
+                                            frontName = key
                                             s.open("accountInfo", key)
                                         },
                                         mini = true,
@@ -216,7 +222,7 @@ fun WalletScreen() {
                             }
                         }
                     }
-                else -> CardStack(names, first) { first = it }
+                else -> key(names) { CardStack(names, first) { frontName = names[it] } }
             }
         }
     }
@@ -400,6 +406,8 @@ fun Pass(
                 )
         )
         val compact = maxWidth < 268.dp
+        val cardHeight = maxHeight
+        val narrow = maxWidth < 185.dp
         val pad = if (mini) 12.dp else if (compact) 14.dp else 19.dp
         Row(
             Modifier.fillMaxWidth().height(if (mini) 47.dp else 57.dp).padding(horizontal = pad),
@@ -425,7 +433,7 @@ fun Pass(
                 Modifier.weight(1f),
             )
             if (peek)
-                T("$unit $value", 15, ink, Semi, Modifier.widthIn(max = 156.dp), TextAlign.End)
+                AmountText("$unit $value", 15, ink, Semi, Modifier.weight(1.45f), TextAlign.End)
             else if (!mini) {
                 if (!compact && name != s.typeName(kind))
                     T(s.typeName(kind), 13, ink.copy(.89f), Medium)
@@ -448,35 +456,56 @@ fun Pass(
                 "chip.png",
                 Modifier.offset(x = pad, y = maxHeight * .34f).size(39.dp, 29.dp),
             )
-        Column(
-            Modifier.align(Alignment.BottomStart)
-                .padding(horizontal = pad, vertical = if (mini || compact) 11.dp else 20.dp)
-        ) {
-            if (!mini)
-                T(
-                    if (credit) "总待还" else if (kind == 5) "存款余额" else "可支配余额",
-                    14,
-                    ink.copy(.9f),
-                    Medium,
-                )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                T(unit, if (mini) 11 else 15, ink.copy(.92f), Semi)
-                Space(8)
-                T(
-                    value,
-                    if (mini) 17 else if (value.length > 12) 19 else if (compact) 23 else 29,
-                    ink,
-                    Bold,
-                    Modifier.weight(1f),
-                )
-                if (!mini && !compact)
-                    T(
-                        "${b.rows.count{key.isNotEmpty()&&(it.from==key||it.to==key)}} 笔",
-                        13,
-                        ink,
+        if (!peek)
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .padding(horizontal = pad, vertical = if (mini || compact) 11.dp else 20.dp)
+            ) {
+                if (!mini && cardHeight > 112.dp)
+                    AmountText(
+                        if (credit) "总待还" else if (kind == 5) "存款余额" else "可支配余额",
+                        14,
+                        ink.copy(.9f),
                         Medium,
+                        Modifier.heightIn(max = 21.dp),
                     )
+                if (narrow)
+                    AmountText(
+                        "$unit $value",
+                        17,
+                        ink,
+                        Heavy,
+                        Modifier.heightIn(max = cardHeight * .30f),
+                    )
+                else
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(max = cardHeight * .30f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AmountText(
+                            unit,
+                            if (mini) 11 else 15,
+                            ink.copy(.92f),
+                            Semi,
+                            Modifier.widthIn(max = if (mini) 26.dp else 38.dp),
+                        )
+                        Space(if (mini) 4 else 8)
+                        AmountText(
+                            value,
+                            if (mini) 17 else if (compact) 23 else 30,
+                            ink,
+                            Heavy,
+                            Modifier.weight(1f),
+                        )
+                        if (!mini && !compact)
+                            AmountText(
+                                "${b.rows.count{key.isNotEmpty()&&(it.from==key||it.to==key)}} 笔",
+                                13,
+                                ink,
+                                Medium,
+                                Modifier.widthIn(max = 62.dp).padding(start = 8.dp),
+                            )
+                    }
             }
-        }
     }
 }

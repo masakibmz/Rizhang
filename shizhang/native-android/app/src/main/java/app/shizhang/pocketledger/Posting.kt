@@ -190,19 +190,33 @@ fun Book.saveAccount(
     }
     require(id == null || key in allAccounts)
     val credit = definition.optInt("type") in listOf(2, 4)
-    require(actual == null || (actual in -MAX_MONEY..MAX_MONEY && (credit || actual >= 0))) {
+    val stored = wallet.dict(key)
+    val protectAmount = hidden && id != null && balance(key) != null
+    val protectLimit = hidden && id != null && stored.has("creditLimit")
+    if (protectAmount || protectLimit) {
+        require(credit == isCredit(key)) { "请先显示金额，再切换账户类型" }
+    }
+    val effective = if (protectAmount) balance(key) else actual
+    require(
+        protectAmount ||
+            effective == null ||
+            (effective in -MAX_MONEY..MAX_MONEY && (credit || effective >= 0))
+    ) {
         "余额超出范围"
     }
     val reserved = (held[key] ?: 0L) + (retained[key] ?: 0L)
-    if (reserved > 0) require(!credit && actual != null && actual >= reserved) { "请先取回存钱目标中留存的金额" }
+    if (reserved > 0)
+        require(!credit && effective != null && effective >= reserved) { "请先取回存钱目标中留存的金额" }
     val fields =
         definition.patched(
             "label" to name.takeIf { it != key },
             "worthSince" to definition.str("worthSince").ifEmpty { today() },
         )
-    val asset = balances.patched(key to null)
-    val debt = debts.patched(key to null)
-    if (actual != null) (if (credit) debt else asset).put(key, actual - physicalDelta(key))
+    if (protectLimit) fields.put("creditLimit", stored.get("creditLimit"))
+    val asset = if (protectAmount) balances else balances.patched(key to null)
+    val debt = if (protectAmount) debts else debts.patched(key to null)
+    if (!protectAmount && actual != null)
+        (if (credit) debt else asset).put(key, actual - physicalDelta(key))
     return raw.patched(
         "wallet" to wallet.patched(key to fields),
         "balances" to asset,

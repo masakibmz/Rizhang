@@ -25,12 +25,14 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 fun RzState.budgetDialog() {
-    input =
-        Input("月度预算（元）", if (book.budget > 0) decimal(book.budget) else "", "留空取消预算", true) { text
-            ->
-            val value = parseCents(text.ifEmpty { "0" })
-            if (value == null) say("请输入有效金额") else patch("budget" to value, message = "预算已保存")
-        }
+    if (book.hidden && book.budget > 0) {
+        say("请先显示金额，再编辑已有预算")
+        return
+    }
+    prompt("月度预算（元）", if (book.budget > 0) decimal(book.budget) else "", "留空取消预算", true) { text ->
+        val value = parseCents(text.ifEmpty { "0" })
+        if (value == null) say("请输入有效金额") else patch("budget" to value, message = "预算已保存")
+    }
 }
 
 @Composable
@@ -66,12 +68,11 @@ fun SettingsScreen() {
         Gap(9)
         CardBox {
             Option("小组件", "桌面快捷记账", "LayoutGrid") {
-                s.question =
-                    Question(
-                        "日账 · 随手记",
-                        "长按桌面空白处，找到小组件或桌面工具，搜索「日账」。支持查看今日支出和预算，拉宽后可直接打开截图和语音记账。锁屏入口由系统决定。",
-                        "知道了",
-                    ) {}
+                s.ask(
+                    "日账 · 随手记",
+                    "长按桌面空白处，找到小组件或桌面工具，搜索「日账」。支持查看今日支出和预算，拉宽后可直接打开截图和语音记账。锁屏入口由系统决定。",
+                    "知道了",
+                ) {}
             }
         }
         Gap()
@@ -82,7 +83,11 @@ fun SettingsScreen() {
         CardBox {
             Option("导入与导出", "备份 · 恢复", "ArrowDownUp") { s.open("exchange") }
             Line(58)
-            Option("月度预算", if (b.budget > 0) money(b.budget, b.hidden) else "未设置", "ChartPie") {
+            MoneyOption(
+                "月度预算",
+                if (b.budget > 0) money(b.budget, b.hidden) else "未设置",
+                "ChartPie",
+            ) {
                 s.budgetDialog()
             }
             Line(58)
@@ -193,12 +198,11 @@ fun SettingsScreen() {
             ) {
                 T("音量", 15)
                 Space(12)
-                Slider(
+                VolumeTrack(
                     volume,
-                    { volume = it },
-                    Modifier.weight(1f),
-                    valueRange = 0f..100f,
-                    onValueChangeFinished = { s.patch("effectVolume" to volume.roundToInt()) },
+                    onValue = { volume = it },
+                    modifier = Modifier.weight(1f),
+                    onCommit = { s.patch("effectVolume" to it.roundToInt()) },
                 )
                 T(
                     "${volume.roundToInt()}%",
@@ -268,14 +272,14 @@ fun BooksScreen() {
                         )
                     }
                     IconTap("Pencil", "重命名账本", ink = pal.tint, size = 19) {
-                        s.input = Input("重命名账本", info.name) { s.switchBook(info.id, it) }
+                        s.prompt("重命名账本", info.name) { s.switchBook(info.id, it) }
                     }
                 }
             }
             Gap(9)
         }
         CTA("＋  新建账本", secondary = true) {
-            s.input = Input("新建账本", hint = "账本名称") { s.switchBook(null, it) }
+            s.prompt("新建账本", hint = "账本名称") { s.switchBook(null, it) }
         }
         Hint("各账本的流水、账户、预算、自动备份和音效设置独立保存。新账本从零开始。")
     }
@@ -292,11 +296,11 @@ fun OverviewScreen() {
             Line()
             Option("流水", "${b.rows.size} 笔") { s.open("list", item = ListFilter("全部账单")) }
             Line()
-            Option("总支出", money(totals.expense, b.hidden))
+            MoneyOption("总支出", money(totals.expense, b.hidden))
             Line()
-            Option("总收入", money(totals.income, b.hidden))
+            MoneyOption("总收入", money(totals.income, b.hidden))
             Line()
-            Option("净收支", money(totals.net, b.hidden))
+            MoneyOption("净收支", money(totals.net, b.hidden))
         }
         Gap()
         Section("分类")

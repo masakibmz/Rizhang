@@ -48,11 +48,9 @@ private fun RzState.readTable(
                             }
                             if (choice.startsWith("使用")) runJob({ fetchRate(code) }) { apply(it) }
                             else
-                                input =
-                                    Input("1 $code 可换多少人民币", hint = "最多 8 位小数", numeric = true) { v
-                                        ->
-                                        apply(Rate.parse(v))
-                                    }
+                                prompt("1 $code 可换多少人民币", hint = "最多 8 位小数", numeric = true) { v ->
+                                    apply(Rate.parse(v))
+                                }
                         }
                     )
                 } else error(err)
@@ -122,18 +120,17 @@ fun ExchangeScreen(mode: String) {
                         preferences.edit().putLong("cursor.$id", cursor).apply()
                     }
                     if (selected == "new" && exported.isNotEmpty() && s.book === snapshot) {
-                        s.question =
-                            Question("已成功导出", "在钱迹核对后再标记，标记的记录下次不会重复导出。", "标记已回导") {
-                                val ids = exported.map { it.id }.toSet()
-                                s.change("标记已保存") {
-                                    updatedRows(
-                                        rows.map {
-                                            if (it.id in ids) it.data.patched("sent" to now())
-                                            else it.data
-                                        }
-                                    )
-                                }
+                        s.ask("已成功导出", "在钱迹核对后再标记，标记的记录下次不会重复导出。", "标记已回导") {
+                            val ids = exported.map { it.id }.toSet()
+                            s.change("标记已保存") {
+                                updatedRows(
+                                    rows.map {
+                                        if (it.id in ids) it.data.patched("sent" to now())
+                                        else it.data
+                                    }
+                                )
                             }
+                        }
                     } else s.say("文件已导出并通过回读核对")
                 }
             }
@@ -365,8 +362,10 @@ fun ImportScreen(review: ImportReview) {
                     val old = b.byId[r.id] ?: continue
                     Column(Modifier.padding(14.dp)) {
                         T(r.day + "  " + r.label, 15, pal.ink, Semi)
-                        T("本机 ${money(old.amount,b.hidden)} · ${old.note}", 13, pal.muted)
-                        T("文件 ${money(r.amount,b.hidden)} · ${r.note}", 13, pal.muted)
+                        AmountText("本机 " + money(old.amount, b.hidden), 13, pal.muted, Medium)
+                        if (old.note.isNotBlank()) T(old.note, 13, pal.muted)
+                        AmountText("文件 " + money(r.amount, b.hidden), 13, pal.muted, Medium)
+                        if (r.note.isNotBlank()) T(r.note, 13, pal.muted)
                     }
                     Line()
                 }
@@ -376,12 +375,12 @@ fun ImportScreen(review: ImportReview) {
             val total = review.rows.sumBills()
             Gap()
             CardBox {
-                Option("新增支出", money(total.expense, b.hidden))
-                Option("新增收入", money(total.income, b.hidden))
+                MoneyOption("新增支出", money(total.expense, b.hidden))
+                MoneyOption("新增收入", money(total.income, b.hidden))
             }
             Section("新增预览")
             CardBox {
-                for (r in review.rows.take(12)) Option(
+                for (r in review.rows.take(12)) MoneyOption(
                     r.day + " · " + r.label,
                     money(r.amount, b.hidden),
                 )
@@ -396,7 +395,7 @@ fun ImportScreen(review: ImportReview) {
             }
         CTA(label) {
             if (backup != null || packet != null || replace)
-                s.question = Question("$label？", review.summary, label, replace) { commit() }
+                s.ask("$label？", review.summary, label, replace) { commit() }
             else commit()
         }
     }

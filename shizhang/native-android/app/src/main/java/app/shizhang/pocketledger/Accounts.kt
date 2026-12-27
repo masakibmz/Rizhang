@@ -36,6 +36,8 @@ fun AccountEditor(existing: String) {
     val b = bk
     val editing = existing.isNotEmpty()
     val old = b.wallet.dict(existing)
+    val protectAmount = b.hidden && editing && b.balance(existing) != null
+    val protectLimit = b.hidden && editing && old.has("creditLimit")
     var title by rememberPage("title") { mutableStateOf(b.accountName(existing)) }
     var kind by
         rememberPage("kind") { mutableIntStateOf(if (editing) b.accountType(existing) else 0) }
@@ -43,6 +45,7 @@ fun AccountEditor(existing: String) {
         rememberPage("amount") {
             mutableStateOf(
                 b.balance(existing)
+                    ?.takeUnless { protectAmount }
                     ?.let { decimal(if (b.isCredit(existing)) -it else it) }
                     .orEmpty()
             )
@@ -51,7 +54,9 @@ fun AccountEditor(existing: String) {
     var issuer by rememberPage("issuer") { mutableStateOf(old.str("issuer")) }
     var limit by
         rememberPage("limit") {
-            mutableStateOf(old.long("creditLimit").takeIf { it > 0 }?.let(::decimal).orEmpty())
+            mutableStateOf(
+                old.long("creditLimit").takeIf { !protectLimit && it > 0 }?.let(::decimal).orEmpty()
+            )
         }
     var closeDay by
         rememberPage("closeDay") {
@@ -73,7 +78,8 @@ fun AccountEditor(existing: String) {
         }
     val credit = kind == 2 || kind == 4
     val value =
-        if (amount.isBlank()) null
+        if (protectAmount) b.balance(existing)
+        else if (amount.isBlank()) null
         else
             parseCents(amount.removePrefix("-"))?.let {
                 if (credit && !amount.startsWith("-")) -it else it
@@ -165,6 +171,10 @@ fun AccountEditor(existing: String) {
                         show = { s.typeName(it.toInt()) },
                     ) {
                         val was = kind == 2 || kind == 4
+                        if ((protectAmount || protectLimit) && was != (it == "2" || it == "4")) {
+                            s.say("请先显示金额，再切换资产和信用账户")
+                            return@Choice
+                        }
                         kind = it.toInt()
                         issuer = ""
                         if (was != (kind == 2 || kind == 4)) amount = ""
@@ -203,10 +213,12 @@ fun AccountEditor(existing: String) {
         }
         Hint("卡片币种只改变卡面显示。交易汇率请在记账时设置。")
         Section(if (credit) "总待还（元）" else "当前余额（元）")
-        Field(amount, "可以留空，稍后校准", number = true) { amount = it }
+        if (protectAmount) HiddenValue("余额")
+        else Field(amount, "可以留空，稍后校准", number = true) { amount = it }
         if (credit) {
             Hint("填写实际待还，不填可用额度。已有溢缴款可在账户详情中校准。")
-            Field(limit, "信用额度（可选）", number = true) { limit = it }
+            if (protectLimit) HiddenValue("信用额度")
+            else Field(limit, "信用额度（可选）", number = true) { limit = it }
             Gap()
             CardBox {
                 Toggle("自动账期", cycle, "账单日当日的消费计入本期") { cycle = it }
@@ -247,6 +259,12 @@ fun AccountEditor(existing: String) {
         Gap(18)
         CTA("保存账户") { save() }
     }
+}
+
+@Composable
+private fun HiddenValue(label: String) {
+    val s = rz
+    CardBox(radius = 14) { Option(label, "金额已隐藏", "EyeOff") { s.say("请先在钱包显示金额，再编辑已有数值") } }
 }
 
 @Composable
@@ -339,16 +357,15 @@ fun CoverScreen(pick: CoverPick) {
 }
 
 fun RzState.removeAccount(key: String) {
-    question =
-        Question("移出「${book.accountName(key)}」？", "历史流水会保留，可以在设置中恢复账户。", "移出", true) {
-            change(
-                "账户已移出",
-                back = stack.lastOrNull()?.name == "accountInfo",
-                after = { sounds.play(3, book) },
-            ) {
-                setRemoved(key, true)
-            }
+    ask("移出「${book.accountName(key)}」？", "历史流水会保留，可以在设置中恢复账户。", "移出", true) {
+        change(
+            "账户已移出",
+            back = stack.lastOrNull()?.name == "accountInfo",
+            after = { sounds.play(3, book) },
+        ) {
+            setRemoved(key, true)
         }
+    }
 }
 
 @Composable
@@ -361,20 +378,19 @@ fun AccountDetail(key: String) {
     val cycles = remember(b, key) { b.cycles(key) }
     val due = cycles.filter { it.end <= LocalDate.now() }.sumOf { it.remaining }
     fun calibrate() {
-        s.input =
-            Input(
-                if (credit) "实际待还（元）" else "实际余额（元）",
-                if (b.hidden) "" else value?.let { decimal(if (credit) -it else it) }.orEmpty(),
-                "按当前实际金额校准",
-                true,
-            ) { raw ->
-                val amount = parseCents(raw.removePrefix("-"))
-                if (amount == null || !credit && raw.startsWith("-")) s.say("请输入正确金额")
-                else
-                    s.change("已校准，不计入收支") {
-                        calibrate(key, if (credit && !raw.startsWith("-")) -amount else amount)
-                    }
-            }
+        s.prompt(
+            if (credit) "实际待还（元）" else "实际余额（元）",
+            if (b.hidden) "" else value?.let { decimal(if (credit) -it else it) }.orEmpty(),
+            "按当前实际金额校准",
+            true,
+        ) { raw ->
+            val amount = parseCents(raw.removePrefix("-"))
+            if (amount == null || !credit && raw.startsWith("-")) s.say("请输入正确金额")
+            else
+                s.change("已校准，不计入收支") {
+                    calibrate(key, if (credit && !raw.startsWith("-")) -amount else amount)
+                }
+        }
     }
     SheetPage(b.accountName(key), "编辑", { s.open("account", key) }) {
         Pass(key, Modifier.fillMaxWidth())
@@ -404,7 +420,7 @@ fun AccountDetail(key: String) {
         }
         Gap()
         CardBox {
-            Option(
+            MoneyOption(
                 if (credit) "待还金额" else "实际余额",
                 value?.let { money(if (credit) -it else it, b.hidden) } ?: "未填写",
                 "ChartSpline",
@@ -413,11 +429,13 @@ fun AccountDetail(key: String) {
             }
             if (!credit && (b.held[key] ?: 0) > 0) {
                 Line()
-                Option("目标留存", money(b.held[key] ?: 0, b.hidden), "PiggyBank") { s.open("goals") }
+                MoneyOption("目标留存", money(b.held[key] ?: 0, b.hidden), "PiggyBank") {
+                    s.open("goals")
+                }
             }
             if (credit && b.wallet.dict(key).long("creditLimit") > 0) {
                 Line()
-                Option("信用额度", money(b.wallet.dict(key).long("creditLimit"), b.hidden))
+                MoneyOption("信用额度", money(b.wallet.dict(key).long("creditLimit"), b.hidden))
             }
             Line()
             Toggle("计入净资产", key !in b.excluded) { enabled ->
@@ -433,32 +451,31 @@ fun AccountDetail(key: String) {
                 if (cycles.isEmpty()) Option("本期待还", "暂无已记账期")
                 cycles.asReversed().take(12).forEachIndexed { i, c ->
                     if (i > 0) Line()
-                    Option(
+                    MoneyOption(
                         if (c.end > LocalDate.now()) "未出账" else "${c.due} 到期",
                         if (c.remaining == 0L) "已结清" else money(c.remaining, b.hidden),
                     ) {
-                        s.question =
-                            Question(
-                                "${c.end} 账期",
-                                "账单金额 ${money(c.amount,b.hidden)}\n已还 ${money(c.paid,b.hidden)}\n剩余 ${money(c.remaining,b.hidden)}",
-                                "记还款",
-                            ) {
-                                s.entry(
-                                    Draft(
-                                        Bill(
-                                            type = "还款",
-                                            category = "",
-                                            to = key,
-                                            from =
-                                                b.accounts
-                                                    .firstOrNull { it != key && !b.isCredit(it) }
-                                                    .orEmpty(),
-                                            amount = if (b.hidden) 0 else c.remaining,
-                                            data = json("statementID" to "auto:${c.end}"),
-                                        )
+                        s.ask(
+                            "${c.end} 账期",
+                            "账单金额 ${money(c.amount,b.hidden)}\n已还 ${money(c.paid,b.hidden)}\n剩余 ${money(c.remaining,b.hidden)}",
+                            "记还款",
+                        ) {
+                            s.entry(
+                                Draft(
+                                    Bill(
+                                        type = "还款",
+                                        category = "",
+                                        to = key,
+                                        from =
+                                            b.accounts
+                                                .firstOrNull { it != key && !b.isCredit(it) }
+                                                .orEmpty(),
+                                        amount = if (b.hidden) 0 else c.remaining,
+                                        data = json("statementID" to "auto:${c.end}"),
                                     )
                                 )
-                            }
+                            )
+                        }
                     }
                 }
             }
@@ -477,7 +494,7 @@ fun AccountDetail(key: String) {
             Section("校准记录")
             CardBox {
                 adjustments.take(15).forEach {
-                    Option(it.str("date").take(10), money(it.long("delta"), b.hidden))
+                    MoneyOption(it.str("date").take(10), money(it.long("delta"), b.hidden))
                 }
             }
         }
@@ -555,7 +572,12 @@ fun AccountManager() {
                         Space(9)
                         Column(Modifier.weight(1f).hit { s.open("account", key) }) {
                             T(b.accountName(key), 16, pal.ink, Semi)
-                            T(b.funds(key)?.let { money(it, b.hidden) } ?: "未填写", 13, pal.muted)
+                            AmountText(
+                                b.funds(key)?.let { money(it, b.hidden) } ?: "未填写",
+                                13,
+                                pal.muted,
+                                Medium,
+                            )
                         }
                         IconTap(
                             if (key in b.hiddenCards) "EyeOff" else "Eye",

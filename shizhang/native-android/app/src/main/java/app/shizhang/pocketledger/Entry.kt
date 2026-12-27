@@ -98,13 +98,9 @@ fun RzState.chooseAccount(
             title,
             (if (optional) listOf("") else emptyList()) + all + add,
             selected,
-            show = {
-                if (it == add) add
-                else if (it == "") "未指定账户"
-                else
-                    book.accountName(it) +
-                        "   " +
-                        (book.funds(it)?.let { v -> money(v, book.hidden) } ?: "")
+            show = { if (it == add) add else if (it == "") "未指定账户" else book.accountName(it) },
+            amount = {
+                if (it in all) book.funds(it)?.let { v -> money(v, book.hidden) }.orEmpty() else ""
             },
             mark = { if (it in all) book.wallet.dict(it).str("issuer").ifEmpty { it } else "" },
         ) {
@@ -179,14 +175,13 @@ fun CategorySelector(spec: CategoryPick) {
                         .any { it.contains(query, true) }
             }
     fun addCategory() {
-        s.input =
-            Input(if (child) "新增二级分类" else "新增分类", hint = "分类名称") { v ->
-                if (v.length !in 1..24 || v in options) s.say("请输入不重复的分类名")
-                else
-                    s.change("已添加", back = true, after = { spec.apply(v) }) {
-                        raw.patched(field to raw.dict(field).patched(scope to (extra + v).array()))
-                    }
-            }
+        s.prompt(if (child) "新增二级分类" else "新增分类", hint = "分类名称") { v ->
+            if (v.length !in 1..24 || v in options) s.say("请输入不重复的分类名")
+            else
+                s.change("已添加", back = true, after = { spec.apply(v) }) {
+                    raw.patched(field to raw.dict(field).patched(scope to (extra + v).array()))
+                }
+        }
     }
     fun edit(key: String) {
         val name = b.categoryName(spec.kind, spec.parent, key)
@@ -203,19 +198,17 @@ fun CategorySelector(spec: CategoryPick) {
                     )
                 }
                 if (v == "重命名")
-                    s.input =
-                        Input("重命名分类", name) { new ->
-                            if (
-                                new.isBlank() ||
-                                    new.length > 24 ||
-                                    options.any {
-                                        it != key &&
-                                            b.categoryName(spec.kind, spec.parent, it) == new
-                                    }
-                            )
-                                s.say("名称无效或已存在")
-                            else save(prefs.dict(key).patched("name" to new))
-                        }
+                    s.prompt("重命名分类", name) { new ->
+                        if (
+                            new.isBlank() ||
+                                new.length > 24 ||
+                                options.any {
+                                    it != key && b.categoryName(spec.kind, spec.parent, it) == new
+                                }
+                        )
+                            s.say("名称无效或已存在")
+                        else save(prefs.dict(key).patched("name" to new))
+                    }
                 else save(prefs.dict(key).patched("removed" to !hidden))
             }
         )
@@ -300,6 +293,7 @@ fun EntryScreen(draft: Draft) {
             mutableStateOf(if (initial.amount > 0) decimal(initial.original) else "")
         }
     var replace by rememberPage("replace") { mutableStateOf(initial.amount > 0) }
+    val maskedPrefill = b.hidden && replace && draft.source.isEmpty()
     var currency by rememberPage("currency") { mutableStateOf(initial.currency) }
     var quote by rememberPage("quote") { mutableStateOf(initial.rate) }
     var quoteStatus by
@@ -396,15 +390,14 @@ fun EntryScreen(draft: Draft) {
                 if (action.startsWith("刷新")) requestRate(currency)
                 else {
                     request++
-                    s.input =
-                        Input("设置 $currency 汇率", quote?.text().orEmpty(), "最多 8 位小数", true) { v ->
-                            val new = Rate.parse(v)
-                            if (new == null) s.say("请输入有效汇率")
-                            else {
-                                quote = new
-                                quoteStatus = "手动"
-                            }
+                    s.prompt("设置 $currency 汇率", quote?.text().orEmpty(), "最多 8 位小数", true) { v ->
+                        val new = Rate.parse(v)
+                        if (new == null) s.say("请输入有效汇率")
+                        else {
+                            quote = new
+                            quoteStatus = "手动"
                         }
+                    }
                 }
             }
         )
@@ -432,23 +425,23 @@ fun EntryScreen(draft: Draft) {
                                 row = row.copy(flag = if (it == "正常计入") "" else it)
                             }
                         )
-                    "标签" -> s.input = Input("标签", row.tags) { row = row.copy(tags = it) }
+                    "标签" -> s.prompt("标签", row.tags) { row = row.copy(tags = it) }
                     "不指定账户" -> {
                         row = row.copy(from = "")
                         picked = true
                     }
-                    else ->
-                        s.input =
-                            Input(
-                                "$name（$currency）",
-                                decimal(if (name == "手续费") fee else coupon),
-                                "金额填实付",
-                                true,
-                            ) {
-                                val value = parseCents(it.ifBlank { "0" })
-                                if (value == null) s.say("请输入有效金额")
-                                else if (name == "手续费") fee = value else coupon = value
-                            }
+                    else -> {
+                        val prior = if (name == "手续费") fee else coupon
+                        if (b.hidden && draft.edit && prior != 0L) {
+                            s.say("请先显示金额，再修改已有$name")
+                            return@Choice
+                        }
+                        s.prompt("$name（$currency）", decimal(prior), "金额填实付", true) {
+                            val value = parseCents(it.ifBlank { "0" })
+                            if (value == null) s.say("请输入有效金额")
+                            else if (name == "手续费") fee = value else coupon = value
+                        }
+                    }
                 }
             }
         )
@@ -529,7 +522,7 @@ fun EntryScreen(draft: Draft) {
             }
             return
         }
-        val old = if (replace && key != "删除") "" else digits
+        val old = if (replace && (maskedPrefill || key != "删除")) "" else digits
         replace = false
         val next =
             when (key) {
@@ -540,7 +533,9 @@ fun EntryScreen(draft: Draft) {
             }
         if (next.isEmpty() || parseCents(next) != null) digits = next
     }
-    val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val ime =
+        s.sheets.layers.lastOrNull() === LocalRoute.current &&
+            WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize()) {
         SheetHeader(
             if (types.size == 1) types.first() else "记一笔",
@@ -562,6 +557,7 @@ fun EntryScreen(draft: Draft) {
             // The numeric keyboard must retain real hit areas on short displays.
             // Compress the quick categories first, then let very short windows scroll.
             val compact = maxHeight < 550.dp
+            val priceWidth = (maxWidth - 126.dp).coerceAtLeast(1.dp)
             val height =
                 maxOf(
                     maxHeight,
@@ -584,7 +580,7 @@ fun EntryScreen(draft: Draft) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.weight(.93f)
+                            Modifier.weight(1f)
                                 .clip(round(15))
                                 .then(
                                     if (!row.move && row.ref.isBlank()) Modifier.hit { selectSub() }
@@ -595,23 +591,22 @@ fun EntryScreen(draft: Draft) {
                         ) {
                             Tile(row.label, if (compact) 34 else 39, row.category)
                             Space()
-                            T(b.label(row), 16, pal.ink, Semi, Modifier.weight(1f, false))
+                            val label = b.label(row)
+                            if (label.length <= 4)
+                                FitLabel(label, 16, pal.ink, Semi, Modifier.weight(1f, false))
+                            else T(label, 16, pal.ink, Semi, Modifier.weight(1f, false))
                             if (!row.move && row.ref.isBlank()) Glyph("ChevronDown", 16)
                         }
-                        val figure = digits.ifEmpty { "0" }.let { if ('.' in it) it else "$it.00" }
+                        val figure =
+                            if (maskedPrefill) "••••"
+                            else digits.ifEmpty { "0" }.let { if ('.' in it) it else "$it.00" }
                         val price = (if (currency == BASE) "¥" else "$currency ") + figure
-                        T(
+                        AmountText(
                             price,
-                            when {
-                                price.length > 12 -> 19
-                                price.length > 9 -> 25
-                                price.length > 7 -> 30
-                                compact -> 31
-                                else -> 38
-                            },
+                            if (compact) 31 else 38,
                             if (digits.isBlank()) pal.muted else pal.bill(row),
                             Heavy,
-                            Modifier.weight(1.28f),
+                            Modifier.widthIn(max = priceWidth),
                             TextAlign.End,
                         )
                     }
@@ -627,28 +622,30 @@ fun EntryScreen(draft: Draft) {
                                 .padding(9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            T(currency, 15, pal.tint, Semi)
+                            FitLabel(currency, 15, pal.tint, Semi, Modifier.widthIn(max = 40.dp))
                             Space(4)
                             Glyph("ChevronDown", 14, pal.tint)
                         }
-                        Spacer(Modifier.weight(1f))
+                        if (currency == BASE) Spacer(Modifier.weight(1f))
                         if (currency != BASE) {
                             val converted =
                                 runCatching { quote?.convert(parseCents(digits) ?: 0L) }.getOrNull()
                             Column(
-                                Modifier.hit("设置汇率") { rateOptions() },
+                                Modifier.weight(1f).hit("设置汇率") { rateOptions() },
                                 horizontalAlignment = Alignment.End,
                             ) {
-                                T(
+                                AmountText(
                                     converted?.let { "折合 " + money(it, b.hidden) } ?: "手动设置汇率",
                                     15,
                                     pal.ink,
                                     Semi,
+                                    Modifier.heightIn(max = 22.dp),
                                 )
-                                T(
+                                AmountText(
                                     (quote?.let { "× ${it.text()} · " } ?: "") + quoteStatus,
                                     12,
                                     pal.muted,
+                                    Medium,
                                 )
                             }
                             Glyph(
@@ -680,10 +677,17 @@ fun EntryScreen(draft: Draft) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     T(parent?.let { b.label(it) } ?: "关联原单", 18, pal.ink, Semi)
                                     Gap()
-                                    T(
-                                        "支出 ${money(parent?.amount?:0,b.hidden)}    已退 ${money(b.refunded(row.ref),b.hidden)}",
+                                    AmountText(
+                                        "支出 " + money(parent?.amount ?: 0, b.hidden),
                                         15,
                                         pal.muted,
+                                        Medium,
+                                    )
+                                    AmountText(
+                                        "已退 " + money(b.refunded(row.ref), b.hidden),
+                                        15,
+                                        pal.muted,
+                                        Medium,
                                     )
                                 }
                             }
@@ -712,23 +716,13 @@ fun EntryScreen(draft: Draft) {
                                     account(false)
                                 }
                             EntryTool("Calendar", dayLabel(row.day), Modifier.weight(1.2f)) {
-                                chooseDay(context, LocalDate.parse(row.day)) {
-                                    row = row.copy(date = it.toString() + row.date.drop(10))
+                                s.chooseDay(LocalDate.parse(row.day)) {
+                                    row = row.copy(date = pickedTimestamp(row.date, date = it))
                                 }
                             }
                             EntryTool("Clock", row.time, Modifier.weight(1f)) {
-                                chooseTime(context, LocalTime.parse(row.time)) {
-                                    row =
-                                        row.copy(
-                                            date =
-                                                row.day +
-                                                    " " +
-                                                    it.format(
-                                                        java.time.format.DateTimeFormatter
-                                                            .ofPattern("HH:mm")
-                                                    ) +
-                                                    ":00"
-                                        )
+                                s.chooseTime(LocalTime.parse(row.time)) {
+                                    row = row.copy(date = pickedTimestamp(row.date, time = it))
                                 }
                             }
                         }
@@ -798,7 +792,8 @@ private fun EntryTool(
     ) {
         Glyph(icon, 17, if (icon == "Mic" || icon == "ScanText") pal.tint else pal.muted)
         Space(5)
-        T(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
+        if (label.length <= 8) FitLabel(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
+        else T(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
     }
 }
 
@@ -835,7 +830,9 @@ private fun TransferPanel(
                         Gap(3)
                         T(b.accountName(key).ifBlank { "请选择账户" }, 18, pal.ink, Semi)
                     }
-                    b.funds(key)?.let { Amount(it, 15, pal.muted, Modifier.widthIn(max = 112.dp)) }
+                    b.funds(key)?.let {
+                        Amount(it, 15, pal.muted, Modifier.weight(1.15f), TextAlign.End)
+                    }
                     Glyph("ChevronRight", 19, pal.muted)
                 }
                 if (i == 0) Line()
@@ -844,7 +841,7 @@ private fun TransferPanel(
         if (r.type == "转账")
             IconTap("ArrowDown", "切换转账方向", ink = pal.tint, fill = pal.soft, click = reverse)
         else
-            T(
+            AmountText(
                 if (fee > 0) "手续费 " + money(fee, b.hidden) else "仅记账，不实际扣款",
                 13,
                 pal.muted,
@@ -897,13 +894,16 @@ private fun CategoryGrid(
                             if (key.isBlank()) Glyph("LayoutGrid", size - 1, pal.tint)
                             else Tile(key, size)
                             Gap(if (height > 55.dp) 4 else 2)
-                            T(
-                                if (key == "") "全部分类" else b.categoryName(r.kind, "", key),
-                                if (height < 56.dp) 11 else 12,
-                                if (current || key == "") pal.tint else pal.ink,
-                                if (current) Bold else Medium,
-                                Modifier.padding(horizontal = 1.dp),
-                            )
+                            val label = if (key == "") "全部分类" else b.categoryName(r.kind, "", key)
+                            if (label.length <= 5)
+                                FitLabel(
+                                    label,
+                                    if (height < 56.dp) 11 else 12,
+                                    if (current || key == "") pal.tint else pal.ink,
+                                    if (current) Bold else Medium,
+                                    Modifier.padding(horizontal = 1.dp),
+                                )
+                            else T(label, 12, if (current) pal.tint else pal.ink, Medium)
                         }
                     }
                     repeat(cols - line.size) { Spacer(Modifier.weight(1f)) }
@@ -949,7 +949,7 @@ private fun Keypad(modifier: Modifier, press: (String) -> Unit) {
                     ) {
                         if (label == "删除") Glyph("Delete", 23, ink, description = label)
                         else
-                            T(
+                            FitLabel(
                                 label,
                                 if (ok || label == "清空") 17 else 24,
                                 ink,

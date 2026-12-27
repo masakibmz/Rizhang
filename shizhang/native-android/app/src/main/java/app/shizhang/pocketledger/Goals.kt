@@ -29,30 +29,27 @@ fun GoalsScreen() {
     val s = rz
     val b = bk
     fun create() {
-        s.input =
-            Input("新建存钱目标", hint = "给目标起个名字") { name ->
-                if (name.length !in 1..32 || b.goals.any { it.str("name") == name })
-                    s.say("请输入不重复的名称")
-                else
-                    s.input =
-                        Input("目标金额（元）", hint = "留空表示不限金额", numeric = true) { value ->
-                            val target = parseCents(value.ifEmpty { "0" })
-                            if (target == null) s.say("金额格式不正确")
-                            else {
-                                val id = uuid()
-                                val goal =
-                                    json(
-                                        "id" to id,
-                                        "name" to name,
-                                        "target" to target,
-                                        "createdAt" to now(),
-                                    )
-                                s.change("已创建目标", after = { s.open("goal", id) }) {
-                                    raw.patched("savingGoals" to (listOf(goal) + goals).array())
-                                }
-                            }
+        s.prompt("新建存钱目标", hint = "给目标起个名字") { name ->
+            if (name.length !in 1..32 || b.goals.any { it.str("name") == name }) s.say("请输入不重复的名称")
+            else
+                s.prompt("目标金额（元）", hint = "留空表示不限金额", numeric = true) { value ->
+                    val target = parseCents(value.ifEmpty { "0" })
+                    if (target == null) s.say("金额格式不正确")
+                    else {
+                        val id = uuid()
+                        val goal =
+                            json(
+                                "id" to id,
+                                "name" to name,
+                                "target" to target,
+                                "createdAt" to now(),
+                            )
+                        s.change("已创建目标", after = { s.open("goal", id) }) {
+                            raw.patched("savingGoals" to (listOf(goal) + goals).array())
                         }
-            }
+                    }
+                }
+        }
     }
     SheetPage("存钱目标", "新建", { create() }) {
         CardBox {
@@ -82,12 +79,9 @@ fun GoalsScreen() {
                     Column(Modifier.weight(1f)) {
                         T(goal.str("name"), 17, pal.ink, Semi)
                         Gap(4)
-                        T(
-                            money(saved, b.hidden) +
-                                (if (target > 0) " / " + money(target, b.hidden) else ""),
-                            15,
-                            pal.muted,
-                        )
+                        Amount(saved, 15, pal.muted)
+                        if (target > 0)
+                            AmountText("目标 " + money(target, b.hidden), 14, pal.muted, Medium)
                         if (target > 0 && !b.hidden) {
                             Gap(9)
                             Progress(saved, target)
@@ -128,40 +122,33 @@ fun GoalDetail(id: String) {
             .groupBy { it.str("account") }
             .mapValues { (_, events) -> events.sumOf { it.long("delta") } }
     val cycles = listOf("仅一次", "每天", "每周", "每月")
-    val context = LocalContext.current
     fun move(take: Boolean) {
         val options = if (take) available.filterValues { it > 0 }.keys.toList() else sources
         if (options.isEmpty()) {
             if (take) s.say("还没有可以取回的金额")
-            else
-                s.question =
-                    Question("请先添加来源账户", "可从现金、储蓄卡或电子钱包等账户存入。", "添加账户") { s.open("account") }
+            else s.ask("请先添加来源账户", "可从现金、储蓄卡或电子钱包等账户存入。", "添加账户") { s.open("account") }
             return
         }
         s.choose(
             Choice(
                 if (take) "选择取回账户" else "选择来源账户",
                 options,
-                show = {
-                    b.accountName(it) +
-                        "   " +
-                        money((if (take) available[it] else b.funds(it)) ?: 0, b.hidden)
-                },
+                show = b::accountName,
+                amount = { money((if (take) available[it] else b.funds(it)) ?: 0, b.hidden) },
                 mark = { it },
             ) { key ->
-                s.input =
-                    Input(if (take) "取回金额（元）" else "存入金额（元）", numeric = true) { text ->
-                        val n = parseCents(text)
-                        if (n == null || n <= 0) s.say("请填写有效金额")
-                        else
-                            s.change(
-                                if (take) "已取回" else "已存入",
-                                undoable = true,
-                                after = { if (!take) s.sounds.play(1, s.book) },
-                            ) {
-                                goalChange(id, key, if (take) -n else n)
-                            }
-                    }
+                s.prompt(if (take) "取回金额（元）" else "存入金额（元）", numeric = true) { text ->
+                    val n = parseCents(text)
+                    if (n == null || n <= 0) s.say("请填写有效金额")
+                    else
+                        s.change(
+                            if (take) "已取回" else "已存入",
+                            undoable = true,
+                            after = { if (!take) s.sounds.play(1, s.book) },
+                        ) {
+                            goalChange(id, key, if (take) -n else n)
+                        }
+                }
             }
         )
     }
@@ -171,40 +158,39 @@ fun GoalDetail(id: String) {
             return
         }
         s.chooseAccount("", false, title = "计划来源", preferred = sources) { key ->
-            s.input =
-                Input("每次存入（元）", numeric = true) { text ->
-                    val n = parseCents(text)
-                    if (n == null || n <= 0) s.say("请填写有效金额")
-                    else
-                        s.choose(
-                            Choice("执行周期", cycles) { choice ->
-                                chooseDay(context, LocalDate.now()) { day ->
-                                    chooseTime(context, LocalTime.now()) { time ->
-                                        val first = day.atTime(time)
-                                        if (first < LocalDateTime.now().minusMinutes(1))
-                                            s.say("请选择当前或未来的时间")
-                                        else {
-                                            val start = first.format(timestamp)
-                                            val p =
-                                                json(
-                                                    "id" to uuid(),
-                                                    "goal" to id,
-                                                    "account" to key,
-                                                    "amount" to n,
-                                                    "cycle" to cycles.indexOf(choice),
-                                                    "enabled" to true,
-                                                    "first" to start,
-                                                    "next" to start,
-                                                )
-                                            s.change("计划已保存", after = { s.tick() }) {
-                                                raw.patched("savingPlans" to (plans + p).array())
-                                            }
+            s.prompt("每次存入（元）", numeric = true) { text ->
+                val n = parseCents(text)
+                if (n == null || n <= 0) s.say("请填写有效金额")
+                else
+                    s.choose(
+                        Choice("执行周期", cycles) { choice ->
+                            s.chooseDay(LocalDate.now()) { day ->
+                                s.chooseTime(LocalTime.now()) { time ->
+                                    val first = day.atTime(time)
+                                    if (first < LocalDateTime.now().minusMinutes(1))
+                                        s.say("请选择当前或未来的时间")
+                                    else {
+                                        val start = first.format(timestamp)
+                                        val p =
+                                            json(
+                                                "id" to uuid(),
+                                                "goal" to id,
+                                                "account" to key,
+                                                "amount" to n,
+                                                "cycle" to cycles.indexOf(choice),
+                                                "enabled" to true,
+                                                "first" to start,
+                                                "next" to start,
+                                            )
+                                        s.change("计划已保存", after = { s.tick() }) {
+                                            raw.patched("savingPlans" to (plans + p).array())
                                         }
                                     }
                                 }
                             }
-                        )
-                }
+                        }
+                    )
+            }
         }
     }
     fun options() {
@@ -213,40 +199,41 @@ fun GoalDetail(id: String) {
                 if (choice == "删除目标") {
                     if (saved != 0L) s.say("请先取回已存金额")
                     else
-                        s.question =
-                            Question("删除目标？", "相关计划也会移除，原有账户余额不变。", "删除", true) {
-                                s.change("目标已删除", back = true) {
-                                    raw.patched(
-                                        "savingGoals" to
-                                            goals.filterNot { it.str("id") == id }.array(),
-                                        "savingPlans" to
-                                            plans.filterNot { it.str("goal") == id }.array(),
-                                    )
-                                }
+                        s.ask("删除目标？", "相关计划也会移除，原有账户余额不变。", "删除", true) {
+                            s.change("目标已删除", back = true) {
+                                raw.patched(
+                                    "savingGoals" to goals.filterNot { it.str("id") == id }.array(),
+                                    "savingPlans" to
+                                        plans.filterNot { it.str("goal") == id }.array(),
+                                )
                             }
+                        }
                 } else {
                     val name = choice == "重命名"
-                    s.input =
-                        Input(
-                            choice,
-                            if (name) spec.str("name") else decimal(target),
-                            numeric = !name,
-                        ) { raw ->
-                            val n = parseCents(raw)
-                            if (name && raw.isBlank() || !name && (n == null || n in 1 until saved))
-                                s.say("请核对名称或金额")
-                            else
-                                s.patch(
-                                    "savingGoals" to
-                                        b.goals
-                                            .map {
-                                                if (it.str("id") != id) it
-                                                else if (name) it.patched("name" to raw)
-                                                else it.patched("target" to n)
-                                            }
-                                            .array()
-                                )
-                        }
+                    if (!name && b.hidden && target > 0) {
+                        s.say("请先显示金额，再编辑已有目标金额")
+                        return@Choice
+                    }
+                    s.prompt(
+                        choice,
+                        if (name) spec.str("name") else decimal(target),
+                        numeric = !name,
+                    ) { raw ->
+                        val n = parseCents(raw)
+                        if (name && raw.isBlank() || !name && (n == null || n in 1 until saved))
+                            s.say("请核对名称或金额")
+                        else
+                            s.patch(
+                                "savingGoals" to
+                                    b.goals
+                                        .map {
+                                            if (it.str("id") != id) it
+                                            else if (name) it.patched("name" to raw)
+                                            else it.patched("target" to n)
+                                        }
+                                        .array()
+                            )
+                    }
                 }
             }
         )
@@ -261,7 +248,7 @@ fun GoalDetail(id: String) {
                     Gap()
                     if (!b.hidden) Progress(saved, target)
                     Gap()
-                    T("目标 " + money(target, b.hidden), 14, pal.muted)
+                    AmountText("目标 " + money(target, b.hidden), 14, pal.muted, Medium)
                 }
             }
         }
@@ -277,7 +264,7 @@ fun GoalDetail(id: String) {
                 available
                     .filterValues { it > 0L }
                     .forEach { (key, value) ->
-                        Option(b.accountName(key), money(value, b.hidden), "Wallet")
+                        MoneyOption(b.accountName(key), money(value, b.hidden), "Wallet")
                     }
             }
         }
@@ -287,14 +274,13 @@ fun GoalDetail(id: String) {
         if (plans.isNotEmpty())
             CardBox {
                 for (p in plans) {
-                    val title =
-                        cycles[p.optInt("cycle")] + " · " + money(p.long("amount"), b.hidden)
+                    val title = cycles[p.optInt("cycle")]
                     val status =
                         when {
                             !p.flag("enabled") -> "已暂停"
                             else -> p.str("next").take(16)
                         }
-                    Option(title, status) {
+                    MoneyOption("$title · $status", money(p.long("amount"), b.hidden)) {
                         s.choose(
                             Choice("计划操作", listOf(if (p.flag("enabled")) "暂停" else "继续", "删除计划")) {
                                 action ->

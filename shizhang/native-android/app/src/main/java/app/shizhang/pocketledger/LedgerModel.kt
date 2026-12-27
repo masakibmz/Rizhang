@@ -102,6 +102,7 @@ fun money(cents: Long, hidden: Boolean = false, sign: Boolean = true): String {
 fun compact(cents: Long, hidden: Boolean = false) =
     when {
         hidden -> "•••"
+        abs(cents) >= 10_000_000_000L -> String.format(Locale.US, "%.1f亿", cents / 10_000_000_000.0)
         abs(cents) >= 1_000_000L -> String.format(Locale.US, "%.1f万", cents / 1_000_000.0)
         else -> BigDecimal.valueOf(cents, 2).stripTrailingZeros().toPlainString()
     }

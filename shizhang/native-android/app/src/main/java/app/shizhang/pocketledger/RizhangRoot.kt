@@ -6,26 +6,29 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import java.time.*
 import kotlin.math.*
@@ -35,7 +38,7 @@ import kotlinx.coroutines.*
 fun RizhangRoot(s: RzState) {
     val book = s.book
     val dark =
-        when (book.raw.str("theme")) {
+        when (if (s.loaded) book.raw.str("theme") else s.launchTheme) {
             "dark" -> true
             "light" -> false
             else -> isSystemInDarkTheme()
@@ -61,230 +64,228 @@ fun RizhangRoot(s: RzState) {
         )
     CompositionLocalProvider(LocalLedger provides s, LocalInk provides colors) {
         MaterialTheme(colorScheme = material) {
-            val focus = LocalFocusManager.current
-            val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            val depth = s.stack.size
-            val sheetAmount by
-                animateFloatAsState(if (depth > 0) 1f else 0f, tween(230), label = "弹层")
-            Box(Modifier.fillMaxSize().background(if (depth > 0) rgb(0x11151d) else colors.bg)) {
+            CompositionLocalProvider(
+                LocalIndication provides LedgerPress,
+                LocalOverscrollFactory provides null,
+                LocalTextSelectionColors provides
+                    TextSelectionColors(colors.tint, colors.tint.copy(.25f)),
+            ) {
+                val focus = LocalFocusManager.current
+                val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val depth = s.stack.size
+                val layers = s.sheets.layers.toList()
+                val top = layers.lastOrNull()
+                LaunchedEffect(top?.serial, top?.closing) { focus.clearFocus(force = true) }
+                val scrim = rgb(if (dark) 0x080d17 else 0x0f1729)
                 Box(
-                    Modifier.fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1f - .045f * sheetAmount
-                            scaleY = scaleX
-                            transformOrigin = TransformOrigin(.5f, .04f)
-                            shape = RoundedCornerShape((24 * sheetAmount).dp)
-                            clip = sheetAmount > .01f
-                        }
-                        .background(colors.bg)
-                        .padding(top = inset)
-                ) {
-                    when {
-                        s.readError != null ->
-                            Column(Modifier.align(Alignment.Center)) {
-                                Placeholder("已暂停写入", s.readError!!, "ShieldCheck")
-                            }
-                        !s.loaded ->
-                            CircularProgressIndicator(
-                                Modifier.align(Alignment.Center),
-                                color = colors.tint,
-                            )
-                        else -> {
-                            when (s.tab) {
-                                0 -> HomeScreen(false)
-                                1 -> HomeScreen(true)
-                                3 -> ReportScreen()
-                                4 -> WalletScreen()
-                            }
-                            BottomBar(
-                                Modifier.align(Alignment.BottomCenter)
-                                    .padding(bottom = navBar + 9.dp)
-                            )
-                        }
+                    Modifier.fillMaxSize().routeTouches(s).drawBehind {
+                        drawRect(lerp(colors.bg, rgb(0x11151d), s.sheets.coverage))
                     }
-                }
-                if (depth > 0)
+                ) {
                     Box(
                         Modifier.fillMaxSize()
-                            .background(Color.Black.copy(alpha = .3f * sheetAmount))
-                            .clickable(remember { MutableInteractionSource() }, null) { s.pop() }
-                    )
-                s.stack.forEachIndexed { i, page ->
-                    key(page.serial) {
-                        val screen = remember(page.serial) { movableContentOf { LayerBody(page) } }
-                        val position = remember { Animatable(1f) }
-                        val under = (depth - i - 1).coerceAtMost(2)
-                        val scale by animateFloatAsState(1f - under * .04f, label = "纵深")
-                        LaunchedEffect(Unit) {
-                            if (book.raw.optInt("androidMotion") == 2) position.snapTo(0f)
-                            else position.animateTo(0f, spring(.89f, 480f))
+                            .then(
+                                if (top != null || s.busy) Modifier.clearAndSetSemantics {}
+                                else Modifier
+                            )
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(scrim, alpha = .30f * s.sheets.coverage)
+                            }
+                            .graphicsLayer {
+                                val sheetAmount = s.sheets.coverage
+                                scaleX = 1f - .041f * sheetAmount
+                                scaleY = scaleX
+                                transformOrigin = TransformOrigin(.5f, .04f)
+                                shape = RoundedCornerShape((24 * sheetAmount).dp)
+                                clip = sheetAmount > 0f
+                            }
+                            .background(colors.bg)
+                            .padding(top = inset)
+                    ) {
+                        when {
+                            s.readError != null ->
+                                Column(Modifier.align(Alignment.Center)) {
+                                    Placeholder("已暂停写入", s.readError!!, "ShieldCheck")
+                                }
+                            !s.loaded -> BusyMark(Modifier.align(Alignment.Center).size(32.dp))
+                            else -> {
+                                key(s.active, s.tabSession) {
+                                    val tabs = rememberSaveableStateHolder()
+                                    tabs.SaveableStateProvider(s.tab) {
+                                        when (s.tab) {
+                                            0 -> HomeScreen(false)
+                                            1 -> HomeScreen(true)
+                                            3 -> ReportScreen()
+                                            4 -> WalletScreen()
+                                        }
+                                    }
+                                }
+                                BottomBar(
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .padding(bottom = navBar + 9.dp)
+                                )
+                            }
                         }
-                        val visibility =
-                            if (under > 0) Modifier.clearAndSetSemantics {} else Modifier
-                        Box(
-                            Modifier.fillMaxSize()
-                                .padding(top = inset + 12.dp)
-                                .graphicsLayer {
-                                    translationY =
-                                        size.height * position.value - under * 10.dp.toPx()
-                                    scaleX = scale
-                                    scaleY = scale
-                                    transformOrigin = TransformOrigin(.5f, 0f)
+                    }
+                    layers.forEachIndexed { i, page ->
+                        key(page.serial) {
+                            val motion = book.raw.optInt("androidMotion")
+                            LaunchedEffect(page.closing, motion) {
+                                val end = if (page.closing) 0f else 1f
+                                val ms =
+                                    when (motion) {
+                                        2 -> 0
+                                        1 -> 120
+                                        else -> 230
+                                    }
+                                val duration = (ms * abs(end - page.progress)).roundToInt()
+                                if (duration > 0)
+                                    animate(page.progress, end, animationSpec = tween(duration)) {
+                                        value,
+                                        _ ->
+                                        page.progress = value
+                                    }
+                                page.progress = end
+                                if (end == 0f) s.sheets.finish(page)
+                            }
+                            val visibility =
+                                if (page !== top || page.closing || s.busy)
+                                    Modifier.clearAndSetSemantics {}
+                                else Modifier
+                            val panel =
+                                when (val item = page.item) {
+                                    is DatePick ->
+                                        Modifier.height(if (item.home) 552.dp else 504.dp)
+                                    is TimePick -> Modifier.height(344.dp)
+                                    is Question,
+                                    is Input -> Modifier.wrapContentHeight()
+                                    is Choice ->
+                                        if (item.compact)
+                                            Modifier.height(
+                                                (98 + item.list.size.coerceAtLeast(2) * 59).dp
+                                            )
+                                        else Modifier.fillMaxHeight()
+                                    else -> Modifier.fillMaxHeight()
                                 }
-                                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                                .background(colors.sheet)
-                                .clickable(remember { MutableInteractionSource() }, null) {
-                                    focus.clearFocus()
-                                }
-                                .then(visibility)
+                            Box(
+                                Modifier.align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(top = inset + 12.dp)
+                                    .onGloballyPositioned { page.topY = it.positionInRoot().y }
+                                    .graphicsLayer {
+                                        var under = 0f
+                                        for (j in i + 1 until layers.size) under +=
+                                            layers[j].progress
+                                        under = under.coerceAtMost(2f)
+                                        translationY =
+                                            size.height * (1f - page.progress) -
+                                                under * 10.dp.toPx()
+                                        scaleX = 1f - under * .04f
+                                        scaleY = scaleX
+                                        transformOrigin = TransformOrigin(.5f, 0f)
+                                    }
+                                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                                    .background(colors.sheet)
+                                    .drawWithContent {
+                                        drawContent()
+                                        var cover = 0f
+                                        for (j in i + 1 until layers.size) cover =
+                                            max(cover, layers[j].progress)
+                                        if (cover > 0f) drawRect(scrim, alpha = cover * .22f)
+                                    }
+                                    .pointerInput(focus) {
+                                        detectTapGestures { focus.clearFocus() }
+                                    }
+                                    .then(visibility)
+                                    .navigationBarsPadding()
+                                    .then(if (page === top) Modifier.imePadding() else Modifier)
+                                    .then(panel)
+                            ) {
+                                LayerBody(page)
+                            }
+                        }
+                    }
+                    // Fast preferences writes don't need any visual interruption.
+                    var showProgress by remember { mutableStateOf(false) }
+                    LaunchedEffect(s.busy) {
+                        if (s.busy) delay(240)
+                        showProgress = s.busy
+                    }
+                    if (s.busy && showProgress) {
+                        BusyMark(
+                            Modifier.align(Alignment.Center)
+                                .background(colors.floating, CircleShape)
+                                .padding(14.dp)
+                                .size(28.dp)
+                        )
+                    }
+                    s.banner?.let { message ->
+                        LaunchedEffect(message.id) {
+                            if (message.undo != null && !book.raw.flag("muteSaveFeedback")) {
+                                view.performHapticFeedback(
+                                    android.view.HapticFeedbackConstants.VIRTUAL_KEY
+                                )
+                            }
+                            delay(if (message.undo == null) 3200 else 5000)
+                            if (s.banner === message) s.banner = null
+                        }
+                        Row(
+                            Modifier.align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
                                 .imePadding()
+                                .padding(bottom = if (depth > 0) 24.dp else 91.dp)
+                                .padding(horizontal = 20.dp)
+                                .shadow(8.dp, round(22))
+                                .background(colors.ink, round(22))
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            screen()
-                            if (under == 0 && position.value > .09f) {
-                                // Ignore taps during the initial slide instead of
-                                // forwarding them to controls on the prior page.
-                                Box(
-                                    Modifier.fillMaxSize().clickable(
-                                        remember { MutableInteractionSource() },
-                                        null,
-                                    ) {}
+                            T(
+                                message.text,
+                                14,
+                                colors.paper,
+                                Semi,
+                                Modifier.weight(1f, false),
+                                lines = 3,
+                            )
+                            message.undo?.let { undo ->
+                                Space(18)
+                                T(
+                                    "撤销",
+                                    15,
+                                    colors.paper,
+                                    Bold,
+                                    Modifier.hit {
+                                        s.banner = null
+                                        undo()
+                                    },
                                 )
                             }
                         }
                     }
                 }
-                if (s.busy)
-                    Box(
-                        Modifier.fillMaxSize().background(Color.Black.copy(.10f)).clickable(
-                            remember { MutableInteractionSource() },
-                            null,
-                        ) {},
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(34.dp), color = colors.tint)
+                BackHandler(enabled = s.busy || layers.isNotEmpty() || s.tab != 0) {
+                    if (!s.busy && top?.closing != true) {
+                        if (depth > 0) s.pop() else s.tab = 0
                     }
-                s.banner?.let { message ->
-                    LaunchedEffect(message.id) {
-                        if (message.undo != null && !book.raw.flag("muteSaveFeedback")) {
-                            view.performHapticFeedback(
-                                android.view.HapticFeedbackConstants.VIRTUAL_KEY
-                            )
+                }
+                LaunchedEffect(s.loaded, s.pendingRoute, s.busy) {
+                    if (s.loaded && !s.busy && s.pendingRoute.isNotBlank()) {
+                        when (val link = s.pendingRoute) {
+                            "entry" -> s.entry()
+                            "ocr",
+                            "voice" -> s.open(link)
                         }
-                        delay(if (message.undo == null) 3200 else 5000)
-                        if (s.banner === message) s.banner = null
-                    }
-                    Row(
-                        Modifier.align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .padding(bottom = if (depth > 0) 24.dp else 91.dp)
-                            .padding(horizontal = 20.dp)
-                            .shadow(8.dp, round(22))
-                            .background(colors.ink, round(22))
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        T(
-                            message.text,
-                            14,
-                            colors.paper,
-                            Semi,
-                            Modifier.weight(1f, false),
-                            lines = 3,
-                        )
-                        message.undo?.let { undo ->
-                            Space(18)
-                            T(
-                                "撤销",
-                                15,
-                                colors.paper,
-                                Bold,
-                                Modifier.hit {
-                                    s.banner = null
-                                    undo()
-                                },
-                            )
-                        }
+                        s.pendingRoute = ""
                     }
                 }
-            }
-            s.input?.let { spec -> key(spec) { InputDialog(spec) } }
-            s.question?.let { spec ->
-                Dialog(onDismissRequest = { s.question = null }) {
-                    CardBox {
-                        Column(Modifier.padding(20.dp)) {
-                            T(spec.title, 19, pal.ink, Bold, lines = 2)
-                            Gap(9)
-                            T(spec.detail, 15, pal.muted, lines = 8)
-                            Gap(20)
-                            Row {
-                                CTA("取消", Modifier.weight(1f), secondary = true) {
-                                    s.question = null
-                                }
-                                Space()
-                                CTA(spec.action, Modifier.weight(1f), danger = spec.danger) {
-                                    s.question = null
-                                    spec.confirm()
-                                }
-                            }
-                        }
+                LaunchedEffect(s.foreground, s.loaded) {
+                    while (s.loaded && s.foreground) {
+                        s.tick()
+                        delay(60_000)
                     }
-                }
-            }
-            BackHandler(enabled = s.busy || depth > 0 || s.tab != 0) {
-                if (!s.busy) {
-                    if (depth > 0) s.pop() else s.tab = 0
-                }
-            }
-            LaunchedEffect(s.loaded, s.pendingRoute, s.busy) {
-                if (s.loaded && !s.busy && s.pendingRoute.isNotBlank()) {
-                    when (val link = s.pendingRoute) {
-                        "entry" -> s.entry()
-                        "ocr",
-                        "voice" -> s.open(link)
-                    }
-                    s.pendingRoute = ""
-                }
-            }
-            LaunchedEffect(s.foreground, s.loaded) {
-                while (s.loaded && s.foreground) {
-                    s.tick()
-                    delay(60_000)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InputDialog(spec: Input) {
-    val s = rz
-    var value by remember { mutableStateOf(spec.initial) }
-    val confirmed = {
-        s.input = null
-        spec.save(value.trim())
-    }
-    Dialog(onDismissRequest = { s.input = null }) {
-        CardBox {
-            Column(Modifier.padding(18.dp)) {
-                T(spec.title, 18, pal.ink, Bold, lines = 3)
-                Gap()
-                Field(
-                    value,
-                    spec.hint,
-                    number = spec.numeric,
-                    autofocus = true,
-                    action = confirmed,
-                ) {
-                    value = it
-                }
-                Gap(16)
-                Row {
-                    CTA("取消", Modifier.weight(1f), secondary = true) { s.input = null }
-                    Space()
-                    CTA("确定", Modifier.weight(1f)) { confirmed() }
                 }
             }
         }
@@ -363,10 +364,10 @@ fun Header(
     title: String,
     showDay: Boolean = true,
     showWeek: Boolean = false,
+    yearOnly: Boolean = false,
     onDate: ((LocalDate) -> Unit)? = null,
 ) {
     val s = rz
-    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().height(66.dp).padding(start = 20.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -375,9 +376,27 @@ fun Header(
             Modifier.weight(1f)
                 .then(
                     if (showDay)
-                        Modifier.hit("选择日期") {
-                            chooseDay(context, s.day) {
-                                if (onDate != null) onDate(it) else s.day = it
+                        Modifier.hit(if (yearOnly) "选择年份" else "选择日期") {
+                            val applyDate = onDate ?: { value: LocalDate -> s.day = value }
+                            if (yearOnly) {
+                                val years =
+                                    (s.book.months.keys.map { it.take(4) } +
+                                            s.day.year.toString() +
+                                            LocalDate.now().year.toString())
+                                        .distinct()
+                                        .sortedDescending()
+                                s.choose(
+                                    Choice(
+                                        "选择年份",
+                                        years,
+                                        s.day.year.toString(),
+                                        show = { "${it}年" },
+                                    ) {
+                                        applyDate(s.day.withYear(it.toInt()))
+                                    }
+                                )
+                            } else {
+                                s.chooseDay(s.day, home = true, done = applyDate)
                             }
                         }
                     else Modifier
@@ -385,19 +404,25 @@ fun Header(
                 .height(48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T(title, 25, pal.ink, Heavy, Modifier.weight(1f, false))
+            FitLabel(title, 25, pal.ink, Heavy, Modifier.weight(1f, false))
             if (showDay) {
                 Space(3)
                 Glyph("ChevronDown", 17)
             }
             if (showWeek) {
                 Space(7)
-                T("周" + "一二三四五六日"[s.day.dayOfWeek.value - 1], 14, pal.muted, Medium)
+                FitLabel(
+                    "周" + "一二三四五六日"[s.day.dayOfWeek.value - 1],
+                    14,
+                    pal.muted,
+                    Medium,
+                    Modifier.widthIn(max = 36.dp),
+                )
             }
         }
         if (showDay && s.day != LocalDate.now()) {
             Space()
-            T(
+            FitLabel(
                 "今天",
                 14,
                 pal.tint,
@@ -405,6 +430,7 @@ fun Header(
                 Modifier.hit("回到今天") {
                         if (onDate != null) onDate(LocalDate.now()) else s.day = LocalDate.now()
                     }
+                    .widthIn(max = 48.dp)
                     .padding(6.dp),
             )
         }
@@ -423,6 +449,7 @@ fun SheetHeader(
 ) {
     val s = rz
     var drag by remember { mutableFloatStateOf(0f) }
+    val nested = LocalRoute.current !== s.sheets.layers.firstOrNull()
     Box(
         Modifier.fillMaxWidth().height(61.dp).pointerInput(Unit) {
             detectVerticalDragGestures(
@@ -441,8 +468,8 @@ fun SheetHeader(
                 .background(pal.muted.copy(.26f), CircleShape)
         )
         IconTap(
-            if (s.stack.size > 1) "ChevronLeft" else "X",
-            if (s.stack.size > 1) "返回" else "关闭",
+            if (nested) "ChevronLeft" else "X",
+            if (nested) "返回" else "关闭",
             Modifier.align(Alignment.CenterStart).padding(start = 10.dp, top = 6.dp),
             ink = pal.tint,
         ) {
@@ -452,12 +479,13 @@ fun SheetHeader(
             if (center != null) center() else T(title, 17, pal.ink, Semi)
         }
         if (onAction != null)
-            T(
+            FitLabel(
                 action,
                 16,
                 pal.tint,
                 Semi,
                 Modifier.align(Alignment.CenterEnd)
+                    .widthIn(max = 64.dp)
                     .padding(end = 8.dp, top = 6.dp)
                     .clip(round(13))
                     .hit(action) { onAction() }
@@ -491,14 +519,15 @@ fun SheetPage(
 @Composable
 fun ChoiceScreen(spec: Choice) {
     val s = rz
-    var query by remember { mutableStateOf("") }
+    val route = LocalRoute.current
+    var query by rememberPage("query") { mutableStateOf("") }
     val filtered =
         spec.list.filter {
             query.isBlank() || it.contains(query, true) || spec.show(it).contains(query, true)
         }
     Column(Modifier.fillMaxSize()) {
         SheetHeader(spec.title)
-        if (spec.list.size > 7)
+        if (!spec.compact)
             Field(
                 query,
                 "搜索${spec.title}",
@@ -512,10 +541,7 @@ fun ChoiceScreen(spec: Choice) {
                 if (i > 0) Line()
                 Row(
                     Modifier.fillMaxWidth()
-                        .hit {
-                            s.pop()
-                            spec.pick(key)
-                        }
+                        .hit { s.completeSheet(route) { spec.pick(key) } }
                         .padding(horizontal = 17.dp)
                         .height(58.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -525,6 +551,7 @@ fun ChoiceScreen(spec: Choice) {
                         Tile(mark, 32)
                         Space(12)
                     }
+                    val price = spec.amount(key)
                     T(
                         spec.show(key),
                         16,
@@ -532,6 +559,17 @@ fun ChoiceScreen(spec: Choice) {
                         Medium,
                         Modifier.weight(1f),
                     )
+                    if (price.isNotEmpty()) {
+                        Space(6)
+                        AmountText(
+                            price,
+                            14,
+                            pal.muted,
+                            Medium,
+                            Modifier.weight(1.2f),
+                            TextAlign.End,
+                        )
+                    }
                     if (key == spec.selected) Glyph("Check", 20, pal.tint)
                 }
             }
@@ -544,6 +582,10 @@ fun ChoiceScreen(spec: Choice) {
 private fun LayerBody(page: Route) {
     CompositionLocalProvider(LocalRoute provides page) {
         when (page.name) {
+            "input" -> InputSheet(page.item as Input)
+            "question" -> QuestionSheet(page.item as Question)
+            "date" -> DateSheet(page.item as DatePick)
+            "time" -> TimeSheet(page.item as TimePick)
             "entry" -> EntryScreen(page.item as Draft)
             "detail" -> BillDetail(page.key)
             "list" -> BillList(page.item as ListFilter)

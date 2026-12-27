@@ -87,7 +87,7 @@ class TodayWidget : AppWidgetProvider() {
                     if (hide || height < 185) ""
                     else
                         b.rows.take(3).joinToString("\n") {
-                            b.label(it).take(10) + "   " + money(it.amount)
+                            b.label(it).take(if (width < 220) 4 else 10) + "   " + money(it.amount)
                         }
                 remote.setTextViewText(R.id.widget_recent, recent)
                 remote.setViewVisibility(
@@ -130,7 +130,7 @@ class Reminder : BroadcastReceiver() {
                         Notification.Builder(context, "rz-due")
                             .setContentTitle("日账 · 还款提醒")
                             .setContentText("近期有信用账户需要还款，请在钱包核对。")
-                            .setSmallIcon(android.R.drawable.ic_dialog_info)
+                            .setSmallIcon(R.drawable.ic_notification)
                             .setAutoCancel(true)
                             .setContentIntent(
                                 PendingIntent.getActivity(

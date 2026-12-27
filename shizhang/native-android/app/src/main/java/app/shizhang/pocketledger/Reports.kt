@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
@@ -67,10 +68,10 @@ fun ReportScreen() {
     val s = rz
     val b = bk
     val c = pal
-    var annual by remember { mutableStateOf(false) }
-    var bars by remember { mutableStateOf(false) }
-    var income by remember { mutableStateOf(false) }
-    var focus by remember { mutableStateOf("") }
+    var annual by rememberSaveable { mutableStateOf(false) }
+    var bars by rememberSaveable { mutableStateOf(false) }
+    var income by rememberSaveable { mutableStateOf(false) }
+    var focus by rememberSaveable { mutableStateOf("") }
     val ym = YearMonth.from(s.day)
     val period = if (annual) ym.year.toString() else ym.toString()
     val rows = remember(b, period) { b.period(period) }
@@ -92,6 +93,7 @@ fun ReportScreen() {
     Column(Modifier.fillMaxSize().swipePeriod(period, ::move)) {
         Header(
             title,
+            yearOnly = annual,
             onDate = {
                 s.day = it
                 focus = ""
@@ -102,12 +104,15 @@ fun ReportScreen() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconTap("ChevronLeft", "上一期", size = 20) { move(-1) }
-            T(
+            FitLabel(
                 if (annual) "今年" else "本月",
                 14,
                 c.tint,
                 Semi,
-                Modifier.hit { s.day = LocalDate.now() }.padding(horizontal = 4.dp, vertical = 9.dp),
+                Modifier.width(40.dp)
+                    .hit { s.day = LocalDate.now() }
+                    .padding(horizontal = 4.dp, vertical = 9.dp),
+                TextAlign.Center,
             )
             IconTap("ChevronRight", "下一期", size = 20) { move(1) }
             Space(5)
@@ -138,8 +143,11 @@ fun ReportScreen() {
                     if (columns) BarChart(ym, annual, income, focus, h)
                     else {
                         val active = parts.filter { it.cents > 0 }
-                        var progress by remember { mutableFloatStateOf(0f) }
+                        var progress by remember { mutableFloatStateOf(1f) }
+                        var lastChart by rememberSaveable { mutableStateOf("") }
                         LaunchedEffect(period, income) {
+                            if (lastChart == "$period/$income") return@LaunchedEffect
+                            lastChart = "$period/$income"
                             progress = if (b.raw.optInt("androidMotion") == 2) 1f else 0f
                             if (progress == 0f)
                                 animate(0f, 1f, animationSpec = tween(420)) { v, _ -> progress = v }
@@ -198,7 +206,6 @@ fun ReportScreen() {
                             }
                             Column(
                                 Modifier.width(h * .54f)
-                                    .clip(CircleShape)
                                     .hit {
                                         s.showList(
                                             selected?.name ?: "$key$o",
@@ -277,7 +284,7 @@ fun ReportScreen() {
                             val delta =
                                 values[i] -
                                     (if (i == 0) before?.expense else before?.income).orZero()
-                            T(
+                            FitLabel(
                                 name +
                                     if (before != null && i < 2 && rows.isNotEmpty() && !b.hidden)
                                         when {
@@ -363,7 +370,7 @@ fun ReportScreen() {
                             if (!b.hidden) Progress(part.cents, total, part.color)
                         }
                         Space(10)
-                        Amount(part.cents, 16, kindColor, Modifier.widthIn(max = 106.dp))
+                        Amount(part.cents, 16, kindColor, Modifier.weight(1.1f), TextAlign.End)
                         IconTap("ChevronRight", "查看${part.name}明细", ink = c.muted, size = 17) {
                             s.showList(part.name, part.bills, part.name, income)
                         }
@@ -407,10 +414,16 @@ private fun BarChart(ym: YearMonth, annual: Boolean, income: Boolean, focus: Str
         }
     val numbers = groups.map { it.sumOf { g -> g.cents } }
     val max = numbers.maxOfOrNull { abs(it) }?.coerceAtLeast(1) ?: 1L
-    var selected by remember(periods) { mutableIntStateOf(periods.indexOf(ym)) }
+    var cursor by rememberSaveable(ym, annual) { mutableStateOf(ym.toString()) }
+    val selected =
+        periods.indexOfFirst { it.toString() == cursor }.takeIf { it >= 0 } ?: periods.indexOf(ym)
     val graphH = height - 74.dp
-    var growth by remember { mutableFloatStateOf(0f) }
+    var growth by remember { mutableFloatStateOf(1f) }
+    var lastBars by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(groups) {
+        val chart = "$ym/$annual/$income/$focus"
+        if (lastBars == chart) return@LaunchedEffect
+        lastBars = chart
         if (b.raw.optInt("androidMotion") == 2) growth = 1f
         else animate(0f, 1f, animationSpec = tween(300)) { v, _ -> growth = v }
     }
@@ -423,16 +436,18 @@ private fun BarChart(ym: YearMonth, annual: Boolean, income: Boolean, focus: Str
                     "  ",
                 13,
                 c.muted,
+                modifier = Modifier.weight(1f, false),
             )
             Amount(numbers[selected], 15)
         }
         Row(
             Modifier.fillMaxWidth().weight(1f).pointerInput(periods) {
                 detectHorizontalDragGestures { change, _ ->
-                    selected =
-                        (change.position.x / size.width * periods.size)
+                    val index =
+                        (change.position.x / size.width.coerceAtLeast(1) * periods.size)
                             .toInt()
                             .coerceIn(periods.indices)
+                    cursor = periods[index].toString()
                     change.consume()
                 }
             }
@@ -456,12 +471,13 @@ private fun BarChart(ym: YearMonth, annual: Boolean, income: Boolean, focus: Str
                                     focus,
                                     income,
                                 )
-                            else selected = index
+                            else cursor = period.toString()
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                 ) {
-                    if (!b.hidden && n != 0L) T(compact(n), if (annual) 9 else 11, c.ink, Semi)
+                    if (!b.hidden && n != 0L)
+                        AmountText(compact(n), if (annual) 9 else 11, c.ink, Semi)
                     Gap(5)
                     Box(
                         Modifier.fillMaxWidth(.52f)
@@ -503,14 +519,18 @@ fun CategoryTrend(filter: ListFilter?) {
     val all = remember(b, income) { b.rows.filter { it.reportValue(income) != 0L } }
     val groups =
         remember(all, kind) { (all.map { it.categoryKey() } + s.categoryOptions(kind)).distinct() }
-    var category by remember {
-        mutableStateOf(filter?.parent?.takeIf { it in groups } ?: groups.firstOrNull().orEmpty())
-    }
+    var category by
+        rememberPage("category") {
+            mutableStateOf(
+                filter?.parent?.takeIf { it in groups } ?: groups.firstOrNull().orEmpty()
+            )
+        }
     val children =
         (all.filter { it.categoryKey() == category }.map { it.sub }.filter { it.isNotEmpty() } +
                 s.categoryOptions(kind, category))
             .distinct()
-    var child by remember { mutableStateOf(filter?.query?.takeIf { it in children } ?: "") }
+    var child by
+        rememberPage("child") { mutableStateOf(filter?.query?.takeIf { it in children } ?: "") }
     val filtered =
         all.filter {
             it.categoryKey() == category &&
@@ -640,7 +660,7 @@ fun CategoryTrend(filter: ListFilter?) {
                         value,
                         14,
                         if (value == 0L) pal.muted else tint,
-                        Modifier.width(100.dp),
+                        Modifier.weight(1.7f),
                         TextAlign.End,
                     )
                 }
@@ -687,7 +707,7 @@ fun WorthHistory(account: String) {
     val b = bk
     val s = rz
     val c = pal
-    var range by remember { mutableIntStateOf(0) }
+    var range by rememberPage("range") { mutableIntStateOf(0) }
     val points =
         remember(account, range, b) { b.worthSeries(account, listOf(30, 90, 365, 0)[range]) }
     var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
@@ -719,7 +739,12 @@ fun WorthHistory(account: String) {
                         Modifier.fillMaxHeight().width(70.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        for (i in 0..4) T(compact(high - (high - low) * i / 4), 11, c.muted)
+                        for (i in 0..4) AmountText(
+                            compact(high - (high - low) * i / 4),
+                            11,
+                            c.muted,
+                            Medium,
+                        )
                     }
                     Canvas(
                         Modifier.fillMaxSize()
@@ -727,7 +752,7 @@ fun WorthHistory(account: String) {
                             .pointerInput(points) {
                                 detectTapGestures {
                                     selected =
-                                        (it.x / size.width * points.lastIndex)
+                                        (it.x / size.width.coerceAtLeast(1) * points.lastIndex)
                                             .roundToInt()
                                             .coerceIn(points.indices)
                                 }
@@ -736,7 +761,8 @@ fun WorthHistory(account: String) {
                                 detectHorizontalDragGestures { pointer, _ ->
                                     pointer.consume()
                                     selected =
-                                        (pointer.position.x / size.width * points.lastIndex)
+                                        (pointer.position.x / size.width.coerceAtLeast(1) *
+                                                points.lastIndex)
                                             .roundToInt()
                                             .coerceIn(points.indices)
                                 }
@@ -795,7 +821,7 @@ fun WorthHistory(account: String) {
         Gap()
         Section("计入账户")
         CardBox {
-            for (key in involved) Option(b.accountName(key), money(b.balance(key) ?: 0L)) {
+            for (key in involved) MoneyOption(b.accountName(key), money(b.balance(key) ?: 0L)) {
                 s.open("accountInfo", key)
             }
         }

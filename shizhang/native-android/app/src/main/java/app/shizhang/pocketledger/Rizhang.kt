@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.core.content.edit
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.*
@@ -76,6 +77,8 @@ class Artwork(private val context: Context) {
     }
 
     fun clear() = bitmaps.evictAll()
+
+    fun cached(key: String) = bitmaps.get(key)
 }
 
 class Effects(private val context: Context) {
@@ -143,6 +146,9 @@ data class Route(
     val item: Any? = null,
     val serial: String = uuid(),
 ) {
+    var closing by mutableStateOf(false)
+    var progress by mutableFloatStateOf(0f)
+    var topY = 0f
     private val values = mutableMapOf<String, Any>()
 
     @Suppress("UNCHECKED_CAST")
@@ -162,6 +168,7 @@ data class Choice(
     val selected: String = "",
     val show: (String) -> String = { it },
     val mark: (String) -> String = { "" },
+    val amount: (String) -> String = { "" },
     val pick: (String) -> Unit,
 )
 
@@ -207,11 +214,19 @@ class RzState(val app: Application) {
     var readError by mutableStateOf<String?>(null)
     var banner by mutableStateOf<Banner?>(null)
     var foreground by mutableStateOf(false)
-    var question by mutableStateOf<Question?>(null)
-    var input by mutableStateOf<Input?>(null)
-    var chosenId by mutableStateOf("")
+    var tickets by mutableStateOf(TicketSelection())
+        private set
+
+    var tabSession by mutableIntStateOf(0)
+        private set
+
     var pendingRoute by mutableStateOf("")
-    val stack = mutableStateListOf<Route>()
+    val sheets = SheetStack()
+    val stack
+        get() = sheets.active
+
+    private val appearance = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    val launchTheme = appearance.getString("theme", "auto")
     private var lastDate = LocalDate.now()
     private var archiving = false
     val bookTitle
@@ -247,21 +262,35 @@ class RzState(val app: Application) {
     fun open(name: String, key: String = "", item: Any? = null) {
         if (!busy) {
             banner = null
-            stack.add(Route(name, key, item))
+            sheets.push(Route(name, key, item))
         }
     }
 
     fun pop() {
-        if (!busy && stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+        if (!busy) sheets.pop()
     }
 
     fun closeAll() {
-        stack.clear()
-        input = null
-        question = null
+        sheets.closeAll()
     }
 
     fun choose(choice: Choice) = open("choice", item = choice)
+
+    fun prompt(
+        title: String,
+        initial: String = "",
+        hint: String = "",
+        numeric: Boolean = false,
+        save: (String) -> Unit,
+    ) = open("input", item = Input(title, initial, hint, numeric, save))
+
+    fun ask(
+        title: String,
+        detail: String,
+        action: String = "确定",
+        danger: Boolean = false,
+        confirm: () -> Unit,
+    ) = open("question", item = Question(title, detail, action, danger, confirm))
 
     fun entry(draft: Draft? = null) {
         val r = draft ?: Draft(Bill(from = book.suggested("支出", "餐饮", "")))
@@ -282,6 +311,9 @@ class RzState(val app: Application) {
     }
 
     private fun publish(next: Book) {
+        val theme = next.raw.str("theme")
+        if (appearance.getString("theme", "auto") != theme)
+            appearance.edit { putString("theme", theme) }
         book = next
         books = files.books
         active = files.active
@@ -333,7 +365,7 @@ class RzState(val app: Application) {
                                         "已撤销",
                                         after = {
                                             day = dateBefore
-                                            chosenId = ""
+                                            tickets.dayId = ""
                                         },
                                     ) {
                                         val clocks =
@@ -364,7 +396,8 @@ class RzState(val app: Application) {
                 closeAll()
                 tab = 0
                 day = LocalDate.parse(item.day)
-                chosenId = item.id
+                tickets.filter = "全部"
+                tickets.dayId = item.id
                 if (!edit && foreground) sounds.play(0, book)
             },
         ) {
@@ -380,9 +413,11 @@ class RzState(val app: Application) {
             publish(next)
             if (switched) {
                 closeAll()
+                sheets.reset()
                 tab = 0
                 day = LocalDate.now()
-                chosenId = ""
+                tickets = TicketSelection()
+                tabSession++
                 art.clear()
                 sounds.stop()
                 tick()
@@ -434,8 +469,12 @@ class RzState(val app: Application) {
         runJob({ files.restore(backup) }) {
             publish(it)
             closeAll()
+            sheets.reset()
             tab = 0
             day = LocalDate.now()
+            tickets = TicketSelection()
+            tabSession++
+            art.clear()
             say("账本已恢复，共 ${it.rows.size} 笔")
         }
     }

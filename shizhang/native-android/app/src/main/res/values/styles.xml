@@ -1,10 +1,12 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F5F7FB</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/launch_surface</item>
+        <item name="android:windowLightStatusBar">@bool/launch_light</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#1C50CF</item>
     </style>
+    <color name="launch_surface">#F5F7FB</color>
+    <bool name="launch_light">true</bool>
 </resources>

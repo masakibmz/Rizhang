@@ -122,8 +122,7 @@ fun OcrScreen() {
                 Modifier.padding(22.dp).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (reading) CircularProgressIndicator(color = pal.tint)
-                else Glyph("ScanText", 50, pal.tint)
+                if (reading) BusyMark(Modifier.size(44.dp)) else Glyph("ScanText", 50, pal.tint)
                 Gap(16)
                 T(status, 17, pal.ink, Semi, align = TextAlign.Center, lines = 3)
                 Gap()
@@ -240,11 +239,10 @@ fun VoiceScreen() {
             return
         }
         if (!offline && !network) {
-            s.question =
-                Question("使用系统语音服务？", "本机没有离线中文识别。系统语音服务可能通过网络处理本次语音，你也可以直接输入文字。", "允许一次") {
-                    network = true
-                    status = "已允许本次识别，请重新按住说话"
-                }
+            s.ask("使用系统语音服务？", "本机没有离线中文识别。系统语音服务可能通过网络处理本次语音，你也可以直接输入文字。", "允许一次") {
+                network = true
+                status = "已允许本次识别，请重新按住说话"
+            }
             return
         }
         val token = ++serial
@@ -370,7 +368,7 @@ fun VoiceScreen() {
                     .background(if (recording) pal.red else pal.tint)
                     .pointerInput(Unit) {
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val down = awaitFirstDown()
                             down.consume()
                             pressNow()
                             var cancelled = false
@@ -400,11 +398,10 @@ fun VoiceScreen() {
         Gap()
         CTA(if (spoken.isBlank()) "输入文字记账" else "修正文字", secondary = true) {
             cancel()
-            s.input =
-                Input("输入一句话记账", spoken, "例如 昨天打车二十元") {
-                    spoken = it
-                    accept()
-                }
+            s.prompt("输入一句话记账", spoken, "例如 昨天打车二十元") {
+                spoken = it
+                accept()
+            }
         }
         if (spoken.isNotEmpty() && !recording && !waiting) {
             Gap()

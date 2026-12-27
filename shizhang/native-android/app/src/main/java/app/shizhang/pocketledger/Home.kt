@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
@@ -29,6 +30,17 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 val filters = listOf("全部", "支出", "收入", "转账", "还款", "退款", "报销", "待报销")
+
+class TicketSelection {
+    var filter by mutableStateOf("全部")
+    var dayId by mutableStateOf("")
+    var monthId by mutableStateOf("")
+
+    fun index(rows: List<Bill>, calendar: Boolean): Int {
+        val id = if (calendar) monthId else dayId
+        return if (id.isBlank()) 0 else rows.indexOfFirst { it.id == id }.coerceAtLeast(0)
+    }
+}
 
 fun Modifier.swipePeriod(key: Any, move: (Int) -> Unit) =
     pointerInput(key) {
@@ -50,7 +62,8 @@ fun HomeScreen(calendar: Boolean) {
     val ym = YearMonth.from(date)
     val period = if (calendar) ym.toString() else date.toString()
     val list = b.period(period)
-    var filter by remember(s.active) { mutableStateOf("全部") }
+    val tickets = s.tickets
+    val filter = if (calendar) "全部" else tickets.filter
     val filtered =
         remember(list, filter, b, calendar) {
             when {
@@ -60,13 +73,11 @@ fun HomeScreen(calendar: Boolean) {
             }
         }
     val sums = remember(list) { list.sumBills() }
-    var selected by
-        remember(period, filtered, s.chosenId) {
-            mutableIntStateOf(filtered.indexOfFirst { it.id == s.chosenId }.coerceAtLeast(0))
-        }
+    val selected =
+        remember(filtered, tickets.dayId, tickets.monthId) { tickets.index(filtered, calendar) }
     val move: (Int) -> Unit = { step ->
         s.day = if (calendar) s.day.plusMonths(step.toLong()) else s.day.plusDays(step.toLong())
-        s.chosenId = ""
+        if (calendar) tickets.monthId = "" else tickets.dayId = ""
     }
     val header =
         if (calendar) "${ym.year}年${ym.monthValue}月" else "${date.monthValue}月${date.dayOfMonth}日"
@@ -117,7 +128,7 @@ fun HomeScreen(calendar: Boolean) {
                                 pal.tint,
                                 Semi,
                                 Modifier.clip(round(15))
-                                    .hit { if (active) filter = "全部" else s.entry() }
+                                    .hit { if (active) tickets.filter = "全部" else s.entry() }
                                     .padding(horizontal = 22.dp, vertical = 13.dp),
                             )
                             if (!active && b.rows.isEmpty())
@@ -133,9 +144,14 @@ fun HomeScreen(calendar: Boolean) {
                         }
                     }
                 } else
-                    Reel(filtered, selected, wheel) { index ->
-                        selected = index
-                        if (calendar) s.day = LocalDate.parse(filtered[index].day)
+                    key(period, filter, b) {
+                        Reel(filtered, selected, wheel) { index ->
+                            val row = filtered[index]
+                            if (calendar) {
+                                tickets.monthId = row.id
+                                s.day = LocalDate.parse(row.day)
+                            } else tickets.dayId = row.id
+                        }
                     }
             }
             Row(
@@ -148,12 +164,21 @@ fun HomeScreen(calendar: Boolean) {
                 for (i in 0..1) {
                     val amount = if (i == 0) sums.expense else sums.income
                     val delta = amount - if (i == 0) last.expense else last.income
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            T(prefix + if (i == 0) "支出" else "收入", 14, pal.muted, Medium)
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Row(
+                            Modifier.height(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FitLabel(
+                                prefix + if (i == 0) "支出" else "收入",
+                                14,
+                                pal.muted,
+                                Medium,
+                                Modifier.weight(1f, fill = false),
+                            )
                             if (!b.hidden && prior.isNotEmpty() && list.isNotEmpty()) {
                                 Space(5)
-                                T(
+                                AmountText(
                                     when {
                                         delta > 0 -> "▲"
                                         delta < 0 -> "▼"
@@ -161,10 +186,13 @@ fun HomeScreen(calendar: Boolean) {
                                     } + if (delta == 0L) "" else compact(abs(delta)),
                                     11,
                                     if (i == 0) pal.expense else pal.income,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                             }
                         }
-                        Amount(amount, 19, if (i == 0) pal.expense else pal.income)
+                        Box(Modifier.height(27.dp), contentAlignment = Alignment.CenterStart) {
+                            Amount(amount, 19, if (i == 0) pal.expense else pal.income)
+                        }
                     }
                 }
                 IconTap(
@@ -185,19 +213,25 @@ fun HomeScreen(calendar: Boolean) {
             ) {
                 if (calendar)
                     CalendarPanel(ym, list) { index ->
-                        selected = index
-                        s.chosenId = list.getOrNull(index)?.id.orEmpty()
+                        tickets.monthId = list.getOrNull(index)?.id.orEmpty()
                     }
-                else Timeline(filtered, selected, filter) { filter = it }
+                else Timeline(filtered, selected, filter) { tickets.filter = it }
             }
         }
     }
 }
 
+// A graphics layer can be measured at 0 x 0 while the window is being resized.
+internal fun receiptTeeth(width: Float, height: Float): Int {
+    if (width <= 0f || height <= 0f || !width.isFinite() || !height.isFinite()) return 0
+    return (width / (height * .065f)).roundToInt().coerceIn(26, 56)
+}
+
 private val receiptShape = GenericShape { size, _ ->
     val w = size.width
     val h = size.height
-    val teeth = (w / (h * .065f)).roundToInt().coerceIn(26, 56)
+    val teeth = receiptTeeth(w, h)
+    if (teeth == 0) return@GenericShape
     val stride = w / teeth
     val edge = stride * .22f
     val split = h * .705f
@@ -238,6 +272,7 @@ private fun Receipt(r: Bill, index: Int, count: Int, modifier: Modifier, click: 
             .hit("账单详情", click = click)
     ) {
         val h = maxHeight
+        val paperWidth = maxWidth
         if (grain != null)
             Image(
                 grain,
@@ -262,11 +297,11 @@ private fun Receipt(r: Bill, index: Int, count: Int, modifier: Modifier, click: 
         ) {
             Glyph("Sunrise", 17, c.tint)
             Space(5)
-            T("日账", 14, c.tint, Bold)
+            FitLabel("日账", 14, c.tint, Bold, Modifier.widthIn(max = 34.dp))
             Space(9)
             Box(Modifier.size(1.dp, 12.dp).background(c.line))
             Space(9)
-            T(r.type + "凭证", 12, c.muted, Medium, Modifier.weight(1f))
+            FitLabel(r.type + "凭证", 12, c.muted, Medium, Modifier.weight(1f).padding(end = 4.dp))
             Canvas(Modifier.size(54.dp, 16.dp)) {
                 var x = 0f
                 for (v in listOf(2, 1, 1, 3, 1, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1, 2, 1)) {
@@ -275,7 +310,13 @@ private fun Receipt(r: Bill, index: Int, count: Int, modifier: Modifier, click: 
                 }
             }
             Space(8)
-            T(String.format(Locale.ROOT, "%02d / %02d", index + 1, count), 12, c.muted, Medium)
+            FitLabel(
+                String.format(Locale.ROOT, "%02d / %02d", index + 1, count),
+                12,
+                c.muted,
+                Medium,
+                Modifier.widthIn(max = 58.dp),
+            )
         }
         Row(
             Modifier.fillMaxWidth()
@@ -286,15 +327,20 @@ private fun Receipt(r: Bill, index: Int, count: Int, modifier: Modifier, click: 
         ) {
             Tile(r.label, 36, r.category)
             Space(10)
-            T(b.label(r), 18, c.ink, Bold, Modifier.weight(.42f))
-            Space(5)
+            // Measure the price first, leaving a small caption gutter instead of a fixed
+            // percentage.
+            val label = b.label(r)
+            if (label.length <= 4) FitLabel(label, 19, c.ink, Bold, Modifier.weight(1f))
+            else T(label, 19, c.ink, Bold, Modifier.weight(1f))
+            Space(8)
             Amount(
                 r.amount,
-                36,
+                ((paperWidth.value + 34) * .10f).roundToInt().coerceIn(24, 42),
                 c.bill(r),
-                Modifier.weight(.58f),
+                Modifier.widthIn(max = (paperWidth - 136.dp).coerceAtLeast(1.dp)),
                 TextAlign.End,
                 prefix = if (r.move) "" else if (r.credit) "+" else "−",
+                weight = Heavy,
             )
         }
         Row(
@@ -306,8 +352,8 @@ private fun Receipt(r: Bill, index: Int, count: Int, modifier: Modifier, click: 
         ) {
             Tile(r.from, 18)
             Space(7)
-            T(r.accountText(b), 14, c.muted, Medium, Modifier.weight(1f))
-            T(r.date.substring(5, 16), 13, c.muted)
+            T(r.accountText(b), 14, c.muted, Medium, Modifier.weight(1f).padding(end = 6.dp))
+            FitLabel(r.date.substring(5, 16), 13, c.muted, Medium, Modifier.widthIn(max = 110.dp))
         }
     }
 }
@@ -405,7 +451,7 @@ fun BillRow(r: Bill, selected: Boolean = false, timeline: Boolean = false) {
             .clip(round(14))
             .background(if (selected) c.soft else Color.Transparent)
             .hit {
-                s.chosenId = r.id
+                if (timeline) s.tickets.dayId = r.id
                 s.open("detail", r.id)
             }
             .padding(horizontal = 10.dp),
@@ -418,25 +464,40 @@ fun BillRow(r: Bill, selected: Boolean = false, timeline: Boolean = false) {
         )
         if (timeline) {
             Space(6)
-            T(r.time, 13, c.muted, modifier = Modifier.width(46.dp))
+            FitLabel(r.time, 13, c.muted, modifier = Modifier.width(46.dp).padding(end = 4.dp))
         }
         Tile(r.label, 39, r.category)
         Space(12)
-        Column(Modifier.weight(1f)) {
-            T(b.label(r), 16, c.ink, Semi)
-            Gap(2)
-            T(
-                if (timeline) r.accountText(b) else r.day.substring(5) + "  " + r.accountText(b),
-                13,
-                c.muted,
-            )
-        }
-        Space(6)
-        val sign = if (b.hidden || r.move) "" else if (r.credit) "+" else "−"
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 127.dp)) {
-            T(sign + money(r.amount, b.hidden, false), 17, c.bill(r), Bold)
-            if (!b.hidden && r.currency != BASE)
-                T(r.currency + " " + decimal(r.original), 11, c.muted)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val limit = (maxWidth - 48.dp).coerceAtLeast(1.dp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    val label = b.label(r)
+                    if (label.length <= 4) FitLabel(label, 16, c.ink, Semi)
+                    else T(label, 16, c.ink, Semi, Modifier.heightIn(max = 32.dp))
+                    Gap(2)
+                    val detail =
+                        if (timeline) r.accountText(b)
+                        else r.day.substring(5) + "  " + r.accountText(b)
+                    if (detail.length <= 5) FitLabel(detail, 13, c.muted)
+                    else T(detail, 13, c.muted, modifier = Modifier.heightIn(max = 28.dp))
+                }
+                Space(8)
+                val sign = if (b.hidden || r.move) "" else if (r.credit) "+" else "−"
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.widthIn(max = limit),
+                ) {
+                    AmountText(
+                        sign + money(r.amount, b.hidden, false),
+                        17,
+                        c.bill(r),
+                        modifier = Modifier.heightIn(max = 39.dp),
+                    )
+                    if (!b.hidden && r.currency != BASE)
+                        AmountText(r.currency + " " + decimal(r.original), 11, c.muted, Medium)
+                }
+            }
         }
     }
 }
@@ -445,8 +506,11 @@ fun BillRow(r: Bill, selected: Boolean = false, timeline: Boolean = false) {
 private fun Timeline(list: List<Bill>, selected: Int, filter: String, set: (String) -> Unit) {
     val s = rz
     val scroll = rememberLazyListState()
-    LaunchedEffect(selected, list) {
-        if (list.isNotEmpty()) {
+    var revealed by rememberSaveable { mutableStateOf("") }
+    val target = list.getOrNull(selected)?.id.orEmpty()
+    LaunchedEffect(target) {
+        if (target.isNotEmpty() && target != revealed) {
+            revealed = target
             val range = scroll.layoutInfo.visibleItemsInfo
             if (
                 selected < scroll.firstVisibleItemIndex ||
@@ -595,11 +659,12 @@ private fun CalendarPanel(ym: YearMonth, rows: List<Bill>, select: (Int) -> Unit
                                 .padding(top = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            T(
+                            FitLabel(
                                 day.toString(),
                                 15,
                                 if (selected || today) pal.tint else pal.ink,
                                 if (selected || today) Bold else Medium,
+                                Modifier.heightIn(max = 20.dp),
                             )
                             Box(
                                 Modifier.size(4.dp)
@@ -617,9 +682,21 @@ private fun CalendarPanel(ym: YearMonth, rows: List<Bill>, select: (Int) -> Unit
                                 }
                             } else {
                                 if (mode != 2 && totals.expense != 0L)
-                                    T(compact(totals.expense, b.hidden), 10, pal.expense, Semi)
+                                    AmountText(
+                                        compact(totals.expense, b.hidden),
+                                        10,
+                                        pal.expense,
+                                        Semi,
+                                        Modifier.heightIn(max = (rowH - 28.dp) / 2),
+                                    )
                                 if (mode != 1 && totals.income != 0L)
-                                    T(compact(totals.income, b.hidden), 10, pal.income, Semi)
+                                    AmountText(
+                                        compact(totals.income, b.hidden),
+                                        10,
+                                        pal.income,
+                                        Semi,
+                                        Modifier.heightIn(max = (rowH - 28.dp) / 2),
+                                    )
                             }
                         }
                     }
