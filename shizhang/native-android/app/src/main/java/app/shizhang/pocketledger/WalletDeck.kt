@@ -29,9 +29,9 @@ internal fun deckOrder(
     visible: List<String>,
     from: Int,
     to: Int,
+    order: WalletOrder = WalletOrder(visible.size, 0, true),
 ): List<String> {
-    val next = visible.toMutableList()
-    next.add(to, next.removeAt(from))
+    val next = order.reordered(visible, from, to)
     val slots = visible.toSet()
     val iterator = next.iterator()
     return accounts.map { if (it in slots) iterator.next() else it }
@@ -40,7 +40,7 @@ internal fun deckOrder(
 private data class Removal(val name: String, val pose: StackPose)
 
 @Composable
-internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (Int) -> Unit) {
+internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (String) -> Unit) {
     val s = rz
     val b = bk
     val level = motion
@@ -78,19 +78,30 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
             remember(names) {
                 mutableFloatStateOf(if (s.newCard in names && level.full) 0f else 1f)
             }
-        var held by remember(names) { mutableIntStateOf(-1) }
+        var held by remember(names, grid) { mutableIntStateOf(-1) }
+        var order by remember(names, grid) { mutableStateOf(WalletOrder(names.size, front, grid)) }
+        var releasing by remember(names, grid) { mutableStateOf(false) }
+        var returned by remember(names, grid) { mutableFloatStateOf(0f) }
+        val lift by
+            animateFloatAsState(
+                if (held >= 0) 1f else 0f,
+                tween(level.ms(Motion.tap)),
+                label = "提起卡片",
+            )
         val settled by
             remember(names, grid) {
                 derivedStateOf { spread == 0f && insert == 1f && held < 0 && broken == null }
             }
         val hint = rememberSwipeHint(SwipeHint.Card, names.size, !grid && settled)
-        var destination by remember(names) { mutableIntStateOf(-1) }
+        var destination by remember(names, grid) { mutableIntStateOf(-1) }
         var shift by remember { mutableStateOf(Offset.Zero) }
         var finger by remember { mutableStateOf(Offset.Zero) }
         var inTrash by remember { mutableStateOf(false) }
         var visited by remember { mutableStateOf(false) }
         var dragPose by remember { mutableStateOf(StackPose()) }
-        val trashY = if (grid) room - 26f else -34f
+        // Keep the removal target well above the exposed rows so moving a
+        // rear card by one slot cannot accidentally enter the removal zone.
+        val trashY = if (grid) room - 26f else -150f
         fun landed() {
             if (s.foreground) {
                 s.sounds.play(2, s.book)
@@ -103,7 +114,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
             if (added >= 0) {
                 position = added.toFloat()
                 pending = added
-                select(added)
+                select(names[added])
                 s.newCard = ""
                 if (level.full) frames(560) { insert = it }
                 insert = 1f
@@ -166,7 +177,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                     }
                     pending = layout.wrap(goal)
                     position = pending.toFloat()
-                    select(pending)
+                    select(names[pending])
                 }
         }
         fun updateDrag() {
@@ -178,18 +189,19 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                                 if (finger.x > w / 2) 1 else 0)
                             .coerceIn(names.indices)
                     else -> {
-                        val delta = round(-shift.y / max(34f, layout.band)).toInt()
-                        (held + delta).coerceIn(names.indices)
+                        val travel = if (abs(shift.y) >= abs(shift.x)) -shift.y else shift.x
+                        order.target(held, destination, travel, layout.band, layout.peers)
                     }
                 }
             val hover = abs(finger.y - trashY) < 43 && abs(finger.x - w / 2) < 108
-            if (hover != inTrash || destination != next) view.pulse()
+            val slot = if (visited || hover) held else next
+            if (hover != inTrash || destination != slot) view.pulse()
             inTrash = hover
             visited = visited || hover
-            destination = next
+            destination = slot
         }
-        LaunchedEffect(held, grid, maxScroll) {
-            if (held < 0 || !grid) return@LaunchedEffect
+        LaunchedEffect(held, grid, maxScroll, releasing) {
+            if (held < 0 || !grid || releasing) return@LaunchedEffect
             var last = withFrameNanos { it }
             while (isActive) {
                 val now = withFrameNanos { it }
@@ -208,39 +220,70 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
         }
         fun release(drop: Boolean) {
             val from = held
-            held = -1
-            if (!drop || from !in names.indices) return
+            if (from !in names.indices || releasing) return
             val account = names[from]
-            if (inTrash) {
-                val source = pose(from)
-                s.ask("移出「${b.accountName(account)}」？", "历史账单将保留，可在设置中恢复账户。", "移出钱包", true) {
-                    s.change(
-                        "已移出钱包",
-                        after = {
-                            if (level.full) {
-                                crack = 0f
-                                broken = Removal(account, source)
+            val remove = drop && inTrash
+            val to = if (drop && !visited && destination in names.indices) destination else from
+            destination = to
+            releasing = true
+            inTrash = false
+            job =
+                scope.launch {
+                    try {
+                        frames(level.ms(Motion.settle)) { returned = it }
+                        returned = 1f
+                        if (s.book !== b || s.busy || s.stack.isNotEmpty()) return@launch
+                        if (remove) {
+                            val source = pose(from)
+                            s.ask(
+                                "移出「${b.accountName(account)}」？",
+                                "历史账单将保留，可在设置中恢复账户。",
+                                "移出钱包",
+                                true,
+                            ) {
+                                s.change(
+                                    "已移出钱包",
+                                    after = {
+                                        if (level.full) {
+                                            crack = 0f
+                                            broken = Removal(account, source)
+                                        }
+                                        s.sounds.play(3, s.book)
+                                        view.pulse(Pulse.Warn)
+                                    },
+                                ) {
+                                    setRemoved(account, true)
+                                }
                             }
-                            s.sounds.play(3, s.book)
-                            view.pulse(Pulse.Warn)
-                        },
-                    ) {
-                        setRemoved(account, true)
+                        } else if (to != from) {
+                            val saved = deckOrder(b.accounts, names, from, to, order)
+                            // Keep the visible slot, not the name of the card just moved.
+                            val newFront = names[order.slot(order.front, to, from)]
+                            s.change(
+                                "排序已保存",
+                                after = {
+                                    if (!grid) select(newFront)
+                                    landed()
+                                },
+                            ) {
+                                raw.patched("cardOrder" to (saved + removed).array())
+                            }
+                            // Leave the preview in place until the book has been published.
+                            while (s.busy) withFrameNanos {}
+                        }
+                    } finally {
+                        held = -1
+                        releasing = false
+                        returned = 0f
                     }
                 }
-            } else if (!visited && destination in names.indices && destination != from) {
-                val order = deckOrder(b.accounts, names, from, destination)
-                s.change("排序已保存", after = { landed() }) {
-                    raw.patched("cardOrder" to (order + removed).array())
-                }
-            }
-            inTrash = false
         }
         val gesture =
             Modifier.pointerInput(layout, names, grid, level, b) {
                 try {
                     awaitEachGesture {
                         val down = awaitFirstDown(false)
+                        if (releasing) return@awaitEachGesture
                         if (!grid) hint.dismiss()
                         if (spread != target || insert < 1f) return@awaitEachGesture
                         val p = down.position / density
@@ -290,6 +333,12 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                                 true
                             }
                         if (heldTime == null && source >= 0) {
+                            if (!grid && grabbed) {
+                                pending = layout.wrap(origin)
+                                position = pending.toFloat()
+                                select(names[pending])
+                            }
+                            order = WalletOrder(names.size, layout.wrap(origin), grid)
                             held = source
                             destination = source
                             shift = Offset.Zero
@@ -309,15 +358,15 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                                 }
                                 tracker.addPosition(c.uptimeMillis, c.position)
                                 c.consume()
-                                if (!c.pressed) break
                                 val d = (c.position - down.position) / density
                                 if (held >= 0) {
                                     finger = c.position / density
                                     shift = d
                                     updateDrag()
-                                } else if (!grid) {
+                                } else if (!grid && c.pressed) {
                                     position = layout.drag(start, if (axis == 1) d.x else d.y)
                                 }
+                                if (!c.pressed) break
                             }
                         if (held >= 0) release(!cancelled)
                         else if (!grid && (axis != 0 || grabbed)) {
@@ -369,43 +418,100 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                 val name = names[i]
                 val turn = sourcePage?.takeIf { level.full && it.key == name }
                 val dragging = held == i
-                val slot =
-                    when {
-                        held < 0 || dragging -> i
-                        i in destination until held -> i + 1
-                        i > held && i <= destination -> i - 1
-                        else -> i
+                val slot = if (held < 0) i else order.slot(i, held, destination)
+                // A neighbour can move by one seat only. Keep its path stable
+                // when the finger reverses across the same boundary.
+                val neighbour =
+                    if (held < 0 || dragging) i
+                    else {
+                        val rank = order.rank(i)
+                        order.index(if (rank < order.rank(held)) rank + 1 else rank - 1)
+                    }
+                val moved by
+                    key(names, grid, held) {
+                        animateFloatAsState(
+                            if (!dragging && slot != i) 1f else 0f,
+                            tween(level.ms(Motion.tap)),
+                            label = "卡片让位",
+                        )
                     }
                 val frame =
-                    remember(layout, grid, names, slot, dragging, level) {
+                    remember(layout, grid, names, slot, dragging, level, neighbour, held) {
                         derivedStateOf {
-                            val v = pose(slot)
-
-                            if (!dragging) v
-                            else
-                                dragPose.copy(
-                                    dx = dragPose.dx + shift.x,
-                                    y = dragPose.y + shift.y,
-                                    alpha = 1f,
-                                    pitch =
-                                        if (level.full) (shift.y * .001f).coerceIn(-.19f, .19f)
-                                        else 0f,
-                                    yaw =
-                                        if (level.full) (-shift.x * .001f).coerceIn(-.13f, .13f)
-                                        else 0f,
-                                    face = 1f,
-                                    lift = 1f,
-                                    scale = dragPose.scale * 1.04f,
-                                )
+                            val v = pose(i)
+                            if (!dragging) {
+                                if (i == neighbour) v else v.blend(pose(neighbour), moved)
+                            } else {
+                                val raised =
+                                    dragPose.copy(
+                                        dx = dragPose.dx + shift.x,
+                                        y =
+                                            dragPose.y + shift.y -
+                                                if (level.full) 4f * lift else 0f,
+                                        alpha = 1f,
+                                        pitch =
+                                            if (level.full) (shift.y * .001f).coerceIn(-.19f, .19f)
+                                            else 0f,
+                                        yaw =
+                                            if (level.full) (-shift.x * .001f).coerceIn(-.13f, .13f)
+                                            else 0f,
+                                        face = 1f,
+                                        lift = lift,
+                                        scale =
+                                            dragPose.scale *
+                                                (1f + if (level.full) .04f * lift else 0f),
+                                    )
+                                val seat = phase(returned, 0f, .82f)
+                                val bounce =
+                                    if (level.full)
+                                        sin(PI.toFloat() * phase(returned, .65f, 1f)) * 2.8f
+                                    else 0f
+                                val landing = raised.blend(pose(slot), seat)
+                                landing.copy(y = landing.y + bounce)
+                            }
                         }
                     }
                 val shown by remember(frame) { derivedStateOf { frame.value.alpha > 0f } }
                 val peek by remember(frame) { derivedStateOf { frame.value.face < .45f } }
                 if (shown) {
                     val cardWidth = if (isMini) layout.mini else w
-                    val z =
-                        if (dragging) 20f
-                        else if (i == layout.wrap(center)) 10f else 5f - layout.wrap(center - slot)
+                    val rank = layout.wrap(center - slot)
+                    val restingZ = if (rank == 0) 10f else 5f - rank
+                    val z = if (dragging) 20f else restingZ
+                    val exposed =
+                        held >= 0 &&
+                            !grid &&
+                            !dragging &&
+                            order.rank(destination) == 0 &&
+                            rank == 1 &&
+                            !releasing
+                    // When a rear card is lifted or lowered, fade through its true
+                    // layer so the face never pops in front of the cards covering it.
+                    val rear = dragging && !grid && rank > 0
+                    if (rear) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter)
+                                .zIndex(restingZ)
+                                .width(cardWidth.dp)
+                                .aspectRatio(PassRatio)
+                                .clearAndSetSemantics {}
+                                .graphicsLayer {
+                                    applyPose(pose(slot))
+                                    alpha = if (releasing) phase(returned, .6f, .8f) else 1f - lift
+                                    shape = round(22)
+                                    shadowElevation = 4.dp.toPx()
+                                    clip = true
+                                }
+                        ) {
+                            Pass(
+                                name,
+                                Modifier.fillMaxWidth(),
+                                peek = true,
+                                outerShadow = true,
+                                peekHeight = layout.headingHeight,
+                            )
+                        }
+                    }
                     Box(
                         Modifier.align(Alignment.TopCenter)
                             .zIndex(z)
@@ -417,6 +523,11 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                                     if (turn == null) frame.value
                                     else (turn.item as WalletFlight).inDeck(turn, density)
                                 applyPose(p.copy(scale = p.scale * w / max(1f, cardWidth)))
+                                if (dragging && !grid) {
+                                    if (releasing && rank > 0)
+                                        alpha *= 1f - phase(returned, .70f, 1f)
+                                    else if (!releasing && order.rank(i) > 0) alpha *= lift
+                                }
                                 if (i == front) {
                                     val direction = if (names.size == 2 && front == 1) 1 else -1
                                     translationX += direction * hint.nudge * 9.dp.toPx()
@@ -437,7 +548,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                             name,
                             Modifier.fillMaxWidth(),
                             mini = isMini,
-                            peek = !isMini && peek,
+                            peek = !isMini && peek && !exposed,
                             outerShadow = true,
                             peekHeight = layout.headingHeight,
                         )
@@ -474,6 +585,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                     Modifier.align(Alignment.TopCenter)
                         .offset(y = (trashY - 25).dp)
                         .zIndex(22f)
+                        .graphicsLayer { alpha = lift * (1f - phase(returned, 0f, .55f)) }
                         .background(if (inTrash) pal.red else pal.floating, CircleShape)
                         .padding(horizontal = 22.dp, vertical = 13.dp)
                 ) {

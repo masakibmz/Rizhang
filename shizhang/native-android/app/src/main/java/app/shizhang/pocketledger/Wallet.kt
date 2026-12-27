@@ -231,7 +231,7 @@ fun WalletScreen() {
                         ) {
                             s.open(if (b.hiddenCards.isEmpty()) "account" else "accounts")
                         }
-                    else -> CardDeck(names, first, grid) { frontName = names[it] }
+                    else -> CardDeck(names, first, grid) { frontName = it }
                 }
             }
         }
@@ -316,51 +316,53 @@ fun Pass(
         val cardHeight = maxHeight
         val narrow = maxWidth < 185.dp
         val pad = if (mini) 12.dp else if (compact) 14.dp else 20.dp
-        Row(
-            Modifier.fillMaxWidth()
-                .height(if (mini) 47.dp else if (peek) peekHeight.dp else 55.dp)
-                .padding(horizontal = pad),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (s.library.dict("logos").has(issuer))
-                Tile(
-                    issuer,
-                    if (peek) min(32, (peekHeight * .67f).toInt())
-                    else if (mini || compact) 24 else 32,
-                )
-            else
-                Glyph(
-                    when (kind) {
-                        1 -> "Landmark"
-                        3 -> "Banknote"
-                        else -> "CreditCard"
-                    },
-                    if (peek) min(26, (peekHeight * .62f).toInt()) else if (mini) 20 else 26,
-                    ink,
-                )
-            Space(9)
-            val accountTitle = name.ifBlank { "我的账户" }
-            val size = if (mini) 15 else if (compact) 17 else 19
-            if (accountTitle.length <= 10)
-                FitLabel(accountTitle, size, ink, Bold, Modifier.weight(1f))
-            else T(accountTitle, size, ink, Bold, Modifier.weight(1f))
-            Space(5)
-            if (peek)
-                AmountText("$unit $value", 15, ink, Semi, Modifier.weight(1.45f), TextAlign.End)
-            else if (!mini) {
-                if (!compact && name != s.typeName(kind))
-                    T(s.typeName(kind), 13, ink.copy(.89f), Medium)
-                Space(9)
-                Canvas(Modifier.size(20.dp)) {
-                    for (i in 0..3) drawArc(
-                        ink,
-                        -50f,
-                        100f,
-                        false,
-                        Offset((-7 + i * 1.8f).dp.toPx(), (8 - i * 2).dp.toPx()),
-                        Size((11 + 3 * i).dp.toPx(), (4 + 4 * i).dp.toPx()),
-                        style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round),
+        Crossfade(peek, animationSpec = tween(ms), label = "卡片摘要") { summary ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .height(if (mini) 47.dp else if (summary) peekHeight.dp else 55.dp)
+                    .padding(horizontal = pad),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (s.library.dict("logos").has(issuer))
+                    Tile(
+                        issuer,
+                        if (summary) min(32, (peekHeight * .67f).toInt())
+                        else if (mini || compact) 24 else 32,
                     )
+                else
+                    Glyph(
+                        when (kind) {
+                            1 -> "Landmark"
+                            3 -> "Banknote"
+                            else -> "CreditCard"
+                        },
+                        if (summary) min(26, (peekHeight * .62f).toInt()) else if (mini) 20 else 26,
+                        ink,
+                    )
+                Space(9)
+                val accountTitle = name.ifBlank { "我的账户" }
+                val size = if (mini) 15 else if (compact) 17 else 19
+                if (accountTitle.length <= 10)
+                    FitLabel(accountTitle, size, ink, Bold, Modifier.weight(1f))
+                else T(accountTitle, size, ink, Bold, Modifier.weight(1f))
+                Space(5)
+                if (summary)
+                    AmountText("$unit $value", 15, ink, Semi, Modifier.weight(1.45f), TextAlign.End)
+                else if (!mini) {
+                    if (!compact && name != s.typeName(kind))
+                        T(s.typeName(kind), 13, ink.copy(.89f), Medium)
+                    Space(9)
+                    Canvas(Modifier.size(20.dp)) {
+                        for (i in 0..3) drawArc(
+                            ink,
+                            -50f,
+                            100f,
+                            false,
+                            Offset((-7 + i * 1.8f).dp.toPx(), (8 - i * 2).dp.toPx()),
+                            Size((11 + 3 * i).dp.toPx(), (4 + 4 * i).dp.toPx()),
+                            style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
                 }
             }
         }
@@ -370,56 +372,58 @@ fun Pass(
                 Modifier.offset(x = pad, y = maxHeight * .34f)
                     .size(maxWidth * .105f, maxWidth * .079f),
             )
-        if (!peek)
-            Column(
-                Modifier.align(Alignment.BottomStart)
-                    .padding(horizontal = pad, vertical = if (mini || compact) 11.dp else 20.dp)
-            ) {
-                if (!mini && cardHeight > 112.dp)
+        // Retain the real footer on every card. A lifted front card can expose
+        // its neighbour well before the stack has moved to the next slot.
+        Column(
+            Modifier.align(Alignment.BottomStart)
+                .then(if (peek) Modifier.clearAndSetSemantics {} else Modifier)
+                .padding(horizontal = pad, vertical = if (mini || compact) 11.dp else 20.dp)
+        ) {
+            if (!mini && cardHeight > 112.dp)
+                AmountText(
+                    if (credit) "总待还" else if (kind == 5) "存款余额" else "可支配余额",
+                    14,
+                    ink.copy(.9f),
+                    Medium,
+                    Modifier.heightIn(max = 21.dp),
+                )
+            if (narrow)
+                AmountText(
+                    "$unit $value",
+                    17,
+                    ink,
+                    Heavy,
+                    Modifier.heightIn(max = cardHeight * .30f),
+                )
+            else
+                Row(
+                    Modifier.fillMaxWidth().heightIn(max = cardHeight * .30f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     AmountText(
-                        if (credit) "总待还" else if (kind == 5) "存款余额" else "可支配余额",
-                        14,
-                        ink.copy(.9f),
-                        Medium,
-                        Modifier.heightIn(max = 21.dp),
+                        unit,
+                        if (mini) 11 else 15,
+                        ink.copy(.92f),
+                        Semi,
+                        Modifier.widthIn(max = if (mini) 26.dp else 38.dp),
                     )
-                if (narrow)
+                    Space(if (mini) 4 else 8)
                     AmountText(
-                        "$unit $value",
-                        17,
+                        value,
+                        if (mini) 17 else if (compact) 23 else 30,
                         ink,
                         Heavy,
-                        Modifier.heightIn(max = cardHeight * .30f),
+                        Modifier.weight(1f),
                     )
-                else
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(max = cardHeight * .30f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    if (!mini && !compact)
                         AmountText(
-                            unit,
-                            if (mini) 11 else 15,
-                            ink.copy(.92f),
-                            Semi,
-                            Modifier.widthIn(max = if (mini) 26.dp else 38.dp),
-                        )
-                        Space(if (mini) 4 else 8)
-                        AmountText(
-                            value,
-                            if (mini) 17 else if (compact) 23 else 30,
+                            "$count 笔",
+                            13,
                             ink,
-                            Heavy,
-                            Modifier.weight(1f),
+                            Medium,
+                            Modifier.widthIn(max = 62.dp).padding(start = 8.dp),
                         )
-                        if (!mini && !compact)
-                            AmountText(
-                                "$count 笔",
-                                13,
-                                ink,
-                                Medium,
-                                Modifier.widthIn(max = 62.dp).padding(start = 8.dp),
-                            )
-                    }
-            }
+                }
+        }
     }
 }

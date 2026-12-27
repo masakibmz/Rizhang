@@ -31,6 +31,38 @@ internal data class StackPose(
         )
 }
 
+// A folded stack is read from the front towards the back, wrapping at index 0.
+// A grid instead follows the underlying row-major account order. Preview and
+// persistence must use precisely the same mapping.
+internal class WalletOrder(val size: Int, val front: Int, val grid: Boolean) {
+    fun rank(index: Int) = if (grid) index else Math.floorMod(front - index, size)
+
+    fun index(rank: Int) = if (grid) rank else Math.floorMod(front - rank, size)
+
+    fun slot(original: Int, from: Int, to: Int): Int {
+        val r = rank(original)
+        val a = rank(from)
+        val b = rank(to)
+        return index(
+            when {
+                r == a -> b
+                r in b until a -> r + 1
+                r > a && r <= b -> r - 1
+                else -> r
+            }
+        )
+    }
+
+    fun target(from: Int, previous: Int, travel: Float, band: Float, peers: Int): Int {
+        val depth = rank(from) + travel / max(1f, band)
+        if (abs(depth - rank(previous)) < .58f) return previous
+        return index(depth.roundToInt().coerceIn(0, min(peers, size - 1)))
+    }
+
+    fun reordered(names: List<String>, from: Int, to: Int): List<String> =
+        List(size) { names[slot(it, to, from)] }
+}
+
 internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
     val full = (width - 38).coerceAtLeast(1f)
     val minHeight = width * .74f / PassRatio
