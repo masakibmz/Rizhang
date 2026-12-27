@@ -154,6 +154,8 @@ from widget_kit import EXTENSION, load_kit
 version=info['CFBundleShortVersionString']+'-b'+info['CFBundleVersion']
 cached_kit=root/'reports'/'widget-kit'/('Rizhang-WidgetKit-'+version+'.zip')
 kit={}
+if '--widget-kit' in sys.argv and '--app-only' in sys.argv:
+    raise SystemExit('Choose either --widget-kit or --app-only')
 if '--widget-kit' in sys.argv:
     cached_kit=Path(sys.argv[sys.argv.index('--widget-kit')+1])
 if '--app-only' not in sys.argv and ('--widget-kit' in sys.argv or cached_kit.is_file()):
@@ -195,7 +197,8 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     covers=copy_native_resources(root,art,dst,cue_files)
     output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
     output_dir.mkdir(parents=True,exist_ok=True)
-    suffix='-Personal.ipa' if personal else '.ipa'
+    # An app-only developer build must never overwrite a release with widgets.
+    suffix=('' if kit else '-AppOnly')+('-Personal.ipa' if personal else '.ipa')
     package=output_dir/('Rizhang-Native-'+info['CFBundleShortVersionString']+'-b'+info['CFBundleVersion']+suffix)
     with zipfile.ZipFile(package,'w',zipfile.ZIP_DEFLATED) as z:
         for f in dst.rglob('*'):

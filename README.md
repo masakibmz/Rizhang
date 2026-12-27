@@ -19,8 +19,15 @@
 
 | 构建方式 | 可用功能 |
 | --- | --- |
-| Windows 原生 IPA，经 Sideloadly 重新签名 | 多账本、外币、截图和语音、文件同步、三个记账深链 |
-| Xcode 的 `RizhangNative`，配置 App Groups 与 iCloud | 另含 WidgetKit 桌面及锁屏小组件、按账本开启的 CloudKit 私有同步 |
+| 含小组件的 IPA，经 Sideloadly 重新签名 | 多账本、外币、截图和语音、文件同步、记账深链、桌面和锁屏快捷入口。显示账本数据需要 App Groups |
+| 文件名含 AppOnly 的本机调试包 | 仅主应用，仍可使用三个深链 |
+| Xcode 的 `RizhangNative`，配置 App Groups 与 iCloud | 支持小组件共享账本快照、按账本开启 CloudKit 私有同步 |
+
+**添加小组件**。重新签名时在 [Sideloadly](https://sideloadly.io/) 保留日账扩展，勿用 Remove Extensions 移除 RizhangWidget.appex。安装后[先打开一次日账](https://developer.apple.com/documentation/widgetkit/creating-a-widget-extension)，再到桌面或锁屏的小组件库搜索「日账」。打开「设置 → 小组件」可核对本机状态。
+
+- **已安装 · 可共享** 表示主应用能访问共享目录。扩展使用同一个 App Group 时可显示真实支出、预算和最近流水。
+- **已安装 · 快捷记账** 表示主应用没有共享目录权限。小号提供日期和记账入口，中号另有截图和语音按钮，锁屏可直接打开记账或语音。
+- **未安装扩展** 表示当前安装里找不到扩展。请核对所选 IPA 和签名工具的扩展保留选项，保留应用标识并覆盖安装，避免卸载丢失账本。
 
 在「设置 → 多设备同步」选择当前账本的同步方式。默认不启用自动上传。
 
@@ -138,6 +145,8 @@ npm ci --prefix .\shizhang --no-audit --no-fund
 python .\shizhang\native-ios\build.py --compile-only
 python .\shizhang\native-ios\build.py
 ```
+
+含小组件的发布包需先在 GitHub Actions 手动运行 [Build iOS app and widget](.github/workflows/ios-widget.yml)，下载同一份源码构建的 ZIP，按 [打包说明](shizhang/ios/App/README.md) 为 build.py 提供该文件。没有对应的 Mac 产物时会生成文件名含 AppOnly 的调试包，避免覆盖小组件版。
 
 默认产物位于 `shizhang/reports/candidate/`。使用 `--release` 会把 IPA 写到仓库根目录。安装时需要另行签名。覆盖升级前先在「设置 → 导入与导出」备份完整账本，保留原应用和签名身份。
 

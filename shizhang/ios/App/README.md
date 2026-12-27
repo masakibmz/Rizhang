@@ -2,7 +2,20 @@
 
 `App.xcodeproj` 保留原有的 Capacitor `App`。运行这版日账时请选 **RizhangNative** 共享方案。它用同一份 [Main.m](../../native-ios/Main.m) 编译原生账本，并在 `PlugIns/RizhangWidget.appex` 嵌入独立的 SwiftUI 扩展。宿主额外编译 [WidgetBridge.swift](NativeHost/WidgetBridge.swift)，在成功发布共享快照后调用 [WidgetCenter](https://developer.apple.com/documentation/widgetkit/widgetcenter) 请求刷新。
 
-Windows 的 [build.py](../../native-ios/build.py) 继续生成 ARM64 单应用 IPA，未嵌入扩展，也不声明 App Groups 或 CloudKit 容器。该版本的「文件」同步通过系统文档选择器完成，用户可以选择 iCloud 云盘。
+## 通过 GitHub Actions 构建可重新签名的小组件包
+
+[Build iOS app and widget](../../../.github/workflows/ios-widget.yml) 只接受手动触发，使用 GitHub 托管的标准 Mac 和只读仓库权限。Xcode 使用 iPhoneOS SDK 同时编译宿主、刷新桥和扩展，不使用开发者证书。构建产物仅包含两份可执行文件、扩展 Info.plist 和构建清单。个人配置、账单、签名文件均不需要上传。
+
+1. 在 GitHub → Actions → Build iOS app and widget → Run workflow 选择要构建的分支和可用 Mac。等待成功后下载 `Rizhang-WidgetKit-<提交号>` 的 ZIP。只使用本仓库可信提交生成的产物，核对运行中的提交号。
+2. 保持 ZIP 原样，在同一版本源码的仓库根目录运行以下命令。把路径替换为刚下载的文件。
+
+   ```powershell
+   python shizhang/native-ios/build.py --release --widget-kit "C:\Downloads\Rizhang-WidgetKit-提交号.zip"
+   ```
+
+3. 也可在本机把 ZIP 保存为 `shizhang/reports/widget-kit/Rizhang-WidgetKit-<版本>-b<构建号>.zip`，例如 `Rizhang-WidgetKit-0.5.33-b50.zip`。脚本会验证源码摘要、两个 ARM64 可执行文件、扩展类型、版本和应用标识。只有原生输入匹配才会组装，源文件变动后请重新编译。单独传 `--app-only` 会生成文件名带 AppOnly 的调试版本。
+4. 带组件的 IPA 保留 `Payload/Shizhang.app/Shizhang`、原 bundle ID 和本机资源，在 `PlugIns/RizhangWidget.appex` 放入扩展。使用 [Sideloadly](https://sideloadly.io/) 重新签名时保留扩展，不要启用 Remove Extensions 移除该插件。主程序和扩展都需重新签名。覆盖前备份账本，保持相同签名身份和应用标识。
+5. 安装后先打开日账。进入「设置 → 小组件」查看宿主检测结果。主程序和扩展都能访问同一 App Group 时，组件才会读到真实快照。没有共享权限时，已保留的组件显示日期和记账快捷入口，不会显示虚构的账本金额。此路径使用文件同步，CloudKit 私有数据库需按下文配置。
 
 ## 构建与签名
 
