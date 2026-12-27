@@ -28,7 +28,7 @@
     double bw=(w+8)/shortcuts.count;
     for(long i=0;i<shortcuts.count;i++){
         UIButton *b=button(scroll,box(16+i*bw,top+h+6,bw-8,44),shortcuts[i],ORANGE,16,self,@selector(shortcut:),i);
-        b.backgroundColor=PAPER;roundView(b,14);
+        surfaceStyle(b,RZRadiusControl);
     }
     [self finish:top+h+50];
 }
@@ -38,19 +38,10 @@
 - (void)done{
     NSString *next=entryTimestamp(initial,stamp(picker.date),timeOnly);
     Choice handler=accept;
-    [self dismissViewControllerAnimated:YES completion:^{handler(next);}];
+    [self dismissViewControllerAnimated:easeOn() completion:^{handler(next);}];
 }
 @end
 static void entryPicker(UIViewController *vc,NSString *current,BOOL timeOnly,Choice accept){
     RZEntryPicker *p=[RZEntryPicker new];p->initial=current;p->timeOnly=timeOnly;p->accept=[accept copy];
-    UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:p];
-    nav.modalPresentationStyle=1;nav.view.tintColor=ORANGE;
-    UISheetPresentationController *sheet=nav.sheetPresentationController;
-    double wanted=timeOnly?344:504;
-    UISheetPresentationControllerDetent *size=[UISheetPresentationControllerDetent customDetentWithIdentifier:@"entryDate" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context){
-        return lo(wanted,context.maximumDetentValue);
-    }];
-    sheet.detents=@[size];
-    sheet.prefersGrabberVisible=YES;
-    [vc presentViewController:nav animated:YES completion:nil];
+    presentSheet(vc,p,timeOnly?RZTimeSheet:RZDateSheet);
 }

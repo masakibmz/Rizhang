@@ -11,8 +11,8 @@ static NSString *reportMonthInYear(NSString *period,NSInteger year){
 static NSArray *reportYears(NSString *period,NSString *current){
     NSMutableDictionary *years=[NSMutableDictionary new];
     years[prefix(period,4)]=years[prefix(current,4)]=@1;
-    for(NSDictionary *r in ROWS){
-        NSString *year=prefix(r[@"date"],4);
+    for(NSString *month in catalog()[@"months"]){
+        NSString *year=prefix(month,4);
         if(N(year)>=1&&N(year)<=9999)years[year]=@1;
     }
     return [years.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [b compare:a];}];

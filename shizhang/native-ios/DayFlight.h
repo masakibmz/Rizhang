@@ -11,7 +11,7 @@
  @public
     NSInteger origin,destination;
     NSString *targetDate;
-    double progress;
+    double progress,pinchStart;
     BOOL pinching;
  @private
     LedgerHome *daily,*calendar;
@@ -23,6 +23,7 @@
     double began,duration,initial;
 }
 - (void)endFlight;
+- (void)grab;
 @end
 static RZDayFlight *dayFlight;
 @implementation RZDayFlight
@@ -87,16 +88,22 @@ static RZDayFlight *dayFlight;
     [self removeFromSuperview];
     if(dayFlight==self)dayFlight=nil;
 }
+- (void)grab{
+    [clock invalidate];clock=nil;
+    pinching=YES;pinchStart=progress;
+}
 - (void)step:(CADisplayLink *)link{
+    if(clock!=link)return;
+    if(!easeOn()){[self endFlight];return;}
     if(!began)began=link.timestamp;
     double k=unitRZ((link.targetTimestamp-began)/duration);
-    [self paint:interpolate(initial,destination,1-(1-k)*(1-k)*(1-k))];
+    [self paint:interpolate(initial,destination,rzEaseOut(k))];
     if(k>=1||!self.window)[self endFlight];
 }
 - (void)settle:(NSInteger)target{
     pinching=NO;destination=target;
     initial=progress;began=0;
-    duration=hi(.135,fabs(target-initial)*.445);
+    duration=hi(MotionSpec.fade,fabs(target-initial)*MotionSpec.period);
     if(!easeOn()||fabs(initial-target)<.001){[self endFlight];return;}
     if(!clock)clock=motionClock(self,@selector(step:));
 }
@@ -130,6 +137,9 @@ static void prepareLedgerEndpoint(NSInteger from,NSString *date){
     }
 }
 static void beginDayFlight(NSInteger from,NSString *date,BOOL pinch){
+    if(pinch&&dayFlight&&easeOn()&&EQ(dayFlight->targetDate,date)){
+        [dayFlight grab];return;
+    }
     if(dayFlight)[dayFlight endFlight];
     if(!easeOn())return;
     LedgerHome *day=screens[0],*month=screens[1],*source=screens[from];
@@ -138,7 +148,7 @@ static void beginDayFlight(NSInteger from,NSString *date,BOOL pinch){
     if(!month->page.cells[date]||!day->page.list)return;
     dayFlight=[[RZDayFlight alloc]initWithFrame:source->page.list.frame];
     dayFlight->origin=from;dayFlight->destination=1-from;
-    dayFlight->targetDate=date;dayFlight->pinching=pinch;
+    dayFlight->targetDate=date;dayFlight->pinching=pinch;dayFlight->pinchStart=from;
     [dayFlight installDay:day month:month];
 }
 static void ledgerTabWillChange(NSInteger to){
@@ -173,7 +183,8 @@ static void pinchLedger(UIPinchGestureRecognizer *g,BOOL month){
         }
         beginDayFlight(month,pinchDate,YES);
     }
-    double q=unitRZ(month?1-(g.scale-1)*1.95:(1-g.scale)*2.2);
+    double start=dayFlight&&dayFlight->pinching?dayFlight->pinchStart:month;
+    double q=unitRZ(start+(1-g.scale)*(month?1.95:2.2));
     if(dayFlight&&dayFlight->pinching)[dayFlight paint:q];
     if(g.state<3)return;
     BOOL change=g.state==3&&fabs(q-month)>.35;

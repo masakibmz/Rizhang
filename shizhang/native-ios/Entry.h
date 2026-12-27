@@ -6,19 +6,19 @@ static void choose(UIViewController *vc,NSString *title,NSArray *options,Choice 
     UIAlertController *picker=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:0];
     for(NSString *s in options)[picker addAction:[UIAlertAction actionWithTitle:s style:0 handler:^(UIAlertAction *a){action(s);}]];
     [picker addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-    [vc presentViewController:picker animated:YES completion:nil];
+    [vc presentViewController:picker animated:easeOn() completion:nil];
 }
 static void inputText(UIViewController *vc,NSString *title,NSString *old,BOOL number,Choice save){
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:1];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.text=old;f.keyboardType=number?8:0;}];
     UITextField *input=a.textFields.firstObject;
-    if(number)[input addTarget:[RZAmountTick class] action:@selector(changed:) forControlEvents:1<<17];
+    if(number)amountFieldStyle(input,RZTypeLead);
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
     [a addAction:[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *x){save(input.text?:@"");}]];
-    [vc presentViewController:a animated:YES completion:nil];
+    [vc presentViewController:a animated:easeOn() completion:nil];
 }
 static void dismissToRoot(void){
-    [Tabs dismissViewControllerAnimated:YES completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];refreshPage();}];
+    [Tabs dismissViewControllerAnimated:easeOn() completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];refreshPage();}];
     refreshPage();
 }
 // Keep the exact pre-save ledger for a single, short-lived undo. Subsequent
@@ -38,7 +38,7 @@ static RZSaveBanner *saveConfirmation;
     if(saveConfirmation!=self)return;
     saveConfirmation=nil;before=after=nil;self.userInteractionEnabled=NO;
     [celebration stop];celebration=nil;
-    [UIView animateWithDuration:easeOn()?.18:0 animations:^{self.alpha=0;} completion:^(BOOL ok){[self removeFromSuperview];}];
+    rzAnimate(fadeTime(),0,^{self.alpha=0;},^(BOOL ok){[self removeFromSuperview];});
 }
 - (void)undo{
     if(saveConfirmation!=self||!before)return;
@@ -63,14 +63,14 @@ static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionar
     RZSaveBanner *pill=[[RZSaveBanner alloc]initWithFrame:box((W(host)-w)*.5,bottom-61,w,44)];
     saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;pill->context=page;
     pill->deadline=CACurrentMediaTime()+5;
-    pill.backgroundColor=rgb(isNight()?0xECF1FB:0x20283A);roundView(pill,22);
-    roundedShadow(pill,22,10,4,.15);[host addSubview:pill];
+    pill.backgroundColor=rgb(isNight()?0xECF1FB:0x20283A);roundView(pill,RZRadiusCard);
+    roundedShadow(pill,RZRadiusCard,RZOverlayShadow.blur,RZOverlayShadow.dy,RZOverlayShadow.day);[host addSubview:pill];
     UIColor *ink=isNight()?rgb(0x142038):WHITE;
     glyph(pill,box(9,0,25,44),@"arrow.uturn.backward",14,ink);
     UIButton *b=tap(pill,pill.bounds,action,pill,@selector(undo),0);
     label(b,box(32,0,w-40,44),action,15,.34,ink,1);
     [pill performSelector:@selector(expire) withObject:nil afterDelay:5];
-    if(!title.length||!saveFeedbackEnabled())return;
+    if(!title.length||!saveFeedbackEnabled()||motionLevel()==RZMotionOff)return;
     RZCelebration *effect=[[RZCelebration alloc]initWithFrame:host.bounds];
     pill->celebration=effect;[host addSubview:effect];
     [effect start:EQ(title,@"已记一笔")?@"又记了一笔！":title];
@@ -83,11 +83,11 @@ static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionar
 #import "TransferAccounts.h"
 
 static void entryArrival(UIView *view,double dx){
-    if(!easeOn()||!view)return;
-    view.transform=transform(0,1,dx,0);view.alpha=.22;
-    [UIView animateWithDuration:.25 delay:0 usingSpringWithDamping:.92 initialSpringVelocity:0 options:6 animations:^{
+    if(motionLevel()==RZMotionOff||!view)return;
+    view.transform=transform(0,1,easeOn()?dx:0,0);view.alpha=.45;
+    rzAnimate(MotionSpec.settle,0,^{
         view.transform=transform(0,1,0,0);view.alpha=1;
-    } completion:nil];
+    },nil);
 }
 static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     if(!all){tile(v,frame.origin.x,frame.origin.y,frame.size.width,name);return;}
@@ -108,7 +108,6 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 @private
     NSMutableDictionary *drafts;
     BOOL committed,transferUpward,savingsPhysical;
-    UIImpactFeedbackGenerator *savePulse;
     RZEntryLayout layout;
     RZCategoryGrid grid;
     UIButton *caption;
@@ -138,7 +137,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     originalTime=item[@"date"];
     digits=(editing||CENTS(item)>0)?decimal(CENTS(item)):[Review hasSuffix:@"-entry"]?@"26.80":@"";
     NSArray *kinds=entryKinds();
-    mode=[[UISegmentedControl alloc]initWithItems:kinds];
+    mode=segments(kinds,@"账单类型");
     mode.frame=box(0,0,lo(252,hi(184,W(self.view)-134)),34);
     [mode addTarget:self action:@selector(switchType) forControlEvents:changedEvent];
     if([kinds containsObject:item[@"type"]]){
@@ -146,7 +145,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
         self.navigationItem.titleView=mode;
     }else self.title=item[@"type"];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"选项" style:0 target:self action:@selector(more)];
-    note=[UITextField new];note.text=item[@"note"];note.placeholder=@"添加备注…";note.font=[UIFont systemFontOfSize:15 weight:0];
+    note=[UITextField new];note.text=item[@"note"];note.placeholder=@"添加备注…";note.font=rzFont(RZTypeValue,RZRegular);
     note.returnKeyType=9;[note addTarget:self action:@selector(endNote) forControlEvents:1<<19];
     [note addTarget:self action:@selector(noteFocus) forControlEvents:(1<<16)|(1<<18)];
 }
@@ -155,9 +154,9 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     empty(photoButton);
     double w=W(photoButton),h=H(photoButton);
     photoButton.accessibilityLabel=photoItems.count?F(@"查看或编辑 %lu 张图片",photoItems.count):@"添加图片";
-    UIImage *first=Hidden?nil:ledgerPhoto(photoItems.firstObject);
+    id first=Hidden?nil:photoItems.firstObject;
     if(!first){glyph(photoButton,box(3,0,32,h),@"photo.badge.plus",19,photoItems.count?ORANGE:MUTED);}
-    else picture(photoButton,box(5,(h-26)*.5,26,26),first,6).contentMode=2;
+    else artwork(photoButton,box(5,(h-26)*.5,26,26),first,nil,6,26);
     if(photoItems.count)label(photoButton,box(31,0,w-34,h),F(@"%lu",photoItems.count),13,.42,ORANGE,1);
 }
 - (void)editPhotos{
@@ -202,7 +201,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 - (void)updateAmount{
     NSString *s=digits.length?digits:@"0";
     if(![s containsString:@"."])s=F(@"%@.00",s);
-    amount.text=op?F(@"¥%@ %@ %@",decimal(accumulator),op,s):F(@"¥%@",s);
+    NSString *value=op?F(@"¥%@ %@ %@",decimal(accumulator),op,s):F(@"¥%@",s);
+    rollAmount(amount,value,value.length>=amount.text.length);
     amount.textColor=digits.length?rowColor(item):MUTED;
     double name=[captionText sizeThatFits:(CGSize){4096,layout.head}].width+1;
     double price=[amount sizeThatFits:(CGSize){4096,layout.head}].width+1;
@@ -231,8 +231,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     double w=W(b),h=H(b);
     double y=(h-grid.icon-grid.caption-grid.gutter)*.5;
     if(on){
-        UIView *bg=block(b,box(1.5,1.5,w-3,h-3),selectionTint(),lo(17,h*.25));
-        bg.layer.borderColor=alpha(ORANGE,.5).CGColor;bg.layer.borderWidth=1;
+        UIView *bg=block(b,box(1.5,1.5,w-3,h-3),CLEAR,0);
+        selectionStyle(bg,YES,CLEAR,lo(RZRadiusItem,h*.25));
         bg.userInteractionEnabled=NO;
     }
     entryMark(b,box((w-grid.icon)*.5,y,grid.icon,grid.icon),on?categoryOf(item):name,last);
@@ -303,11 +303,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     if(moveRow(item)){
         RZTransferAccounts *accountsView=[[RZTransferAccounts alloc]initWithFrame:frame];
         accountsView.physical=savingsPhysical;
-        accountsView.backgroundColor=PAPER;roundView(accountsView,lo(24,w*.062));
+        surfaceStyle(accountsView,lo(RZRadiusCard,w*.062));
         [scroll addSubview:accountsView];body=accountsView;
         [accountsView configure:item upward:transferUpward target:self];return;
     }
-    body=block(scroll,frame,PAPER,lo(24,w*.062));
+    body=block(scroll,frame,PAPER,lo(RZRadiusCard,w*.062));
     if(EQ(item[@"type"],@"退款")){
         NSDictionary *parent=catalog()[@"byId"][item[@"ref"]];
         label(body,box(16,h*.5-40,w-32,26),parent?displayRowLabel(parent):@"原单不在当前账本",17,.36,INK,0);
@@ -342,10 +342,10 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     if(aw){
         NSString *a=text(item[@"from"]);
         [self metaButton:box(0,0,aw,h) tag:0 value:a.length?accountDisplay(a):@"未指定" title:@"选择账户"];
-        block(tools,box(aw,(h-17)*.5,.5,17),alpha([UIColor separatorColor],.5),0);
+        block(tools,box(aw,(h-17)*.5,.5,17),hairlineColor(),0);
     }
     [self metaButton:box(aw,0,w-timeW-aw,h) tag:1 value:day title:@"选择日期"];
-    block(tools,box(w-timeW,(h-17)*.5,.5,17),alpha([UIColor separatorColor],.5),0);
+    block(tools,box(w-timeW,(h-17)*.5,.5,17),hairlineColor(),0);
     [self metaButton:box(w-timeW,0,timeW,h) tag:2 value:piece(item[@"date"],11,5) title:@"选择时间"];
 }
 - (void)pickDate:(UIButton *)button{
@@ -362,12 +362,12 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     captionText=label(caption,caption.bounds,@"",width<365?15:17,.4,INK,0);
     captionText.minimumScaleFactor=.8;
     caret=glyph(caption,box(0,0,14,h),@"chevron.down",12,MUTED);
-    amount=label(scroll,box(pad,top,w,h),@"",lo(42,h*.69),.56,INK,2);
+    amount=amountLabel(scroll,box(pad,top,w,h),@"",lo(RZTypeEntry,h*.69),RZHeavy,INK,2);
     amount.minimumScaleFactor=.34;
     [self updateCaption];
     [self drawBody];
     double row=layout.meta;
-    meta=block(scroll,box(pad,top+h+layout.grid+layout.gap,w,row*2),PAPER,17);
+    meta=block(scroll,box(pad,top+h+layout.grid+layout.gap,w,row*2),PAPER,RZRadiusItem);
     tools=block(meta,box(0,0,w,row),CLEAR,0);
     [self updateTools];
     separator(meta,13,row);
@@ -381,11 +381,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     for(int j=0;j<15;j++){
         NSString *k=keys[j];BOOL ok=j==11;
         CGRect frame=box(pad+j%4*(kw+gap),y+j/4*(keyH+gap),kw,ok?keyH*2+gap:keyH);
-        UIButton *b=button(scroll,frame,j==3?@"":k,ok?(dark?rgb(0x101629):WHITE):INK,ok||j==7?17:keyH<44?22:25,self,@selector(key:),j);
+        UIButton *b=button(scroll,frame,j==3?@"":k,ok?onAccent():INK,ok||j==7?17:keyH<44?22:25,self,@selector(key:),j);
         b.accessibilityLabel=k;
         // Touch down only primes the generator. Lifting outside cancels.
         if(ok)[b addTarget:self action:@selector(prepareSavePulse) forControlEvents:1<<0];
-        b.backgroundColor=ok?ORANGE:PAPER;roundView(b,lo(16,keyH*.31));
+        b.backgroundColor=ok?ORANGE:PAPER;roundView(b,lo(RZRadiusControl,keyH*.31));
         if(j==3){[b setImage:symbol(@"delete.left",21) forState:0];b.tintColor=INK;}
     }
     scroll.delaysContentTouches=NO;
@@ -521,22 +521,17 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     long n=parseAmount(digits.length?digits:@"0");
     return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
 }
-- (UIImpactFeedbackGenerator *)completionImpact{
-    if(Demo||!saveFeedbackEnabled())return nil;
-    if(!savePulse)savePulse=[[UIImpactFeedbackGenerator alloc]initWithStyle:1];
-    return savePulse;
-}
-- (void)prepareSavePulse{[[self completionImpact] prepare];}
+- (void)prepareSavePulse{if(saveFeedbackEnabled())[HapticsManager prepareSuccess];}
 - (void)key:(UIButton *)b{
     if(committed)return;
     NSString *key=b.accessibilityLabel;
     // A successful save replaces the keypad tick. On a rejected or
     // unchanged draft only the ordinary keypad preference applies.
     BOOL waitForSave=EQ(key,@"完成")&&saveFeedbackEnabled();
-    if(!waitForSave)[RZAmountTick changed:b];
+    if(!waitForSave)[HapticsManager amountKey:b];
     if(easeOn())pop(b);
     [self pressKey:key];
-    if(waitForSave&&!committed)[RZAmountTick changed:b];
+    if(waitForSave&&!committed)[HapticsManager amountKey:b];
 }
 - (void)pressKey:(NSString *)k{
     [note resignFirstResponder];
@@ -554,7 +549,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
         if(EQ(next,@"00"))next=@"0";
         if(parseAmount(next)<0)return;digits=next;
     }
-    [self updateAmount];if(easeOn())pop(amount);
+    [self updateAmount];
 }
 - (void)altAccount{[self account:nil];}
 - (void)save{
@@ -614,12 +609,12 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     }
     NSDictionary *savedBook=Book;
     committed=YES;
-    [[self completionImpact] impactOccurred];
+    if(saveFeedbackEnabled())[HapticsManager send:RZSuccess];
     if(!previous)soundCue(RZRecorded);
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();
-    [Tabs dismissViewControllerAnimated:YES completion:^{
+    [Tabs dismissViewControllerAnimated:easeOn() completion:^{
         [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,nil,@"撤销上笔");
     }];
 }
@@ -657,24 +652,24 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
 }
 - (void)close{if(self.flightOwner)[self.flightOwner returnFromDetail];else [super close];}
 - (void)draw{
-    double y=top+24;
+    double y=top+RZSpaceXL;
     mark=tile(scroll,(width-56)/2,y,56,categoryOf(record));
     nameLabel=label(scroll,box(16,y+67,width-32,26),displayRowLabel(record),18,.4,INK,1);
-    priceLabel=label(scroll,box(16,y+95,width-32,48),money(CENTS(record)),36,.55,rowColor(record),1);
+    priceLabel=amountLabel(scroll,box(RZSpaceL,y+95,width-2*RZSpaceL,48),money(CENTS(record)),RZTypeHero,RZHeavy,rowColor(record),1);
     double fieldY=y+165;
     metaPanel=block(scroll,box(0,fieldY,width,1),CLEAR,0);y=0;
     NSDictionary *meta=record[@"extra"];
     long totalRefund=refundedAmount(record);
     if(EQ(record[@"type"],@"支出")&&CENTS(record)>totalRefund){
         UIButton *refund=button(metaPanel,box(17,y,width-34,46),@"记录退款",ORANGE,16,self,@selector(refund),0);
-        refund.backgroundColor=alpha(ORANGE,.09);roundView(refund,16);y+=58;
+        refund.backgroundColor=selectionTint();roundView(refund,RZRadiusItem);y+=58;
     }
     NSMutableArray *values=[NSMutableArray array];
     if(EQ(record[@"type"],@"支出")){
         BOOL pending=pendingReimbursement(record);
         NSString *title=pending?@"已标记待报销 · 取消标记":@"标记为待报销";
         UIButton *control=button(metaPanel,box(17,y,width-34,46),title,pending?ORANGE:INK,15,self,@selector(toggleClaim),0);
-        control.backgroundColor=pending?alpha(ORANGE,.11):PAPER;roundView(control,16);y+=58;
+        selectionStyle(control,pending,PAPER,RZRadiusItem);y+=58;
     }
     [values addObject:@[@"时间",record[@"date"]]];
     [values addObject:@[@"类型",record[@"type"]]];
@@ -701,7 +696,7 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     if(EQ(record[@"origin"],@"qianji")){
         [values addObject:@[@"来源",record[@"edited"]?@"钱迹 · 本机已编辑":@"钱迹导入"]];
     }else [values addObject:@[@"来源",record[@"sent"]?F(@"%@ · 已回导",appDisplayName()):appDisplayName()]];
-    UIView *card=block(metaPanel,box(17,y,width-34,1),PAPER,21);
+    UIView *card=block(metaPanel,box(17,y,width-34,1),PAPER,RZRadiusCard);
     double yy=0;
     for(NSArray *pair in values){
         if(yy)separator(card,15,yy);
@@ -725,9 +720,9 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     for(NSDictionary *r in links){
         NSString *caption=F(@"%@   %@   %@",original?@"查看原支出":@"关联退款",prefix(r[@"date"],10),money(CENTS(r)));
         UIButton *link=chevronButton(metaPanel,box(17,y,width-34,51),caption,@"chevron.right",INK,15,self,@selector(linked:),0);
-        link.accessibilityLabel=r[@"id"];link.backgroundColor=PAPER;roundView(link,16);y+=61;
+        link.accessibilityLabel=r[@"id"];surfaceStyle(link,RZRadiusItem);y+=61;
     }
-    UIButton *b=button(metaPanel,box(17,y,width-34,52),@"删除账单",[UIColor systemRedColor],17,self,@selector(askDelete),0);b.backgroundColor=PAPER;roundView(b,18);
+    UIButton *b=button(metaPanel,box(17,y,width-34,52),@"删除账单",semantic(RZNegative),17,self,@selector(askDelete),0);surfaceStyle(b,RZRadiusItem);
     metaPanel.frame=box(0,fieldY,width,y+60);
     [self finish:fieldY+y+60];
 }
@@ -762,13 +757,14 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
     NSString *error=savingsConflict(record,nil);
     if(error){notice(self,@"不能删除",error);return;}
     for(NSDictionary *other in ROWS)if(EQ(other[@"ref"],record[@"id"])){notice(self,@"有退款关联",@"请先核对关联退款。");return;}
+    [HapticsManager send:RZWarning];
     UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"删除这笔账单？" message:@"仅删除本机记录。" preferredStyle:0];
     [ask addAction:[UIAlertAction actionWithTitle:@"确认删除" style:2 handler:^(UIAlertAction *a){
         NSDictionary *err=shortfall(self->record,nil);
         if(err){warnBalance(self,err,nil,nil);return;}
         if(saveRow(self->record,YES)){impact();dismissToRoot();}else notice(self,@"未能删除",ReadError);
     }]];
-    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[self presentViewController:ask animated:YES completion:nil];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[self presentViewController:ask animated:easeOn() completion:nil];
 }
 @end
 static void openDetail(UIViewController *vc,NSDictionary *record){

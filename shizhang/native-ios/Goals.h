@@ -1,15 +1,12 @@
 #pragma once
 static UIButton *goalButton(UIView *host,CGRect f,NSString *name,id target,SEL selector,long tag,BOOL primary){
-    UIButton *b=button(host,f,name,primary?(isNight()?plain():WHITE):ORANGE,16,target,selector,tag);
-    b.backgroundColor=primary?ORANGE:alpha(ORANGE,.10);roundView(b,16);return b;
+    UIButton *b=button(host,f,name,primary?onAccent():ORANGE,16,target,selector,tag);
+    b.backgroundColor=primary?ORANGE:selectionTint();roundView(b,RZRadiusItem);return b;
 }
 static void goalOption(UIView *host,double y,NSString *caption,NSString *value,id owner,NSInteger tag){
     double w=W(host);
-    UIButton *b=tap(host,box(0,y,w,57),F(@"%@，%@",caption,value),owner,@selector(field:),tag);
-    if(y)separator(b,15,0);
-    label(b,box(16,0,92,57),caption,16,.19,INK,0);
-    label(b,box(105,0,w-143,57),value,15,.21,MUTED,2);
-    glyph(b,box(w-32,0,18,57),@"chevron.right",14,MUTED);
+    if(y)separator(host,RZSpaceL,y);
+    valueRow(host,box(0,y,w,57),caption,value,RZSpaceL,owner,@selector(field:),tag);
 }
 @interface RZGoalForm:LedgerScreen{
  @public NSString *uid,*goal;
@@ -33,7 +30,7 @@ static void goalOption(UIView *host,double y,NSString *caption,NSString *value,i
 }
 - (void)draw{
     double w=width-36,y=top+15;
-    UIView *card=block(scroll,box(18,y,w,plan?228:171),PAPER,21);
+    UIView *card=block(scroll,box(18,y,w,plan?228:171),PAPER,RZRadiusCard);
     if(plan){
         goalOption(card,0,@"来源账户",source.length?accountDisplay(source):@"选择账户",self,0);
         goalOption(card,57,@"每次存入",amountText.length?money(parseAmount(amountText)):@"填写金额",self,1);
@@ -46,10 +43,10 @@ static void goalOption(UIView *host,double y,NSString *caption,NSString *value,i
     }
     y+=H(card)+15;
     if(plan){
-        UISegmentedControl *choice=[[UISegmentedControl alloc]initWithItems:@[@"一次",@"每天",@"每周",@"每月"]];
+        UISegmentedControl *choice=segments(@[@"一次",@"每天",@"每周",@"每月"],@"执行频率");
         choice.frame=box(18,y,w,39);choice.selectedSegmentIndex=cycle;
         [choice addTarget:self action:@selector(frequency:) forControlEvents:changedEvent];[scroll addSubview:choice];y+=54;
-        UIView *toggle=block(scroll,box(18,y,w,74),PAPER,19);
+        UIView *toggle=block(scroll,box(18,y,w,74),PAPER,RZRadiusCard);
         label(toggle,box(15,7,w-93,29),@"启用计划",16,.26,INK,0);
         NSString *next=goalFirstTime(first,cycle,stamp([NSDate date]));
         label(toggle,box(15,36,w-92,24),enabled?(next.length?F(@"下次 %@",prefix(next,16)):@"请选择未来时间"):@"已暂停",13,.12,MUTED,0);
@@ -64,8 +61,8 @@ static void goalOption(UIView *host,double y,NSString *caption,NSString *value,i
         hint.numberOfLines=0;y+=72;
     }
     if(uid){
-        UIButton *b=button(scroll,box(18,y,w,50),plan?@"删除计划":@"删除目标",[UIColor systemRedColor],16,self,@selector(remove),0);
-        b.backgroundColor=PAPER;roundView(b,16);y+=59;
+        UIButton *b=button(scroll,box(18,y,w,50),plan?@"删除计划":@"删除目标",semantic(RZNegative),16,self,@selector(remove),0);
+        surfaceStyle(b,RZRadiusItem);y+=59;
     }
     [self finish:y];
 }
@@ -96,7 +93,7 @@ static void goalOption(UIView *host,double y,NSString *caption,NSString *value,i
 }
 - (void)complete{
     working=YES;LedgerScreen *presenter=self.hostPage;
-    [self dismissViewControllerAnimated:YES completion:^{[presenter reload];refreshPage();}];feedback();
+    [self dismissViewControllerAnimated:easeOn() completion:^{[presenter reload];refreshPage();}];feedback();
 }
 - (void)save{
     if(working)return;
@@ -123,13 +120,14 @@ static void goalOption(UIView *host,double y,NSString *caption,NSString *value,i
 }
 - (void)remove{
     if(!plan&&goalSaved(uid)){notice(self,@"请先取回目标内的存款",@"取回后资金会恢复为原账户的可支配余额。");return;}
+    [HapticsManager send:RZWarning];
     UIAlertController *a=[UIAlertController alertControllerWithTitle:plan?@"删除这条自动计划？":@"删除目标和它的计划？" message:@"已有账户余额不会改变。" preferredStyle:1];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
     [a addAction:[UIAlertAction actionWithTitle:@"删除" style:2 handler:^(UIAlertAction *action){
         BOOL ok=self->plan?saveGoalItem(@"savingPlans",@{@"id":self->uid},YES):closeSavingGoal(self->uid);
         if(ok)[self complete];else notice(self,@"删除失败",ReadError);
     }]];
-    [self presentViewController:a animated:YES completion:nil];
+    [self presentViewController:a animated:easeOn() completion:nil];
 }
 @end
 static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal){
@@ -183,14 +181,14 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
     long n=goalSaved(goal[@"id"]),target=N(goal[@"target"]);
     BOOL reached=target>0&&n>=target;
     UIButton *c=tap(scroll,box(18,y,w,142),F(@"%@，已存 %@",title,money(n)),self,detail?@selector(edit):@selector(open:),index);
-    c.backgroundColor=PAPER;roundView(c,22);
+    surfaceStyle(c,RZRadiusCard);
     UIView *disc=block(c,box(15,13,35,35),alpha(ORANGE,.11),12);disc.userInteractionEnabled=NO;
     glyph(disc,disc.bounds,reached?@"checkmark":@"target",20,ORANGE);
     label(c,box(60,10,w-100,39),title,18,.44,INK,0);
-    glyph(c,box(w-37,11,26,36),detail?@"pencil":@"chevron.right",16,MUTED);
-    UILabel *amount=label(c,box(16,50,w*.55-18,40),money(n),25,.55,INK,0);
-    amount.font=[UIFont monospacedDigitSystemFontOfSize:25 weight:.55];
-    label(c,box(w*.55,55,w*.45-16,32),target?F(@"目标 %@",money(target)):@"自由存钱",14,.16,MUTED,2);
+    if(detail)glyph(c,box(w-37,11,26,36),@"pencil",RZTypeBody,MUTED);
+    else disclosure(c,box(w-37,11,26,36));
+    UILabel *amount=amountLabel(c,box(16,50,w*.55-18,40),money(n),RZTypeTitle,RZHeavy,INK,0);
+    amountLabel(c,box(w*.55,55,w*.45-16,32),target?F(@"目标 %@",money(target)):@"自由存钱",14,.16,MUTED,2);
     UIView *line=block(c,box(16,94,w-32,7),alpha(ORANGE,.1),3.5);line.userInteractionEnabled=NO;
     UIView *fill=!Hidden&&target>0?block(line,box(0,0,W(line)*savingsProgress(n,target),7),ORANGE,3.5):nil;
     UILabel *caption=label(c,box(16,105,w*.58-18,28),savingsCaption(n,target),13,.22,reached?GREEN:MUTED,0);
@@ -208,21 +206,18 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:g?@"编辑":@"新建目标" style:0 target:self action:g?@selector(edit):@selector(add)];
     if(!g){
         label(scroll,box(22,y,w-8,24),@"目标已存合计",14,.17,MUTED,0);
-        label(scroll,box(21,y+23,w-6,51),money(totalInGoals()),34,.56,INK,0);
+        amountLabel(scroll,box(21,y+23,w-6,51),money(totalInGoals()),RZTypeHero,RZHeavy,INK,0);
         y+=86;
         for(long i=0;i<goals.count;i++)y=[self summary:goals[i] y:y index:i];
         if(!goals.count){
-            UIView *emptyState=block(scroll,box(18,y,w,220),PAPER,24);
-            glyph(emptyState,box(15,19,w-30,55),@"target",39,ORANGE);
-            label(emptyState,box(14,75,w-28,32),@"设定第一个存钱目标",19,.43,INK,1);
-            UILabel *tip=label(emptyState,box(24,108,w-48,46),@"可以从多个账户留存，钱还在原处。支持一次存入和定时计划。",14,.09,MUTED,1);tip.numberOfLines=2;
-            goalButton(emptyState,box(24,161,w-48,45),@"新建目标",self,@selector(add),0,YES);
-            y+=235;
+            UIView *card=block(scroll,box(RZInset,y,w,180),PAPER,RZRadiusCard);
+            emptyState(card,card.bounds,@"target",@"设定第一个存钱目标",@"可从多个账户留存，资金仍在原账户。",@"新建目标",self,@selector(add));
+            y+=H(card)+RZSpaceM;
         }
         if(savingsOptions(YES).count){
             label(scroll,box(22,y,w,33),@"已有存款账户",16,.4,INK,0);y+=40;
             for(NSString *key in savingsOptions(YES)){
-                UIView *line=block(scroll,box(18,y,w,60),PAPER,17);
+                UIView *line=block(scroll,box(18,y,w,60),PAPER,RZRadiusItem);
                 label(line,box(14,0,w*.5-18,60),accountDisplay(key),15,.23,INK,0);
                 label(line,box(w*.5,0,w*.5-14,60),fundText(key),16,.39,INK,2);y+=68;
             }
@@ -244,11 +239,11 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
         NSString *status=N(p[@"enabled"])?F(@"下次 %@",prefix(p[@"next"],16)):(N(p[@"cycle"])?@"已暂停":@"已结束");
         if(text(p[@"reason"]).length)status=p[@"reason"];
         UIButton *b=tap(scroll,box(18,y,w,96),F(@"编辑%@计划",accountDisplay(key)),self,@selector(plan:),i);
-        b.backgroundColor=PAPER;roundView(b,18);
+        surfaceStyle(b,RZRadiusItem);
         tile(b,13,13,34,badgeName(key));
         label(b,box(57,8,w-186,33),accountDisplay(key),16,.34,INK,0);
-        label(b,box(w-132,8,99,33),money(N(p[@"amount"])),16,.44,INK,2);
-        glyph(b,box(w-31,8,17,34),@"chevron.right",13,MUTED);
+        amountLabel(b,box(w-132,8,99,33),money(N(p[@"amount"])),16,.44,INK,2);
+        disclosure(b,box(w-31,8,17,34));
         label(b,box(57,38,w-73,23),planLabel(p),14,.14,MUTED,0);
         label(b,box(57,61,w-73,24),status,13,.12,text(p[@"reason"]).length?ORANGE:MUTED,0);
         y+=104;
@@ -259,7 +254,7 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
         for(NSString *key in origins){
             tile(scroll,23,y+8,29,badgeName(key));
             label(scroll,box(62,y,w-155,45),accountDisplay(key),15,.22,INK,0);
-            label(scroll,box(width-151,y,128,45),money(goalPair(selectedGoal,key)),15,.39,INK,2);y+=45;
+            amountLabel(scroll,box(width-151,y,128,45),money(goalPair(selectedGoal,key)),15,.39,INK,2);y+=45;
         }
     }
     NSArray *events=matchingRecords(savingJournal(),@"goal",selectedGoal);
@@ -271,7 +266,7 @@ static void goalForm(LedgerScreen *page,NSString *identifier,NSString *planGoal)
             long delta=N(e[@"delta"]);
             NSString *op=!delta?@"跳过":delta<0?@"取回":text(e[@"plan"]).length?@"自动存入":@"存入";
             label(scroll,box(22,y,w-117,28),F(@"%@ · %@",op,accountDisplay(e[@"account"])),15,.28,INK,0);
-            label(scroll,box(width-135,y,112,28),delta?money(delta):@"—",15,.38,delta>0?ORANGE:INK,2);
+            amountLabel(scroll,box(width-135,y,112,28),delta?money(delta):@"—",15,.38,delta>0?ORANGE:INK,2);
             label(scroll,box(22,y+26,w-4,22),F(@"%@  %@",prefix(e[@"date"],16),text(e[@"reason"])),13,.05,MUTED,0);
             y+=56;
         }

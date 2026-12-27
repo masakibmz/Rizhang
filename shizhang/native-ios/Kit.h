@@ -2,14 +2,6 @@
 #import "Ledger.h"
 #import "RZData.h"
 #import "Sounds.h"
-#define INK [UIColor labelColor]
-#define MUTED [UIColor secondaryLabelColor]
-#define WHITE [UIColor whiteColor]
-#define PAPER [UIColor secondarySystemGroupedBackgroundColor]
-#define BG [UIColor systemGroupedBackgroundColor]
-#define CLEAR [UIColor clearColor]
-#define ORANGE themeColor()
-#define GREEN receiptTint(YES)
 #define tapEvent 64
 #define changedEvent 4096
 #define W(v) ((v).bounds.size.width)
@@ -19,57 +11,19 @@ static UITabBarController *Tabs;
 enum { RZDayTab, RZMonthTab, RZAddTab, RZReportTab, RZWalletTab, RZTabCount };
 static NSString *lastSavedRecord;
 static NSString *appDisplayName(void){
-    return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"];
+    return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"]?:@"日账";
 }
 static double lo(double a,double b){return a<b?a:b;}
 static double hi(double a,double b){return a>b?a:b;}
+#import "DesignTokens.h"
+#import "MotionSpec.h"
+#import "HapticsManager.h"
 #import "ScrollLayout.h"
 #import "PageMotion.h"
-static UIColor *rgb(unsigned color){
-    return [UIColor colorWithRed:((color>>16)&255)/255. green:((color>>8)&255)/255. blue:(color&255)/255. alpha:1];
-}
-static UIColor *alpha(UIColor *color,double a){return [color colorWithAlphaComponent:a];}
-static const unsigned accents[]={0x1c50ef,0x7447d6,0xba3675,0xc8373d,0xb95307,0x12784c,0x057887,0x434755};
-static const unsigned nights[]={0x86a9ff,0xbc9dff,0xff91bd,0xff8a88,0xffb568,0x63ddb1,0x62d8df,0xc2c8d4};
-static BOOL isNight(void){return AppWindow.traitCollection.userInterfaceStyle==2;}
-static BOOL easeOn(void){return !UIAccessibilityIsReduceMotionEnabled();}
-static CADisplayLink *motionClock(id owner,SEL action){
-    CADisplayLink *link=[CADisplayLink displayLinkWithTarget:owner selector:action];
-    link.preferredFrameRateRange=(CAFrameRateRange){60,120,120};
-    [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    return link;
-}
-static UIColor *themeColor(void){
-    long n=N(Book[@"tint"]);BOOL d=isNight();
-    if(n==8)return [UIColor colorWithHue:N(Book[@"hue"])/360. saturation:d?.45:.78 brightness:d?1:.75 alpha:1];
-    return rgb((d?nights:accents)[n>=0&&n<8?n:0]);
-}
-static UIColor *receiptTint(BOOL plus){
-    BOOL green=plus!=[Book[@"greenOut"] boolValue];
-    return rgb(green?(isNight()?0x55ddab:0x08845e):(isNight()?0xff858c:0xc83946));
-}
-static UIColor *rowColor(NSDictionary *r){return moveRow(r)?INK:receiptTint(plusRow(r));}
-static UIColor *plain(void){return rgb(isNight()?0x10121b:0xffffff);}
-static UIColor *pageTint(void){
-    double r=.42,g=.34,b=.81,a=1;
-    [ORANGE getRed:&r green:&g blue:&b alpha:&a];
-    BOOL night=isNight();double mix=night?.095:.062;
-    return [UIColor colorWithRed:(night?.057:.986)*(1-mix)+mix*r
-                           green:(night?.065:.989)*(1-mix)+mix*g
-                            blue:(night?.089:.996)*(1-mix)+mix*b alpha:1];
-}
-static void roundView(UIView *v,double radius){v.layer.cornerCurve=@"continuous";v.layer.cornerRadius=radius;}
 static void appear(UIView *v,double y){
-    if(!easeOn())return;
-    v.transform=(CGAffineTransform){1,0,0,1,0,y};v.alpha=.28;
-    [UIView animateWithDuration:.26 animations:^{v.alpha=1;v.transform=(CGAffineTransform){1,0,0,1,0,0};}];
-}
-static void shade(UIView *v,double blur,double dy,double opacity){
-    v.layer.shadowColor=rgb(0x261924).CGColor;v.layer.shadowRadius=blur;v.layer.shadowOpacity=opacity;v.layer.shadowOffset=(CGSize){0,dy};
-}
-static void roundedShadow(UIView *v,double radius,double blur,double dy,double opacity){
-    shade(v,blur,dy,opacity);
-    v.layer.shadowPath=[UIBezierPath bezierPathWithRoundedRect:v.bounds cornerRadius:radius].CGPath;
+    if(motionLevel()==RZMotionOff)return;
+    v.transform=(CGAffineTransform){1,0,0,1,0,easeOn()?y:0};v.alpha=.45;
+    rzAnimate(MotionSpec.settle,0,^{v.alpha=1;v.transform=(CGAffineTransform){1,0,0,1,0,0};},nil);
 }
 // Pages lay out their own safe areas. A shorter replacement must not inherit
 // a stale offset from the previous set of rows.
@@ -106,41 +60,20 @@ static CGAffineTransform transform(double angle,double scale,double x,double y){
 static void empty(UIView *v){for(UIView *child in v.subviews)[child removeFromSuperview];}
 static void pop(UIView *v){
     if(!easeOn())return;
-    v.transform=transform(0,.94,0,2);
-    [UIView animateWithDuration:.28 delay:0 usingSpringWithDamping:.68 initialSpringVelocity:0 options:6 animations:^{v.transform=transform(0,1,0,0);} completion:nil];
+    v.transform=transform(0,.965,0,1);
+    rzAnimate(MotionSpec.settle,0,^{v.transform=transform(0,1,0,0);},nil);
 }
-static void feedback(void){
-    static UISelectionFeedbackGenerator *tick;
-    static double previous;
-    double now=CACurrentMediaTime();if(now-previous<.045)return;previous=now;
-    if(!tick)tick=[UISelectionFeedbackGenerator new];
-    [tick selectionChanged];[tick prepare];
-}
-static void impact(void){
-    static UIImpactFeedbackGenerator *saved;
-    if(!saved)saved=[[UIImpactFeedbackGenerator alloc] initWithStyle:0];
-    [saved impactOccurred];
-}
-// Key presses have their own generator and are not coalesced with navigation.
-@interface RZAmountTick:NSObject
-+ (void)changed:(id)sender;
-@end
-@implementation RZAmountTick
-+ (void)changed:(id)sender{
-    if(Demo||N(Book[@"muteKeys"]))return;
-    static UISelectionFeedbackGenerator *key;
-    if(!key)key=[UISelectionFeedbackGenerator new];
-    [key selectionChanged];[key prepare];
-}
-@end
 static UIView *block(UIView *host,CGRect frame,UIColor *bg,double radius){
-    UIView *v=[[UIView alloc]initWithFrame:frame];v.backgroundColor=bg;roundView(v,radius);[host addSubview:v];return v;
+    UIView *v=[[UIView alloc]initWithFrame:frame];
+    if(bg==PAPER&&radius>=RZRadiusControl)surfaceStyle(v,radius);
+    else{v.backgroundColor=bg;roundView(v,radius);}
+    [host addSubview:v];return v;
 }
 static CAGradientLayer *gradient(UIView *v,UIColor *a,UIColor *b,double radius){
     CAGradientLayer *g=[CAGradientLayer layer];g.frame=v.bounds;g.colors=@[(__bridge id)a.CGColor,(__bridge id)b.CGColor];g.startPoint=(CGPoint){.22,0};g.endPoint=(CGPoint){.68,1};g.cornerRadius=radius;[v.layer insertSublayer:g atIndex:0];return g;
 }
 static UILabel *label(UIView *v,CGRect frame,NSString *txt,double size,double weight,UIColor *ink,int align){
-    UILabel *l=[[UILabel alloc]initWithFrame:frame];l.font=[UIFont systemFontOfSize:size weight:weight];
+    UILabel *l=[[UILabel alloc]initWithFrame:frame];l.font=rzFont(size,weight);
     l.textColor=ink;l.text=txt;l.textAlignment=align;l.adjustsFontSizeToFitWidth=YES;l.minimumScaleFactor=.62;
     [v addSubview:l];return l;
 }
@@ -154,10 +87,11 @@ static UIImageView *glyph(UIView *host,CGRect frame,NSString *name,double size,U
 }
 static UIButton *tap(UIView *host,CGRect frame,NSString *title,id target,SEL action,long tag){
     UIButton *b=[UIButton buttonWithType:0];b.frame=frame;b.tag=tag;b.accessibilityLabel=title;
-    [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];return b;
+    if(action)[b addTarget:target action:action forControlEvents:tapEvent];
+    [host addSubview:b];return b;
 }
 static UIButton *button(UIView *v,CGRect frame,NSString *title,UIColor *color,double size,id target,SEL action,long tag){
-    UIButton *b=tap(v,frame,title,target,action,tag);b.titleLabel.font=[UIFont systemFontOfSize:size weight:.26];
+    UIButton *b=tap(v,frame,title,target,action,tag);b.titleLabel.font=rzFont(size,RZMedium);
     [b setTitleColor:color forState:0];[b setTitle:title forState:0];return b;
 }
 // Symbols have their own bounds. Both centres stay on the touch target's
@@ -174,18 +108,13 @@ static UIButton *chevronButton(UIView *host,CGRect frame,NSString *caption,NSStr
     fitChevron(title,glyph(b,b.bounds,icon,size-3,ink));
     return b;
 }
-static void trailingValue(UIView *host,CGRect frame,NSString *value,double size,double weight,UIColor *ink){
-    double x=frame.origin.x,y=frame.origin.y,w=frame.size.width,h=frame.size.height;
-    label(host,box(x,y,w-19,h),value,size,weight,ink,2);
-    glyph(host,box(x+w-13,y,13,h),@"chevron.right",12,MUTED);
-}
-static UIColor *selectionTint(void){return alpha(ORANGE,isNight()?.19:.10);}
+#import "Components.h"
 // The sign belongs to an SF Symbol, independently centred in the tag.
 // Keep the caption and its tag together while the total occupies a full row.
 static void metricCaption(UIView *host,NSString *name,NSInteger delta,BOOL show,BOOL annual,BOOL center){
     empty(host);host.userInteractionEnabled=NO;
     double w=W(host),h=H(host);
-    UILabel *caption=label(host,box(0,0,w,h),name,13,.16,MUTED,center?1:0);
+    UILabel *caption=label(host,box(0,0,w,h),name,RZTypeCaption,RZMedium,MUTED,center?1:0);
     if(Hidden||!show)return;
     NSString *value=differenceText(delta);
     double labelW=[caption sizeThatFits:(CGSize){200,h}].width+1;
@@ -193,25 +122,33 @@ static void metricCaption(UIView *host,NSString *name,NSInteger delta,BOOL show,
     // Use the configured plus/minus colours for the direction of change
     // in either column. The total below keeps its income or expense colour.
     UIColor *ink=delta?receiptTint(delta>0):MUTED;
-    UIView *tag=block(host,box(0,0,1,18),alpha(ink,isNight()?.20:.095),7);
-    UILabel *v=label(tag,box(0,0,1,18),value,11,.29,ink,1);
-    double preferred=[v sizeThatFits:(CGSize){600,18}].width+mark+10;
-    double tagW=lo(w-labelW-gap,preferred),x=center?(w-labelW-gap-tagW)*.5:0;
+    UIView *tag=badgeSurface(host,box(0,0,1,RZBadgeHeight),ink);
+    UILabel *v=amountLabel(tag,box(0,0,1,RZBadgeHeight),value,RZTypeMicro,RZSemibold,ink,1);
+    double limit=w-labelW-gap;
+    double preferred=[v sizeThatFits:(CGSize){600,RZBadgeHeight}].width+mark+10;
+    double magnitude=fabs((double)delta);
+    if(preferred>limit&&magnitude>=1.e6){
+        v.text=magnitude>=1.e10?F(@"%.1f亿",magnitude/1.e10):F(@"%.1f万",magnitude/1.e6);
+        preferred=[v sizeThatFits:(CGSize){600,RZBadgeHeight}].width+mark+10;
+    }
+    double tagW=lo(limit,preferred),x=center?(w-labelW-gap-tagW)*.5:0;
+    if(tagW<mark+16){[tag removeFromSuperview];return;}
     caption.frame=box(x,0,labelW,h);
-    tag.frame=box(x+labelW+gap,(h-18)*.5,tagW,18);
-    v.frame=box(mark+4,0,tagW-mark-8,18);v.minimumScaleFactor=.50;
+    tag.frame=box(x+labelW+gap,(h-RZBadgeHeight)*.5,tagW,RZBadgeHeight);
+    v.frame=box(mark+RZSpaceXS,0,tagW-mark-RZSpaceS,RZBadgeHeight);v.minimumScaleFactor=.50;
     if(delta)glyph(tag,box(4,0,10,18),delta>0?@"arrowtriangle.up.fill":@"arrowtriangle.down.fill",8,ink);
     v.accessibilityLabel=F(@"较%@%@%@",annual?@"上年":@"上月",delta>0?@"增加":delta<0?@"减少":@"",value);
 }
 static UILabel *sectionTitle(UIView *host,double x,double y,double w,NSString *name){
-    return label(host,box(x,y,w,RZAction),name,19,.5,INK,0);
+    return label(host,box(x,y,w,RZAction),name,RZTypeSection,RZBold,INK,0);
 }
 static UIButton *sectionIcon(UIView *host,double x,double y,NSString *icon,NSString *title,id target,SEL action,long tag){
     UIButton *b=[UIButton buttonWithType:1];
     b.frame=box(x,y,RZAction,RZAction);b.tag=tag;b.accessibilityLabel=title;
     [b setImage:symbol(icon,18) forState:0];b.tintColor=ORANGE;
     b.backgroundColor=selectionTint();roundView(b,RZAction*.5);
-    [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];return b;
+    if(action)[b addTarget:target action:action forControlEvents:tapEvent];
+    [host addSubview:b];return b;
 }
 static void periodNavigator(UIView *host,double x,double y,NSString *reset,id target,SEL action,BOOL annual){
     for(int i=-1;i<=1;i++){
@@ -228,13 +165,13 @@ static UIButton *glassButton(UIView *host,CGRect frame,NSString *icon,NSString *
     BOOL glass=[UIButtonConfiguration respondsToSelector:@selector(glassButtonConfiguration)];
     UIButtonConfiguration *cfg=glass?(prominent?[UIButtonConfiguration prominentGlassButtonConfiguration]:[UIButtonConfiguration glassButtonConfiguration]):[UIButtonConfiguration filledButtonConfiguration];
     if(prominent||!glass)cfg.baseBackgroundColor=prominent?ORANGE:PAPER;
-    cfg.baseForegroundColor=prominent?WHITE:INK;
+    cfg.baseForegroundColor=prominent?onAccent():INK;
     cfg.image=symbol(icon,prominent?25:18);
     b.configuration=cfg;
     [b addTarget:target action:sel forControlEvents:tapEvent];[host addSubview:b];
     return b;
 }
-static void separator(UIView *v,double x,double y){block(v,box(x,y,W(v)-x-12,.5),alpha([UIColor separatorColor],.54),0);}
+static void separator(UIView *v,double x,double y){block(v,box(x,y,W(v)-x-RZSpaceM,.5),hairlineColor(),0).userInteractionEnabled=NO;}
 static NSArray *baseCategories(BOOL income){
     return income?@[@"工资",@"奖金",@"兼职",@"红包",@"理财",@"报销款",@"礼金",@"二手",@"补贴",@"其他"]:@[@"餐饮",@"交通",@"购物",@"咖啡",@"居家",@"娱乐",@"医疗",@"人情",@"旅行",@"学习",@"运动",@"其他"];
 }
@@ -311,28 +248,50 @@ static UIView *tile(UIView *host,double x,double y,double side,NSString *categor
 static void notice(UIViewController *vc,NSString *title,NSString *message){
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:1];
     [a addAction:[UIAlertAction actionWithTitle:@"好" style:1 handler:nil]];
-    [vc presentViewController:a animated:YES completion:nil];
+    [vc presentViewController:a animated:easeOn() completion:nil];
 }
 #import "SheetDepth.h"
-static void showSheet(UIViewController *vc,UIViewController *content){
-    UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:content];
-    nav.modalPresentationStyle=1;nav.view.tintColor=ORANGE;
-    [vc presentViewController:nav animated:YES completion:nil];
+static void styleNavigation(UINavigationController *nav){
+    nav.view.tintColor=ORANGE;
+    nav.navigationBar.titleTextAttributes=@{NSFontAttributeName:rzFont(RZTypeLead,RZSemibold),NSForegroundColorAttributeName:INK};
 }
+static void presentSheet(UIViewController *vc,UIViewController *content,double height){
+    UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:content];
+    nav.modalPresentationStyle=1;styleNavigation(nav);
+    UISheetPresentationController *sheet=nav.sheetPresentationController;
+    sheet.preferredCornerRadius=RZRadiusSheet;
+    if(height==RZHalfSheet){
+        sheet.detents=@[[UISheetPresentationControllerDetent mediumDetent],[UISheetPresentationControllerDetent largeDetent]];
+        sheet.prefersGrabberVisible=YES;
+    }else if(height>0){
+        sheet.detents=@[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"rzCompact" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context){
+            return lo(height,context.maximumDetentValue);
+        }]];
+        sheet.prefersGrabberVisible=YES;
+    }
+    [vc presentViewController:nav animated:easeOn() completion:nil];
+}
+static void showSheet(UIViewController *vc,UIViewController *content){presentSheet(vc,content,0);}
 static UIBarButtonItem *navButton(NSString *icon,id target,SEL action){
-    return [[UIBarButtonItem alloc]initWithImage:symbol(icon,17) style:0 target:target action:action];
+    UIBarButtonItem *b=[[UIBarButtonItem alloc]initWithImage:symbol(icon,RZTypeLead) style:0 target:target action:action];
+    if(EQ(icon,@"xmark"))b.accessibilityLabel=@"关闭";
+    if(EQ(icon,@"chevron.left"))b.accessibilityLabel=@"返回";
+    return b;
 }
 static UIImage *addTabIcon(void){
     return [symbol(@"plus.circle.fill",27) imageWithTintColor:ORANGE renderingMode:1];
 }
-static void applyMode(void){
+static void updateBarColors(void){
     AppWindow.tintColor=ORANGE;Tabs.tabBar.tintColor=ORANGE;Tabs.view.tintColor=ORANGE;
-    AppWindow.overrideUserInterfaceStyle=EQ(Book[@"theme"],@"dark")?2:EQ(Book[@"theme"],@"light")?1:0;
     if([Tabs respondsToSelector:@selector(tabs)]&&Tabs.tabs.count==RZTabCount){
         ((UITab *)Tabs.tabs[RZAddTab]).image=addTabIcon();
     }else if(Tabs.viewControllers.count==RZTabCount){
         ((UIViewController *)Tabs.viewControllers[RZAddTab]).tabBarItem.image=addTabIcon();
     }
+}
+static void applyMode(void){
+    AppWindow.overrideUserInterfaceStyle=EQ(Book[@"theme"],@"dark")?2:EQ(Book[@"theme"],@"light")?1:0;
+    updateBarColors();
 }
 static void refreshPage(void);
 static void openEntry(UIViewController *vc,NSDictionary *record);
@@ -369,10 +328,10 @@ static void selectDay(LedgerScreen *vc);
     if(tab!=RZWalletTab){
         picker=tap(self,titleFrame,@"",owner,@selector(pickDay),0);
         caret=glyph(picker,box(0,0,18,24),@"chevron.down",13,INK);
-        if(layout.week)week=label(self,box(0,RZTopCenter-12,layout.week,24),weekday(date),14,.16,MUTED,0);
+        if(layout.week)week=label(self,box(0,RZTopCenter-12,layout.week,24),weekday(date),RZTypeNote,RZMedium,MUTED,0);
         if(layout.today)todayButton=button(self,box(0,RZTopCenter-22,layout.today,44),layout.today<70?@"今天":@"回到今天",ORANGE,14,owner,@selector(move:),0);
     }
-    caption=label((UIView *)picker?:self,picker?picker.bounds:titleFrame,@"",25,.60,INK,0);
+    caption=label((UIView *)picker?:self,picker?picker.bounds:titleFrame,@"",RZTypeTitle,RZHeavy,INK,0);
     return self;
 }
 - (void)displayTitle:(NSString *)value{
@@ -425,6 +384,7 @@ enum { RZHorizontalSurface=739010 };
     long generation;
     NSString *lastDay;
     RZReturnHandler *returnHandler;
+    NSMutableDictionary *rowSymbols;
 }
 - (BOOL)canSwipeBack;
 - (BOOL)closesSheetOnBack;
@@ -440,7 +400,9 @@ enum { RZHorizontalSurface=739010 };
 @interface RowButton:UIButton
 @property(strong) NSDictionary *record;
 @property(strong) UIView *mark;
-@property(strong) UILabel *nameLabel,*priceLabel;
+@property(strong) UILabel *nameLabel,*priceLabel,*noteLabel,*detailLabel;
+@property(strong) UIImageView *rowIcon;
+@property(strong) UIView *rule;
 @end
 @implementation RowButton @end
 #import "ReturnGesture.h"
@@ -467,7 +429,9 @@ enum { RZHorizontalSurface=739010 };
 - (void)viewWillAppear:(BOOL)animated{[super viewWillAppear:animated];if(width&&(!EQ(lastDay,Day)||generation!=Generation))[self reload];}
 - (void)traitCollectionDidChange:(UITraitCollection *)old{
     [super traitCollectionDidChange:old];
-    if(width&&old.userInterfaceStyle!=self.traitCollection.userInterfaceStyle)[self reload];
+    if(old.userInterfaceStyle==self.traitCollection.userInterfaceStyle)return;
+    if(width&&self.navigationController)self.navigationController.view.tintColor=ORANGE;
+    if(width)[self reload];
 }
 - (void)viewDidLayoutSubviews{
     [super viewDidLayoutSubviews];
@@ -501,54 +465,73 @@ enum { RZHorizontalSurface=739010 };
     placeScroll(scroll,offset);
 }
 - (void)draw{}
-- (void)close{[self dismissViewControllerAnimated:YES completion:nil];}
-- (void)search{feedback();searchLedger(self);}
-- (void)settings{feedback();openSettings(self);}
+- (void)close{[self dismissViewControllerAnimated:easeOn() completion:nil];}
+- (void)search{[HapticsManager send:RZLight];searchLedger(self);}
+- (void)settings{[HapticsManager send:RZLight];openSettings(self);}
+- (void)startEntry{openEntry(self,nil);}
 - (void)all{openList(self,ROWS,@"全部账单");}
 - (void)budget{budgetPrompt(self);}
-- (void)pickDay{feedback();selectDay(self);}
+- (void)pickDay{[HapticsManager send:RZLight];selectDay(self);}
 - (NSString *)pickerDate{return Day;}
 - (void)applyPickedDate:(NSString *)value{Day=value;}
+- (RowButton *)newRecordButton:(UIView *)group offset:(double)offset{
+    double w=W(group);
+    RZRecordColumns columns=recordColumns(w,NO);
+    RowButton *b=[[RowButton alloc]initWithFrame:box(0,offset,w,RZRecordRow)];
+    [b addTarget:self action:@selector(openRow:) forControlEvents:tapEvent];[group addSubview:b];
+    b.rule=block(b,box(67,0,w-67-RZSpaceM,.5),hairlineColor(),0);b.rule.userInteractionEnabled=NO;
+    b.mark=block(b,box(14,14,41,41),CLEAR,0);b.mark.userInteractionEnabled=NO;
+    b.rowIcon=picture(b.mark,b.mark.bounds,nil,0);
+    b.nameLabel=label(b,box(columns.start,10,columns.title,25),@"",RZTypeBody,RZSemibold,INK,0);
+    b.noteLabel=label(b,box(0,11,0,24),@"",RZTypeCaption,RZRegular,MUTED,0);
+    b.detailLabel=label(b,box(columns.start,36,columns.title,21),@"",RZTypeCaption,RZRegular,MUTED,0);
+    b.priceLabel=amountLabel(b,box(columns.amountX,14,columns.amount,40),@"",RZTypeLead,RZBold,INK,2);
+    return b;
+}
+- (void)bindRecord:(NSDictionary *)r button:(RowButton *)b split:(BOOL)split{
+    b.record=r;b.rule.hidden=!split;
+    if(!rowSymbols)rowSymbols=[NSMutableDictionary new];
+    bindTile(b.rowIcon,categoryOf(r),rowSymbols);
+    RZRecordColumns columns=recordColumns(W(b),NO);
+    NSString *name=displayRowLabel(r);
+    b.nameLabel.text=name;
+    double nameWidth=name.length*18+1,noteX=columns.start+nameWidth+RZSpaceS;
+    double noteWidth=columns.amountX-RZSpaceS-noteX;
+    BOOL showNote=text(r[@"note"]).length&&name.length<=4&&noteWidth>=28;
+    b.nameLabel.frame=box(columns.start,10,showNote?nameWidth:columns.title,25);
+    b.noteLabel.hidden=!showNote;b.noteLabel.text=showNote?r[@"note"]:nil;
+    if(showNote)b.noteLabel.frame=box(noteX,11,noteWidth,24);
+    NSString *now=today(),*date=r[@"date"];
+    NSString *shortStamp=EQ(prefix(date,10),now)?piece(date,11,5):F(@"%@ %@",
+        EQ(prefix(date,4),prefix(now,4))?piece(date,5,5):prefix(date,10),piece(date,11,5));
+    NSString *detail=F(@"%@ · %@",moveRow(r)?prefix(date,10):shortStamp,rowAccounts(r));
+    if(EQ(r[@"type"],@"退款"))detail=F(@"%@ · %@",shortStamp,rowCategoryTitle(r,NO));
+    else if(!pendingReimbursement(r)&&!moveRow(r)){
+        long refunded=refundedAmount(r);
+        if(refunded)detail=F(@"%@ · %@",shortStamp,refunded>=CENTS(r)?@"已全退":@"部分退款");
+        else if(N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
+    }
+    b.detailLabel.text=detail;
+    NSString *price=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
+    b.priceLabel.text=price;b.priceLabel.textColor=rowColor(r);
+    b.accessibilityLabel=F(@"%@ %@ %@",name,price,detail);
+}
 - (void)row:(NSDictionary *)r inView:(UIView *)group offset:(double)offset split:(BOOL)split{
-        double w=W(group);
-        RowButton *b=[[RowButton alloc]initWithFrame:box(0,offset,w,69)];b.record=r;
-        [b addTarget:self action:@selector(openRow:) forControlEvents:tapEvent];[group addSubview:b];
-        if(split)separator(b,67,0);
-        b.mark=tile(b,14,14,41,categoryOf(r));
-        NSString *name=displayRowLabel(r);
-        UILabel *title=label(b,box(67,10,w-182,25),name,16,.36,INK,0);
-        b.nameLabel=title;
-        if(text(r[@"note"]).length&&name.length<=4){
-            double noteX=70+18*name.length;
-            title.frame=box(67,10,name.length*18+1,25);
-            if(w>noteX+135)label(b,box(noteX+5,11,w-noteX-119,24),r[@"note"],13,.02,MUTED,0);
-        }
-        NSString *shortStamp=EQ(prefix(r[@"date"],10),today())?piece(r[@"date"],11,5):F(@"%@ %@",
-                EQ(prefix(r[@"date"],4),prefix(today(),4))?piece(r[@"date"],5,5):prefix(r[@"date"],10),piece(r[@"date"],11,5));
-        NSString *detail=F(@"%@ · %@",moveRow(r)?prefix(r[@"date"],10):shortStamp,rowAccounts(r));
-        if(EQ(r[@"type"],@"退款"))detail=F(@"%@ · %@",shortStamp,rowCategoryTitle(r,NO));
-        else if(!pendingReimbursement(r)&&!moveRow(r)){
-            if(refundedAmount(r))detail=F(@"%@ · %@",shortStamp,refundedAmount(r)>=CENTS(r)?@"已全退":@"部分退款");
-            else if(N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
-        }
-        label(b,box(67,36,w-182,21),detail,13,.02,MUTED,0);
-        NSString *price=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
-        b.priceLabel=label(b,box(w-116,14,101,40),price,17,.4,rowColor(r),2);
-        b.accessibilityLabel=F(@"%@ %@ %@",name,price,detail);
+    [self bindRecord:r button:[self newRecordButton:group offset:offset] split:split];
 }
 - (void)openRow:(RowButton *)sender{
     openDetailFrom(self,sender.record,sender.mark,sender.nameLabel,sender.priceLabel);
 }
 - (double)rows:(NSArray *)list y:(double)y limit:(NSUInteger)limit{
     if(!list.count){
-        UIView *v=block(scroll,box(18,y,width-36,108),PAPER,22);
-        glyph(v,box(0,15,W(v),36),@"doc.text",24,MUTED);
-        label(v,box(0,57,W(v),24),@"还没有账单",14,.1,MUTED,1);return y+108;
+        UIView *v=block(scroll,box(RZInset,y,width-2*RZInset,RZEmptyHeight),PAPER,RZRadiusCard);
+        emptyState(v,v.bounds,@"doc.text",@"这里还没有账单",nil,@"记一笔",self,@selector(startEntry));
+        return y+H(v);
     }
     NSUInteger count=list.count<limit?list.count:limit;
-    UIView *group=block(scroll,box(18,y,width-36,count*69),PAPER,21);
+    UIView *group=block(scroll,box(RZInset,y,width-2*RZInset,count*RZRecordRow),PAPER,RZRadiusCard);
     for(NSUInteger i=0;i<count;i++){
-        [self row:list[i] inView:group offset:i*69 split:i>0];
+        [self row:list[i] inView:group offset:i*RZRecordRow split:i>0];
     }
     return y+H(group);
 }

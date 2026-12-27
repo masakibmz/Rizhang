@@ -79,11 +79,11 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
         }
         lastSavedRecord=posted;
         Tabs.selectedIndex=RZDayTab;
-        [self dismissViewControllerAnimated:YES completion:^{
+        [self dismissViewControllerAnimated:easeOn() completion:^{
             refreshPage();showSaveConfirmation(@"已记还款",snapshot,saved,priorDay,nil,@"撤销还款");
         }];
     }]];
-    [self presentViewController:confirm animated:YES completion:nil];
+    [self presentViewController:confirm animated:easeOn() completion:nil];
 }
 - (void)draw{
     double w=width-36,y=top+9;
@@ -99,7 +99,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:completed?@"完成":@"暂不还" style:0 target:self action:@selector(close)];
     if(Hidden)self.navigationItem.rightBarButtonItem=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
     label(scroll,box(22,y,w-8,32),F(@"今天有 %lu 个账户到还款日",due.count),18,.5,INK,0);y+=39;
-    UIView *bills=block(scroll,box(18,y,w,56*due.count),PAPER,19);
+    UIView *bills=block(scroll,box(18,y,w,56*due.count),PAPER,RZRadiusCard);
     for(long i=0;i<due.count;i++){
         NSString *key=due[i];BOOL selected=EQ(recipient,key);
         NSDictionary *bill=creditStatement(key);
@@ -107,14 +107,15 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
         UIButton *b=tap(bills,box(0,56*i,w,56),F(@"%@，本期剩余 %@",accountDisplay(key),balance),self,@selector(pickBill:),i);
         tile(b,13,13,30,badgeName(key));
         label(b,box(52,0,w*.45-36,56),accountDisplay(key),16,.33,INK,0);
-        label(b,box(w*.45+19,0,w*.55-62,56),balance,16,.42,INK,2);
-        glyph(b,box(w-36,0,22,56),selected?@"checkmark.circle.fill":@"circle",19,selected?ORANGE:MUTED);
+        amountLabel(b,box(w*.45+19,0,w*.55-62,56),balance,RZTypeBody,RZBold,INK,2);
+        if(selected)selectionMark(b,box(w-36,0,22,56));
+        else glyph(b,box(w-36,0,22,56),@"circle",RZTypeSection,MUTED);
         if(i)separator(bills,52,i*56);
     }
     y+=H(bills)+12;
     history=cardPayments(recipient);
     UIButton *edit=tap(scroll,box(18,y,w,56),@"修改本次还款金额",self,@selector(editAmount),0);
-    edit.backgroundColor=PAPER;roundView(edit,18);
+    surfaceStyle(edit,RZRadiusItem);
     label(edit,box(15,0,99,56),@"本次还款",16,.24,INK,0);
     trailingValue(edit,box(111,0,w-126,56),amount?[self figure:amount]:@"填写金额",18,.48,ORANGE);
     y+=62;
@@ -131,7 +132,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     if(!payers.count){
         label(scroll,box(18,y,w,48),@"请先在钱包添加付款账户",15,.18,MUTED,1);y+=50;
     }else{
-        UIView *choices=block(scroll,box(18,y,w,payers.count*57),PAPER,19);
+        UIView *choices=block(scroll,box(18,y,w,payers.count*57),PAPER,RZRadiusCard);
         for(long i=0;i<payers.count;i++){
             NSString *key=payers[i];BOOL known=knownAccount(key);
             long available=known?payableFunds(key):0;
@@ -140,7 +141,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
             UIButton *row=tap(choices,box(0,57*i,w,57),F(@"%@，%@",accountDisplay(key),detail),self,@selector(confirmFrom:),i);
             tile(row,14,14,29,badgeName(key));
             label(row,box(53,0,w*.43-40,57),accountDisplay(key),15,.25,INK,0);
-            trailingValue(row,box(w*.43+16,0,w*.57-31,57),detail,14,.14,low?[UIColor systemRedColor]:MUTED);
+            trailingValue(row,box(w*.43+16,0,w*.57-31,57),detail,14,.14,low?semantic(RZNegative):MUTED);
             if(i)separator(choices,53,i*57);
         }
         y+=H(choices);

@@ -142,6 +142,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @end
 @interface UIColor : NSObject
 + (instancetype)colorWithRed:(CGFloat)r green:(CGFloat)g blue:(CGFloat)b alpha:(CGFloat)a;
++ (instancetype)colorWithDynamicProvider:(UIColor *(^)(UITraitCollection *traits))provider;
 + (instancetype)whiteColor;
 + (instancetype)labelColor;
 + (instancetype)clearColor;
@@ -170,7 +171,15 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (instancetype)initWithSize:(CGSize)size;
 - (UIImage *)imageWithActions:(void (^)(UIGraphicsImageRendererContext *context))actions;
 @end
+extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATransitionFromTop,*const kCATransitionFromBottom;
+@interface CATransition:NSObject
++ (instancetype)animation;
+@property double duration;
+@property(copy) NSString *type,*subtype;
+@end
 @interface CALayer : NSObject
+- (void)addAnimation:(id)animation forKey:(NSString *)key;
+- (void)removeAnimationForKey:(NSString *)key;
 @property(strong) id contents;
 @property CGRect contentsRect;
 - (void)renderInContext:(CGContextRef)context;
@@ -462,7 +471,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (void)appendPath:(UIBezierPath *)path;
 @end
 @interface UITraitCollection:NSObject
-@property(readonly) NSInteger userInterfaceStyle;
+@property(readonly) NSInteger userInterfaceStyle,userInterfaceLevel;
 @end
 @interface UIView (Layout)
 @property(readonly) NSArray *subviews;
@@ -576,7 +585,12 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @property(strong) UITab *selectedTab;
 @property(readonly) UIView *tabBar;
 @end
+extern NSString *const NSFontAttributeName,*const NSForegroundColorAttributeName;
+@interface UINavigationBar:UIView
+@property(copy) NSDictionary *titleTextAttributes;
+@end
 @interface UINavigationController:UIViewController
+@property(readonly) UINavigationBar *navigationBar;
 - (instancetype)initWithRootViewController:(UIViewController *)vc;
 @property(readonly) UIViewController *topViewController;
 - (void)pushViewController:(UIViewController *)vc animated:(BOOL)flag;
@@ -588,6 +602,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @property(strong) UIView *titleView;
 @end
 @interface UIBarButtonItem:NSObject
+@property(copy) NSString *accessibilityLabel;
 - (instancetype)initWithImage:(UIImage *)image style:(NSInteger)style target:(id)target action:(SEL)sel;
 - (instancetype)initWithTitle:(NSString *)title style:(NSInteger)style target:(id)target action:(SEL)sel;
 @end
@@ -612,7 +627,8 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @end
 extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 @interface NSCache:NSObject
-@property NSUInteger countLimit;
+@property NSUInteger countLimit,totalCostLimit;
+- (void)setObject:(id)obj forKey:(id)key cost:(NSUInteger)cost;
 - (id)objectForKey:(id)key;
 - (void)setObject:(id)obj forKey:(id)key;
 @end
@@ -636,6 +652,7 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 @property(weak) id<PHPickerViewControllerDelegate> delegate;
 @end
 @interface UISegmentedControl:UIControl
+@property(strong) UIColor *selectedSegmentTintColor;
 - (instancetype)initWithItems:(NSArray *)items;
 @property NSInteger selectedSegmentIndex;
 @end
@@ -706,6 +723,9 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 - (void)addAction:(UIAlertAction *)action;
 - (void)addTextFieldWithConfigurationHandler:(void (^)(UITextField *))block;
 @property(readonly) NSArray *textFields;
+@end
+@interface UINotificationFeedbackGenerator:NSObject
+- (void)notificationOccurred:(NSInteger)type;
 @end
 @interface UISelectionFeedbackGenerator:NSObject
 - (void)prepare;
@@ -833,11 +853,14 @@ extern double CACurrentMediaTime(void);
 @property(readonly) CGFloat maximumDetentValue;
 @end
 @interface UISheetPresentationControllerDetent:NSObject
++ (instancetype)mediumDetent;
++ (instancetype)largeDetent;
 + (instancetype)customDetentWithIdentifier:(NSString *)identifier resolver:(CGFloat (^)(id<UISheetPresentationControllerDetentResolutionContext>))resolver;
 @end
 @interface UISheetPresentationController:NSObject
 @property(copy) NSArray *detents;
 @property BOOL prefersGrabberVisible;
+@property CGFloat preferredCornerRadius;
 @end
 @interface UIViewController (Sheet)
 @property(readonly) UISheetPresentationController *sheetPresentationController;

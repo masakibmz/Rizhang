@@ -25,9 +25,8 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
     if(kind==1||kind==2)picture(face,box(w*.059,h*.337,w*.105,w*.079),[UIImage imageNamed:@"chip"],0);
     label(face,box(21,h-83,w-42,20),caption,14,.15,muted,0);
     label(face,box(21,h-49,39,24),unit,15,.5,muted,0);
-    UILabel *amount=label(face,box(64,h-63,w-161,46),value,known?30:22,.55,ink,0);
+    UILabel *amount=amountLabel(face,box(64,h-63,w-161,46),value,known?30:22,.55,ink,0);
     amount.minimumScaleFactor=.50;
-    amount.font=[UIFont monospacedDigitSystemFontOfSize:known?30:22 weight:.55];
     label(face,box(w-93,h-53,73,30),count,13,.25,ink,2);
     return amount;
 }
@@ -65,20 +64,20 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
 }
 - (void)useCover{
     if(request.busy){notice(self,@"正在处理照片",nil);return;}
-    if(selection&&!coverImage(selection)){notice(self,@"无法读取卡面",@"请重新选择一张图片。");return;}
+    if(selection&&!readableCover(selection)){notice(self,@"无法读取卡面",@"请重新选择一张图片。");return;}
     void (^finish)(id)=apply;id result=selection;
-    [self dismissViewControllerAnimated:YES completion:^{finish(result);}];
+    [self dismissViewControllerAnimated:easeOn() completion:^{finish(result);}];
 }
 - (void)refreshCover{
     UIView *last=preview.subviews.lastObject;
-    UIImage *image=coverImage(selection);
-    UIView *paper=passArtwork(preview,preview.bounds,spec,account,image);
+    id image=selection;
+    UIView *paper=passArtwork(preview,preview.bounds,spec,account,image,W(preview));
     passBrand(paper,spec,account,20,14,32,passInk(spec,account,image));
     printPass(paper,paper,spec,account,name,spec[@"displayCurrency"],value,count,known,passInk(spec,account,image));
     if(!last)return;
-    if(!easeOn()){[last removeFromSuperview];return;}
+    if(!fadeTime()){[last removeFromSuperview];return;}
     paper.alpha=0;
-    [UIView animateWithDuration:.15 animations:^{paper.alpha=1;} completion:^(BOOL done){[last removeFromSuperview];}];
+    rzAnimate(fadeTime(),0,^{paper.alpha=1;},^(BOOL done){[last removeFromSuperview];});
 }
 - (void)mark:(UIView *)tile{
     [check removeFromSuperview];check=nil;
@@ -87,11 +86,11 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
     check.layer.borderWidth=2.5;check.layer.borderColor=ORANGE.CGColor;
     UIView *dot=block(check,box(W(tile)-26,5,21,21),ORANGE,10.5);
     dot.layer.borderColor=WHITE.CGColor;dot.layer.borderWidth=1;
-    glyph(dot,dot.bounds,@"checkmark",11,WHITE);
+    glyph(dot,dot.bounds,@"checkmark",11,onAccent());
 }
 - (void)selectCover:(UIButton *)sender{
     id item=personal?photos[sender.tag]:designs[sender.tag][@"id"];
-    if(!coverImage(item)){notice(self,@"该图片已不可用",nil);return;}
+    if(!readableCover(item)){notice(self,@"该图片已不可用",nil);return;}
     selection=item;[self mark:sender];[self refreshCover];feedback();
 }
 - (void)defaultCover{
@@ -109,10 +108,10 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
         id item=personal?photos[i]:designs[i][@"id"];
         NSString *title=F(@"%@，第 %ld 张",personal?@"我的照片":designs[i][@"group"],i+1);
         UIButton *chip=tap(gallery,box(x,y,cell,h),title,self,@selector(selectCover:),i);
-        UIImage *image=personal?[ledgerPhoto(item) imageByPreparingThumbnailOfSize:(CGSize){384,384}]:
-            [UIImage imageNamed:designs[i][@"thumb"]];
-        if(image)picture(chip,chip.bounds,image,12).contentMode=2;
-        else glyph(chip,chip.bounds,@"photo",20,MUTED);
+        if(personal){
+            glyph(chip,chip.bounds,@"photo",RZTypeSection,MUTED);
+            artwork(chip,chip.bounds,item,nil,RZRadiusControl,lo(cell,RZThumbPixels/[UIScreen mainScreen].scale));
+        }else picture(chip,chip.bounds,[UIImage imageNamed:designs[i][@"thumb"]],RZRadiusControl).contentMode=2;
         if([selection isEqual:item]){[self mark:chip];selectedY=y;}
     }
     if(!total)button(gallery,box(19,20,w-38,50),@"从相册选择卡面",ORANGE,16,self,@selector(upload),0);
@@ -134,15 +133,15 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
 - (void)draw{
     scroll.scrollEnabled=NO;
     double w=width-38,h=w/1.605,y=top+12;
-    preview=block(scroll,box(19,y,w,h),CLEAR,22);
-    roundedShadow(preview,22,11,5,.15);[self refreshCover];
+    preview=block(scroll,box(19,y,w,h),CLEAR,RZRadiusCard);
+    elevatedStyle(preview,RZRadiusCard,RZCardShadow);[self refreshCover];
     y+=h+10;
     button(scroll,box(19,y,76,44),@"默认图案",MUTED,15,self,@selector(defaultCover),0);
     UIButton *upload=tap(scroll,box(width-133,y,114,44),@"从相册选择",self,@selector(upload),0);
     glyph(upload,box(0,0,23,44),@"photo.badge.plus",17,ORANGE);
     label(upload,box(26,0,88,44),@"从相册选择",15,.26,ORANGE,2);
     y+=49;
-    source=[[UISegmentedControl alloc]initWithItems:@[F(@"鸣潮  %lu",designs.count),@"我的照片"]];
+    source=segments(@[F(@"鸣潮  %lu",designs.count),@"我的照片"],@"卡面来源");
     source.frame=box(19,y,w,34);source.selectedSegmentIndex=personal?1:0;
     [source addTarget:self action:@selector(changeSource) forControlEvents:changedEvent];[scroll addSubview:source];
     y+=43;

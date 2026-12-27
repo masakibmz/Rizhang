@@ -46,12 +46,12 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     [super viewDidLoad];
     idleDepth=backPage.layer.sublayerTransform;
     self.view.backgroundColor=CLEAR;self.view.tintColor=ORANGE;
-    dimmer=block(self.view,self.view.bounds,[UIColor blackColor],0);dimmer.alpha=0;
+    dimmer=block(self.view,self.view.bounds,semantic(RZScrim),0);dimmer.alpha=0;
     detail.flightOwner=self;
     nav=[[UINavigationController alloc]initWithRootViewController:detail];
     [self addChildViewController:nav];
-    nav.view.tintColor=ORANGE;nav.view.alpha=0;
-    roundView(nav.view,30);nav.view.layer.maskedCorners=3;nav.view.clipsToBounds=YES;
+    styleNavigation(nav);nav.view.alpha=0;
+    roundView(nav.view,RZRadiusSheet);nav.view.layer.maskedCorners=3;nav.view.clipsToBounds=YES;
     [self.view addSubview:nav.view];[nav didMoveToParentViewController:self];
     UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(returnPan:)];
     pan.delegate=self;[self.view addGestureRecognizer:pan];
@@ -64,7 +64,7 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     dimmer.frame=self.view.bounds;
     nav.view.bounds=box(0,0,W(self.view),H(self.view)-y);
     nav.view.center=(CGPoint){W(self.view)*.5,y+H(nav.view)*.5};
-    if(returning)[self paint:progress];
+    if(returning||moving[0])[self paint:progress];
 }
 - (UIView *)target:(long)i{return i==0?detail->mark:i==1?detail->nameLabel:detail->priceLabel;}
 - (void)measure{
@@ -145,7 +145,8 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     }
 }
 - (void)advance:(CADisplayLink *)link{
-    if(!self.view.window){[self complete];return;}
+    if(clock!=link)return;
+    if(!self.view.window||!easeOn()){[self complete];return;}
     double k=recordClamp((link.targetTimestamp-began)/duration);
     if(k>=1){[self complete];return;}
     [self paint:returning?rzPageAt(returnGlide,link.targetTimestamp):initial+(goal-initial)*recordEase(k)];
@@ -181,9 +182,9 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 }
 - (void)returnFromDetail{[self driveTo:0];}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{
-    if(!ready||exiting||self.presentedViewController||detail.presentedViewController||(!returning&&clock))return NO;
-    if(returning)return YES;
+    if(!ready||exiting||self.presentedViewController||detail.presentedViewController)return NO;
     CGPoint v=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];
+    if(returning)return down?fabs(v.y)>fabs(v.x):rzAcross((CGPoint){0,0},v);
     double y=[gesture locationInView:self.view].y;
     down=v.y>fabs(v.x)&&(y<nav.view.frame.origin.y+78||detail->scroll.contentOffset.y<.5);
     horizontalSign=v.x<0?-1:1;
@@ -192,7 +193,9 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 - (void)returnPan:(UIPanGestureRecognizer *)pan{
     if(pan.state==1){
         [clock invalidate];clock=nil;
-        grip=progress;interactive=returning=YES;
+        // While the three row elements are in flight, reverse that same
+        // path instead of swapping in an opaque, fully laid-out sheet.
+        grip=progress;interactive=YES;returning=!moving[0];
     }
     if(!interactive)return;
     CGPoint delta=[pan translationInView:self.view];

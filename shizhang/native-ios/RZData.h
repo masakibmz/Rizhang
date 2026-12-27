@@ -26,6 +26,41 @@ static NSString *categoryOf(NSDictionary *r){
     return text(r[@"category"]);
 }
 static BOOL categoryRemoved(NSString *kind,NSString *parent,NSString *key);
+// Snapshot the two existing tie breakers separately. Frequency uses the
+// first occurrence in ledger order. Suggestions use accountUse, skip removed
+// accounts and keep the first occurrence when usage numbers are equal.
+static void rememberAccount(NSMutableDictionary *options,NSString *key,NSDictionary *r){
+    NSDictionary *prior=options[key];
+    if(N(r[@"accountUse"])>(prior?N(prior[@"accountUse"]):-1))options[key]=r;
+}
+static NSDictionary *buildEntryHistory(NSArray *rows,NSArray *removed){
+    NSMutableDictionary *dates=[NSMutableDictionary new],*children=[NSMutableDictionary new],*picks=[NSMutableDictionary new];
+    for(NSDictionary *r in rows){
+        NSString *kind=r[@"type"],*c=r[@"category"],*sub=r[@"sub"],*name=r[@"from"];
+        if(!kind.length||!c)continue;
+        NSMutableDictionary *main=bucket(dates,kind);
+        if(c.length&&!main[c])main[c]=r[@"date"];
+        if(sub.length){
+            NSMutableDictionary *group=bucket(bucket(children,kind),c);
+            if(!group[sub])group[sub]=r[@"date"];
+        }
+        if(!name.length||[removed containsObject:name])continue;
+        NSMutableDictionary *options=bucket(bucket(picks,kind),c);
+        rememberAccount(options,@"",r);
+        if(sub.length)rememberAccount(options,sub,r);
+    }
+    return @{@"dates":dates,@"children":children,@"accounts":picks};
+}
+static __weak NSArray *historyRows;
+static NSArray *historyRemoved;
+static NSDictionary *cachedHistory;
+static NSDictionary *entryHistory(void){
+    NSArray *removed=Book[@"removedAccounts"];
+    if(!cachedHistory||!ROWS||historyRows!=ROWS||removed!=historyRemoved){
+        cachedHistory=buildEntryHistory(ROWS,removedAccounts());historyRows=ROWS;historyRemoved=removed;
+    }
+    return cachedHistory;
+}
 // Derive frequency from saved rows. Equal counts prefer the most recently
 // used category. A cancelled draft never contributes a usage event.
 static NSArray *frequentOptions(NSString *kind,NSString *parent,NSArray *names){
@@ -36,13 +71,8 @@ static NSArray *frequentOptions(NSString *kind,NSString *parent,NSArray *names){
     NSString *cacheKey=parent?F(@"%@/%@",kind,parent):kind;
     if(orders[cacheKey])return orders[cacheKey];
     NSDictionary *counts=parent?catalog()[@"nested"][kind][parent]:catalog()[@"byCategory"][kind];
-    NSMutableDictionary *recent=[NSMutableDictionary new];
-    for(NSDictionary *r in ROWS){
-        if(!EQ(kind,r[@"type"])||(parent&&!EQ(parent,r[@"category"])))continue;
-        NSString *k=r[parent?@"sub":@"category"];
-        if(k.length&&!recent[k])recent[k]=r[@"date"];
-        if(recent.count==names.count)break;
-    }
+    NSDictionary *history=entryHistory();
+    NSDictionary *recent=parent?history[@"children"][kind][parent]:history[@"dates"][kind];
     NSArray *ranked=[names sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){
         long x=N(counts[a]),y=N(counts[b]);
         if(x!=y)return x>y?-1:1;
@@ -89,14 +119,9 @@ static NSString *saveFeedbackTitle(BOOL editing,NSString *type){
     return editing?@"修改已保存":EQ(type,@"退款")?@"退款已记录":EQ(type,@"还款")?@"还款已记录":@"已记一笔";
 }
 static NSString *recentAccount(NSString *type,NSString *c,NSString *sub){
-    NSString *exact=nil,*parent=nil;long x=-1,p=-1;
-    for(NSDictionary *r in ROWS){
-       if(!EQ(type,r[@"type"])||!EQ(c,r[@"category"])||!text(r[@"from"]).length||accountRemoved(r[@"from"]))continue;
-       long order=N(r[@"accountUse"]);
-       if(order>p){p=order;parent=r[@"from"];}
-       if(sub.length&&EQ(sub,r[@"sub"])&&order>x){x=order;exact=r[@"from"];}
-    }
-    return exact?:parent?:accounts().firstObject?:@"";
+    NSDictionary *choices=type.length&&c?entryHistory()[@"accounts"][type][c]:nil;
+    NSDictionary *choice=(sub.length?choices[sub]:nil)?:choices[@""];
+    return choice[@"from"]?:accounts().firstObject?:@"";
 }
 static NSDictionary *accountInfo(NSString *name){
     NSDictionary *info=dictOrEmpty(dictOrEmpty(Book[@"wallet"])[name]);
@@ -111,17 +136,22 @@ static NSDictionary *accountInfo(NSString *name){
     return @{@"type":@(kind),@"issuer":standardLabel(name),@"paint":@(kind)};
 }
 static NSArray *typeNames(void){return arrayOrEmpty(RZLibrary[@"accountTypes"]);}
-static NSString *accountDisplay(NSString *name){
+static NSString *accountDisplayIn(NSString *name,NSDictionary *wallet){
     if(!name.length)return @"";
-    NSString *alias=text(dictOrEmpty(dictOrEmpty(Book[@"wallet"])[name])[@"label"]);
+    if(!wallet)return name;
+    NSString *alias=text(dictOrEmpty(dictOrEmpty(wallet)[name])[@"label"]);
     return alias.length?alias:name;
 }
+static NSString *accountDisplay(NSString *name){return accountDisplayIn(name,Book[@"wallet"]);}
 #import "Reimbursement.h"
-static NSString *rowAccounts(NSDictionary *r){
-    NSString *from=text(r[@"from"]).length?accountDisplay(r[@"from"]):@"未指定账户";
-    if(moveRow(r)&&text(r[@"to"]).length)return F(@"%@ → %@",from,accountDisplay(r[@"to"]));
-    if(pendingReimbursement(r))return F(@"待报销 · %@",from);
+static NSString *rowAccountsIn(NSDictionary *r,NSDictionary *wallet,NSDictionary *marks){
+    NSString *from=text(r[@"from"]).length?accountDisplayIn(r[@"from"],wallet):@"未指定账户";
+    if(moveRow(r)&&text(r[@"to"]).length)return F(@"%@ → %@",from,accountDisplayIn(r[@"to"],wallet));
+    if(pendingIn(r,marks))return F(@"待报销 · %@",from);
     return from;
+}
+static NSString *rowAccounts(NSDictionary *r){
+    return rowAccountsIn(r,Book[@"wallet"],Book[@"pendingExpenses"]);
 }
 static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);return k<0||k>=typeNames().count?1:k;}
 static BOOL creditType(long n){return n==2||n==4;}

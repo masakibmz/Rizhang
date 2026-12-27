@@ -12,18 +12,17 @@ static NSString *walletNote(RZFundGroup group){
     return F(@"%ld 个账户",group.count);
 }
 static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double size,UIColor *ink){
-    UILabel *number=label(host,frame,value,size,.53,ink,0);
-    number.font=[UIFont monospacedDigitSystemFontOfSize:size weight:.53];
-    number.minimumScaleFactor=.48;return number;
+    return amountLabel(host,frame,value,size,RZHeavy,ink,0);
 }
 // One view per account throughout folding, inspecting and reordering.
 @interface RZPass:UIButton {
 @public
     RZStackPose pose,origin;
-    double rowHeight,badgeSide;
+    double rowHeight,badgeSide,artWidth;
 }
 @property(copy) NSString *key;
-@property(strong) UIView *art,*full,*mini,*shadow,*peek,*identity,*badge,*glint,*backFace;
+@property(strong) RZPassArtwork *art;
+@property(strong) UIView *full,*mini,*shadow,*peek,*identity,*badge,*glint,*backFace;
 @property(strong) UILabel *valueLabel;
 @end
 @implementation RZPass
@@ -70,10 +69,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     CADisplayLink *deckClock;
     CADisplayLink *insertClock;
     double insertStart;
-    RZPageGlide deckGlide;
+    RZWalletGlide deckGlide;
     double deckPosition,deckStart;
     long warmSerial;
-    long front,grabbed;
+    long front,grabbed,pendingSeat;
     BOOL deckMoving,overTrash,dragFolded,visitedTrash;
     UILabel *accountCount;
     UILabel *trashTitle;
@@ -84,14 +83,14 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     RZStackPose turnSource;
     double turnProgress,turnInitial,turnGoal,turnStart,turnDuration,detailOffset,turnOffset;
     NSArray *turnPeers;
-    BOOL turningGrid,turnRaised;
+    BOOL turningGrid,turnRaised,turnWasOpening;
     UIView *trash,*trashBadge;
     UIImageView *trashIcon;
     CGPoint trashCenter;
     double trashWidth;
     RZPass *departing;
     CADisplayLink *removalClock;
-    UIImpactFeedbackGenerator *removalImpact;
+    BOOL removalImpact;
     CGPoint park,fracture;
     UIView *debris;
     double departureTime,departureScale;
@@ -110,12 +109,13 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)contents:(RZPass *)b{
     NSString *a=b.key,*name=accountDisplay(a),*value=cardBalance(a),*unit=cardCurrency(a);
     NSDictionary *spec=accountInfo(a);
-    UIImage *cover=photoForCard(spec);
+    id cover=cardCover(spec);
     UIColor *ink=passInk(spec,a,cover),*muted=alpha(ink,.85);
     double w=W(b),h=H(b),sw=grid.w,sh=grid.h;
     b.shadow=block(b,b.bounds,material(spec,a),22);b.shadow.userInteractionEnabled=NO;
     roundedShadow(b.shadow,22,9,4,.19);
-    b.art=passArtwork(b,b.bounds,spec,a,cover);
+    b->artWidth=expanded&&!opened?sw:w;
+    b.art=passArtwork(b,b.bounds,spec,a,cover,b->artWidth);
     UIView *face=block(b.art,b.bounds,CLEAR,0);face.userInteractionEnabled=NO;b.full=face;
     b.identity=block(b.art,box(0,0,w,55),CLEAR,0);
     b.badge=passBrand(b.identity,spec,a,20,14,32,ink);
@@ -124,7 +124,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     // The identity stays fixed during a deal. Only the right-hand secondary
     // amount and the detailed front printing exchange visibility.
     NSString *summary=F(@"%@ %@",unit,value);
-    UILabel *rear=label(b.art,box(w*.44+34,8,w*.56-54,42),summary,15,.41,ink,2);
+    UILabel *rear=amountLabel(b.art,box(w*.44+34,8,w*.56-54,42),summary,15,.41,ink,2);
     rear.minimumScaleFactor=.48;b.peek=rear;b.peek.alpha=0;
     b.glint=block(b.art,box(-w,0,w,h),CLEAR,0);
     CAGradientLayer *shine=gradient(b.glint,CLEAR,CLEAR,0);
@@ -139,7 +139,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     label(mini,box(left+icon+7,left,sw-2*left-icon-7,icon),name,sw>=170?16:15,.5,ink,0);
     BOOL known=knownAccount(a);
     label(mini,box(left,sh-left-23,30,22),unit,11.5,.45,muted,0);
-    UILabel *compact=label(mini,box(left+33,sh-left-30,sw-2*left-33,32),value,known?(sw>=170?20:17):15,.53,known?ink:muted,0);
+    UILabel *compact=amountLabel(mini,box(left+33,sh-left-30,sw-2*left-33,32),value,known?(sw>=170?20:17):15,.53,known?ink:muted,0);
     compact.minimumScaleFactor=.52;
     mini.transform=transform(0,w/sw,0,0);
 }
@@ -153,16 +153,16 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double w=W(worth),split=layout.divider,h=layout.summary-split,half=w*.5;
     BOOL compact=layout.summary<166;
     double pad=compact?14:18,head=compact?5:12;
-    UIView *summary=block(worth,box(0,0,w,layout.summary),plain(),24);
-    roundedShadow(summary,24,12,4,dark?.13:.045);
+    UIView *summary=block(worth,box(0,0,w,layout.summary),CLEAR,0);
+    elevatedStyle(summary,RZRadiusCard,RZCardShadow);
     label(summary,box(pad,head,78,22),@"可支配余额",14,.24,MUTED,0);
     UIButton *eye=tap(summary,box(pad-4,0,118,44),Hidden?@"显示金额":@"隐藏金额",self,@selector(hide),0);
     glyph(eye,box(79,head,25,22),Hidden?@"eye.slash":@"eye",15,MUTED);
     label(summary,box(pad+115,head,w-2*pad-115,22),walletNote(totals.balance),12,.10,MUTED,2);
     BOOL balanceKnown=totals.balance.count>totals.balance.missing;
     walletFigure(summary,box(pad,head+22,w-2*pad,split-head-25),walletValue(totals.balance,NO),
-        balanceKnown?(compact?29:36):23,balanceKnown?INK:MUTED);
-    UIColor *hairline=alpha([UIColor separatorColor],.47);
+        balanceKnown?(compact?29:RZTypeHero):23,balanceKnown?INK:MUTED);
+    UIColor *hairline=hairlineColor();
     block(summary,box(pad,split,w-2*pad,.5),hairline,0).userInteractionEnabled=NO;
     block(summary,box(half,split+13,.5,h-26),hairline,0).userInteractionEnabled=NO;
     double y=split+(h-(compact?63:73))*.5;
@@ -175,10 +175,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         double x=i*half+pad;
         glyph(summary,box(x-1,y,18,20),i?@"target":@"creditcard",14,i?ORANGE:MUTED);
         label(summary,box(x+23,y,column-39,20),i?@"存钱":@"信用待还",13,.25,MUTED,0);
-        if(i)glyph(summary,box(w-pad-14,y,16,20),@"chevron.right",12,ORANGE);
+        if(i)disclosure(summary,box(w-pad-14,y,16,20));
         UIColor *ink=i?INK:!creditKnown?MUTED:totals.credit.cents<0&&!Hidden?receiptTint(NO):INK;
         walletFigure(summary,box(x,y+20,column,compact?25:31),
-                     i?money(totalInGoals()):walletValue(totals.credit,YES),compact?18:21,ink);
+                     i?money(totalInGoals()):walletValue(totals.credit,YES),compact?RZTypeLead:RZTypeAmount,ink);
         label(summary,box(x,y+(compact?45:53),column,18),i?note:creditNote,12,.12,
               i||urgent?ORANGE:MUTED,0);
     }
@@ -187,7 +187,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)draw{
     if(turnStage&&turnProgress<.5)opened=nil;
     [self discardTurn];[self stopInsertion];
-    [removalClock invalidate];removalClock=nil;departing=nil;removalImpact=nil;
+    [removalClock invalidate];removalClock=nil;departing=nil;removalImpact=NO;
     [debris removeFromSuperview];debris=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;
     scroll.userInteractionEnabled=YES;
     [self stopDeck];[trash removeFromSuperview];trash=nil;overTrash=NO;
@@ -211,7 +211,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double actionX=pageActionsX(width)-worth.frame.origin.x;
     sectionTitle(worth,RZPageInset-worth.frame.origin.x,layout.actions,82,@"我的账户");
     accountCount=label(worth,box(92,layout.actions,actionX-99,44),@"",13,.19,MUTED,0);
-    accountCount.font=[UIFont monospacedDigitSystemFontOfSize:13 weight:.19];
     fold=sectionIcon(worth,actionX,layout.actions,@"square.grid.2x2",@"展开全部账户",self,@selector(toggleDeck),0);
     fold.hidden=names.count<2;
     sectionIcon(worth,actionX+RZActionStep,layout.actions,@"plus",@"新建账户",self,@selector(newAccount),0);
@@ -232,11 +231,8 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [scroll.panGestureRecognizer requireGestureRecognizerToFail:drag];
     footer=button(scroll,box(19,0,w,46),@"收起卡片",ORANGE,15,self,@selector(toggleDeck),0);
     if(!names.count){
-        UIView *emptyCard=block(scroll,box(19,firstY,w,lo(156,stack.end-firstY)),plain(),22);
-        double cy=H(emptyCard)*.5;
-        glyph(emptyCard,box(0,cy-51,w,35),@"wallet.bifold",26,MUTED);
-        label(emptyCard,box(0,cy-12,w,24),@"暂无账户",16,.31,INK,1);
-        button(emptyCard,box(15,cy+10,w-30,44),@"新建账户",ORANGE,15,self,@selector(newAccount),0);
+        UIView *emptyCard=block(scroll,box(19,firstY,w,hi(96,lo(172,stack.end-firstY))),plain(),RZRadiusCard);
+        emptyState(emptyCard,emptyCard.bounds,@"wallet.bifold",@"还没有账户",@"添加常用的现金、银行卡或支付账户",@"新建账户",self,@selector(newAccount));
     }
     if(opened)[self drawInfo];
     [self arrange:NO];
@@ -312,7 +308,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(deposit||credit){
         UIButton *action=button(actions,box(outer,1,w-2*outer,44),deposit?@"存入":@"记还款",
                  ORANGE,15,self,deposit?@selector(savings:):@selector(repay),0);
-        action.backgroundColor=selectionTint();roundView(action,18);
+        action.backgroundColor=selectionTint();roundView(action,RZRadiusItem);
     }else label(actions,box(outer,0,w-2*outer,46),kindTitle(accountKind(opened)),14,.16,MUTED,1);
     double y=60;
     if(credit){
@@ -324,18 +320,18 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             due=paymentOnDay(opened,dueDate)?@"当日已记还款":@"本期金额待核对";
         BOOL near=rest>0&&text(bill[@"due"]).length&&civilDay(bill[@"due"])-civilDay(today())<=3;
         UIButton *info=tap(panel,box(19,y,w,86),@"设置账单与还款日",self,@selector(updateAccount),0);
-        info.backgroundColor=near?alpha([UIColor systemRedColor],.09):plain();roundView(info,20);
+        info.backgroundColor=near?alpha(semantic(RZNegative),.09):plain();roundView(info,20);
         double iw=W(info);
         label(info,box(15,7,84,36),@"本期应还",15,.23,MUTED,0);
-        label(info,box(102,7,iw-137,36),bill[@"amount"]?money(-rest):@"待填写",20,.49,rest?receiptTint(NO):INK,2);
-        glyph(info,box(iw-30,10,18,30),@"chevron.right",14,MUTED);
+        amountLabel(info,box(102,7,iw-137,36),bill[@"amount"]?money(-rest):@"待填写",20,.49,rest?receiptTint(NO):INK,2);
+        disclosure(info,box(iw-30,10,18,30));
         label(info,box(15,43,iw*.49,26),N(bill[@"day"])?F(@"每月 %ld 日出账",N(bill[@"day"])):@"未设置账单日",13,.14,MUTED,0);
-        label(info,box(iw*.51,43,iw*.49-15,26),bill[@"amount"]&&!rest?@"本期已还清":due,13,.21,near?[UIColor systemRedColor]:MUTED,2);
+        label(info,box(iw*.51,43,iw*.49-15,26),bill[@"amount"]&&!rest?@"本期已还清":due,13,.21,near?semantic(RZNegative):MUTED,2);
         y+=91;
         NSArray *payments=cardPayments(opened);
         if(payments.count){
             UIButton *records=tap(panel,box(19,y,w,46),@"还款记录",self,@selector(paymentHistory),0);
-            records.backgroundColor=plain();roundView(records,17);
+            surfaceStyle(records,RZRadiusItem);
             label(records,box(15,0,95,46),@"还款记录",15,.25,INK,0);
             trailingValue(records,box(114,0,w-129,46),F(@"共 %lu 笔",payments.count),14,.14,MUTED);
             y+=51;
@@ -344,32 +340,33 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
     if(deposit||savedAt(opened)>0){
         BOOL goal=deposit;
-        UIView *allocation=block(panel,box(19,y,w,78),plain(),20);
-        block(allocation,box(w*.5,15,.5,48),alpha([UIColor separatorColor],.5),0);
+        UIView *allocation=block(panel,box(19,y,w,78),plain(),RZRadiusCard);
+        block(allocation,box(w*.5,15,.5,48),hairlineColor(),0);
         double col=W(allocation)*.5;
         for(int j=0;j<2;j++){
             double x=14+j*col;
             NSString *title=goal?(j?@"实际转入余额":@"原账户留存"):(j?@"已存金额":@"实际余额");
             long value=goal?(j?payableFunds(opened):savedIn(opened)):(j?savedAt(opened):actualFunds(opened));
             label(allocation,box(x,9,col-23,23),title,13,.15,MUTED,0);
-            label(allocation,box(x,33,col-23,31),money(value),18,.43,INK,0);
+            amountLabel(allocation,box(x,33,col-23,31),money(value),18,.43,INK,0);
         }
         y+=86;
         if(goal){
             button(panel,box(18,y,width-36,44),@"取回存款",ORANGE,16,self,@selector(savings:),1);y+=48;
         }
     }
-    UIView *recent=block(panel,box(0,y,width,RZSectionHeight+(rs.count?69*rs.count+9:91)),plain(),RZSectionRadius);
+    UIView *recent=block(panel,box(0,y,width,RZSectionHeight+(rs.count?RZRecordRow*rs.count+9:RZEmptyHeight)),plain(),RZSectionRadius);
     sectionTitle(recent,RZPageInset,5,160,@"最近流水");
     if(rs.count){
         UIButton *all=tap(recent,box(width-148,5,128,44),F(@"查看全部 %lu 笔流水",count),self,@selector(showAll),0);
         label(all,box(0,0,108,44),F(@"全部 %lu 笔",count),14,.22,ORANGE,2);
-        glyph(all,box(112,0,16,44),@"chevron.right",12,ORANGE);
+        disclosure(all,box(112,0,16,44));
         for(long i=0;i<rs.count;i++){
-           UIView *v=block(recent,box(6,RZSectionHeight+i*69,width-12,69),CLEAR,0);
+           UIView *v=block(recent,box(6,RZSectionHeight+i*RZRecordRow,width-12,RZRecordRow),CLEAR,0);
            [self row:rs[i] inView:v offset:0 split:i>0];
         }
-    }else label(recent,box(21,RZSectionHeight+18,width-42,33),@"暂无流水",15,.09,MUTED,1);
+    }else emptyState(recent,box(0,RZSectionHeight,width,RZEmptyHeight),@"list.bullet.rectangle",@"此账户还没有流水",
+        @"记账时选择这个账户，流水会显示在这里",@"记一笔",self,@selector(startEntry));
     y+=H(recent);
     // Setting a frame with the prior 24pt translation in place buries
     // the controls under the card on the next inspection.
@@ -391,7 +388,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         }else if(b.art&&!b.alpha){
             [b.shadow removeFromSuperview];[b.art removeFromSuperview];
             [b.mini removeFromSuperview];[b.backFace removeFromSuperview];
-            b.shadow=b.art=b.mini=b.full=b.identity=b.badge=b.peek=b.glint=b.backFace=nil;b.valueLabel=nil;
+            b.art=nil;b.shadow=b.mini=b.full=b.identity=b.badge=b.peek=b.glint=b.backFace=nil;b.valueLabel=nil;
         }
     }
     if(next){
@@ -418,6 +415,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(b.alpha!=p.alpha)b.alpha=p.alpha;
     if(p.alpha<=0)return;
     if(!b.art)[self preparePass:b];
+    double desired=mini>.99?grid.w:W(b);
+    if(b->artWidth!=desired){
+        b->artWidth=desired;[b.art.imageLayer loadForWidth:desired];
+    }
     if(fresh||priorFace!=p.face||b->rowHeight!=stack.heading||b->badgeSide!=stack.logo){
         [self fitHeading:b amount:1-p.face];
         b->rowHeight=stack.heading;b->badgeSide=stack.logo;
@@ -448,6 +449,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)orderStack{
     if(!passes.count)return;
     for(long d=stack.peers;d>=0;d--)[pile bringSubviewToFront:passes[walletSeat(stack,front,d)]];
+    // Place a still-hidden incoming card above the retiring rear rows. Only
+    // the two separated faces exchange their order at the half-way point.
+    if(stack.count>stack.peers+1)
+        [pile insertSubview:passes[walletWrap(front+1,stack.count)] belowSubview:passes[front]];
 }
 - (void)updateCount{
     accountCount.text=expanded?F(@"%lu 个",names.count):F(@"%ld / %lu",front+1,names.count);
@@ -484,7 +489,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(clock!=deckClock)return;
     if(!scroll.window||expanded||opened||held){[self stopDeck];return;}
     BOOL finished=!easeOn()||clock.targetTimestamp>=deckGlide.began+deckGlide.duration;
-    double position=finished?deckGlide.to:rzPageAt(deckGlide,clock.targetTimestamp);
+    double position=finished?deckGlide.to:walletGlideAt(deckGlide,clock.targetTimestamp);
     [self paintDeck:position];
     if(finished){
         deckPosition=front;[self stopDeck];[self queueCards:.08];
@@ -499,7 +504,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         if(!Demo&&front!=walletWrap(grabbed,stack.count)){feedback();soundCue(RZCardLanded);}
         return;
     }
-    deckGlide=rzPageGlide(deckPosition,index,speed/stack.stride,1,CACurrentMediaTime());
+    deckGlide=walletGlide(deckPosition,index,speed,stack.stride,CACurrentMediaTime());
     deckClock=motionClock(self,@selector(advanceDeck:));
 }
 - (void)position:(RZPass *)b compact:(BOOL)compact inspecting:(BOOL)on{
@@ -529,26 +534,26 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     fold.accessibilityLabel=deck?@"收起为叠卡":F(@"展开全部 %lu 个账户",names.count);
     if(!on&&!deck)[self orderStack];
     if(on)panel.hidden=NO;
-    double time=animate&&easeOn()?(foldMotion?.415:.36):0;
+    double time=animate&&easeOn()?(foldMotion?MotionSpec.period:MotionSpec.expand):0;
     [self queueCards:time?.61:.12];
     pile.frame=box(0,0,width,hi(height,scroll.contentSize.height));
-    [UIView animateWithDuration:time delay:0 usingSpringWithDamping:.9 initialSpringVelocity:0 options:6 animations:^{
+    rzAnimate(time,0,^{
         self->worth.alpha=on?0:1;
         self->footer.alpha=self->hasFooter&&!on?1:0;
         self->panel.alpha=on?1:0;
         self->panel.transform=transform(0,1,0,on?0:24);
-    } completion:^(BOOL ok){if(ok&&!self->opened)self->panel.hidden=YES;}];
+    },^(BOOL ok){if(ok&&!self->opened&&!self->turnStage)self->panel.hidden=YES;});
     for(RZPass *b in passes){
         BOOL active=EQ(b.key,opened);
         if(on&&active)[pile bringSubviewToFront:b];
         b.userInteractionEnabled=!on||active;
         if(animate&&shiftY)b.center=(CGPoint){b.center.x,b.center.y+shiftY};
         double ordinal=lo(8,b.tag),delay=0;
-        if(time&&foldMotion)delay=.016*(deck?ordinal:lo(8,last)-ordinal);
+        if(time&&foldMotion)delay=.009*(deck?ordinal:lo(8,last)-ordinal);
         if(!time){[self position:b compact:deck inspecting:on];continue;}
-        [UIView animateWithDuration:time delay:delay usingSpringWithDamping:.88 initialSpringVelocity:0 options:6 animations:^{
+        rzAnimate(time,delay,^{
             [self position:b compact:deck inspecting:on];
-        } completion:nil];
+        },nil);
     }
 }
 - (void)toggleDeck{
@@ -633,7 +638,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(!card.backFace){
         UIView *reverse=block(card,card.bounds,material(accountInfo(card.key),card.key),22);
         card.backFace=reverse;reverse.userInteractionEnabled=NO;reverse.clipsToBounds=YES;
-        gradient(reverse,alpha([UIColor blackColor],.12),alpha([UIColor blackColor],.58),22);
+        gradient(reverse,alpha(semantic(RZScrim),.12),alpha(semantic(RZScrim),.58),22);
         block(reverse,box(0,cardH*.12,W(card),cardH*.22),rgb(0x161820),0);
         block(reverse,box(W(card)*.10,cardH*.43,W(card)*.8,cardH*.16),alpha(WHITE,.82),3);
         reverse.hidden=YES;
@@ -645,7 +650,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
     turnPeers=peers;
     turnStage=block(pile,box(0,turnOffset,width,height),CLEAR,0);
-    shadeLayer=block(turnStage,turnStage.bounds,[UIColor blackColor],0);
+    shadeLayer=block(turnStage,turnStage.bounds,semantic(RZScrim),0);
     curtain=block(turnStage,turnStage.bounds,pageTint(),0);
     [turnStage addSubview:panel];panel.hidden=NO;panel.userInteractionEnabled=NO;
     turnRaised=NO;
@@ -670,9 +675,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
     if(held||settling)return NO;
     if([g isKindOfClass:[UIPanGestureRecognizer class]]&&!expanded&&!opened&&passes.count>1){
-        [self stopDeck];deckStart=deckPosition;grabbed=walletAnchor(deckStart);
+        // A failed pan (tap, second finger or a cancelled long press) must
+        // never freeze the stack halfway between seats.
         touchStart=[touch locationInView:pile];
-        if(fabs(deckStart-grabbed)<.002)pull.grip=(touchStart.x-width*.5)/((width-38)*.5);
     }
     return YES;
 }
@@ -688,18 +693,25 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(held||settling)return;
     CGPoint velocity=[g velocityInView:self.view];
     if(!opened&&!expanded&&passes.count>1){
-        if(g.state==1)deckMoving=YES;
+        if(g.state==1){
+            deckStart=deckPosition;grabbed=walletAnchor(deckStart);
+            pendingSeat=deckClock?(long)deckGlide.to:grabbed;
+            if(deckClock)touchStart=[g locationInView:pile];
+            [self stopDeck];deckMoving=YES;
+            if(fabs(deckStart-grabbed)<.002)pull.grip=(touchStart.x-width*.5)/((width-38)*.5);
+        }
         if(!deckMoving)return;
         CGPoint p=[g locationInView:pile];
         double delta=horizontal?p.x-touchStart.x:p.y-touchStart.y;
         double position=walletDrag(stack,deckStart,delta);
         if(g.state<=2){if(easeOn())[self paintDeck:position];return;}
         double speed=horizontal?-velocity.x:-velocity.y;
-        long dest=g.state==3?walletStop(stack,position,speed,grabbed):grabbed;
+        long dest=g.state==3?walletLanding(stack,deckStart,position,speed,pendingSeat):pendingSeat;
         [self focusAccount:dest velocity:g.state==3?speed:0];return;
     }
     if(!opened)return;
     if(g.state==1){
+        turnWasOpening=!turnStage||turnGoal==1;
         if(!turnStage){
             NSUInteger idx=[names indexOfObject:opened];
             if(idx>=passes.count)return;
@@ -716,12 +728,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         if(easeOn())[self renderTurn:progress];
         return;
     }
-    BOOL close=g.state==3&&walletTurnClose(progress,speed);
+    BOOL close=g.state==3?walletTurnClose(progress,speed):!turnWasOpening;
     if(close)feedback();[self settleTurn:!close];
 }
 - (void)placeHeld{
     if(!held)return;
-    double lift=walletEase((CACurrentMediaTime()-liftTime)/.17);
+    double lift=walletEase((CACurrentMediaTime()-liftTime)/MotionSpec.tap);
     double scale=(dragFolded?stack.span:grid.w)/(width-38);
     if(easeOn())scale=gripScale+(scale*(dragFolded?1.018:1.045)-gripScale)*lift;
     CATransform3D pose=walletMatrix(cardH,scale,pitch,yaw,roll);
@@ -742,29 +754,29 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         }
         [pile bringSubviewToFront:held];
     }
-    [UIView animateWithDuration:easeOn()?.26:0 delay:0 usingSpringWithDamping:.88 initialSpringVelocity:0 options:6 animations:^{
+    rzAnimate(easeOn()?MotionSpec.settle:0,0,^{
         for(RZPass *other in self->passes)if(other!=self->held){
             long slot=walletNeighbor(other.tag,self->held.tag,self->destination);
             if(self->dragFolded)[self stackPass:other slot:slot position:focus];
             else other.center=walletSlot(self->grid,slot);
         }
-    } completion:nil];
+    },nil);
 }
 - (void)checkContact{
     CGPoint center=held.center;center.y-=scroll.contentOffset.y;
     BOOL hover=walletTouchesDrop(held.transform3D,center,cardH,trashCenter,trashWidth);
     if(hover!=overTrash){
         overTrash=hover;trashTitle.text=hover?@"松开确认删除":@"拖至此处删除";
-        if(hover){visitedTrash=YES;insertion.alpha=0;impact();}
+        if(hover){visitedTrash=YES;insertion.alpha=0;[HapticsManager send:RZWarning];}
         UIColor *red=rgb(0xC52634);
         trashTitle.textColor=hover?WHITE:INK;
         trashIcon.tintColor=hover?WHITE:dark?rgb(0xff797a):red;
         trashIcon.image=symbol(hover?@"trash.fill":@"trash",18);
-        [UIView animateWithDuration:easeOn()?.14:0 delay:0 usingSpringWithDamping:.86 initialSpringVelocity:0 options:6 animations:^{
+        rzAnimate(easeOn()?MotionSpec.fade:0,0,^{
             self->trashBadge.transform=transform(0,hover?1.10:1,0,0);
             self->trashBadge.backgroundColor=hover?alpha(WHITE,.2):alpha(red,.11);
             self->trash.backgroundColor=hover?red:plain();
-        } completion:nil];
+        },nil);
     }
 }
 - (void)moveHeld{
@@ -787,6 +799,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     destination=index;feedback();[self previewOrder];
 }
 - (void)edgeScroll:(CADisplayLink *)clock{
+    if(clock!=edgeClock)return;
     if(!held||!self.view.window){[self releaseCard:NO];return;}
     double dt=hi(.001,clock.targetTimestamp-previousTime);previousTime=clock.targetTimestamp;
     double vx=(finger.x-lastFinger.x)/dt,vy=(finger.y-lastFinger.y)/dt;
@@ -840,15 +853,15 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     trashIcon=glyph(trashBadge,trashBadge.bounds,@"trash",18,dark?rgb(0xff797a):red);
     trashTitle=label(trash,box(47,0,trashWidth-62,56),@"拖至此处删除",16,.38,INK,1);
     // Keep visual and collision geometry identical while the target appears.
-    if(easeOn()){trash.alpha=0;[UIView animateWithDuration:.13 animations:^{self->trash.alpha=1;}];}
+    if(easeOn()){trash.alpha=0;rzAnimate(fadeTime(),0,^{self->trash.alpha=1;},nil);}
     // Raise the original view. No snapshot, second card or ghost label.
-    [pile bringSubviewToFront:b];impact();
-    [UIView animateWithDuration:easeOn()?.19:0 animations:^{
+    [pile bringSubviewToFront:b];[HapticsManager send:RZLight];
+    rzAnimate(fadeTime(),0,^{
         [self fitHeading:b amount:0];b->rowHeight=-1;
         b.alpha=1;b.full.alpha=b.identity.alpha=self->dragFolded?1:0;b.peek.alpha=0;b.glint.alpha=.38;
         b.shadow.layer.shadowOpacity=.34;
         b.shadow.layer.shadowOffset=(CGSize){0,13};
-    }];
+    },nil);
     [self placeHeld];
     edgeClock=motionClock(self,@selector(edgeScroll:));
 }
@@ -884,14 +897,14 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 - (void)breakFeedback{
     if(!removalImpact)return;
-    if(!Demo&&self.view.window){[removalImpact impactOccurred];soundCue(RZRemoved);}
-    removalImpact=nil;
+    if(!Demo&&self.view.window){[HapticsManager send:RZSuccess];soundCue(RZRemoved);}
+    removalImpact=NO;
 }
 - (void)finishRemoval{
     [removalClock invalidate];removalClock=nil;
     if(!departing)return;
     [debris removeFromSuperview];debris=nil;
-    [departing removeFromSuperview];departing=nil;removalImpact=nil;
+    [departing removeFromSuperview];departing=nil;removalImpact=NO;
     [trash removeFromSuperview];trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;
     [self reload];
 }
@@ -924,8 +937,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
     scroll.userInteractionEnabled=NO;scrollY=scroll.contentOffset.y;
     departing=card;
-    removalImpact=[[UIImpactFeedbackGenerator alloc]initWithStyle:1];
-    if(!Demo)[removalImpact prepare];
+    removalImpact=YES;[HapticsManager prepareSuccess];
     NSArray *left=accounts();
     if(![left containsObject:focused?:@""])focused=left.count?left[(long)lo(front,left.count-1)]:nil;
     if(left.count<2)expanded=NO;
@@ -948,9 +960,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     // Close the gap below the fragments while they are falling.
     for(RZPass *v in order){
         double delay=.13+.024*lo(4,fabs((double)v.tag-card.tag));
-        [UIView animateWithDuration:.29 delay:delay usingSpringWithDamping:.91 initialSpringVelocity:0 options:6 animations:^{
+        rzAnimate(MotionSpec.settle,delay,^{
             [self position:v compact:self->expanded inspecting:NO];
-        } completion:nil];
+        },nil);
     }
 }
 - (void)confirmRemoval:(RZPass *)card{
@@ -963,11 +975,11 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     int side=trashCenter.y<height*.5?1:-1;
     fracture=(CGPoint){hi(0,lo(1.605,.8025+(trashCenter.x-card.center.x)/(cardH*departureScale))),side>0?0:1};
     park=(CGPoint){width*.5,scrollY+trashCenter.y+side*(45+cardH*departureScale*.5)};
-    [UIView animateWithDuration:easeOn()?.21:0 delay:0 usingSpringWithDamping:.94 initialSpringVelocity:0 options:6 animations:^{
+    rzAnimate(easeOn()?MotionSpec.focus:0,0,^{
         card.center=self->park;
         card.transform3D=walletMatrix(self->cardH,self->departureScale,0,0,0);
         card.glint.alpha=0;
-    } completion:nil];
+    },nil);
     NSString *body=F(@"%@ %@ · %lu 笔历史流水\n删除后不再计入钱包汇总，历史账单会保留。可在设置中恢复。",savedAt(key)>0?@"可支配":fundName(accountKind(key)),cardBalanceWithCode(key),rowsForAccount(key).count);
     if(savedAt(key)>0||savedIn(key)>0)body=F(@"%@\n关联留存不会自动释放，请先取回或恢复后调整。",body);
     UIAlertController *confirm=[UIAlertController alertControllerWithTitle:F(@"删除「%@」？",accountDisplay(key)) message:body preferredStyle:1];
@@ -978,7 +990,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [confirm addAction:[UIAlertAction actionWithTitle:@"删除账户" style:2 handler:^(UIAlertAction *a){
         [self removePass:card];
     }]];
-    [self presentViewController:confirm animated:YES completion:nil];
+    [self presentViewController:confirm animated:easeOn() completion:nil];
 }
 - (void)cancelHold{
     [trash removeFromSuperview];trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;
@@ -996,7 +1008,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     RZPass *b=held;held=nil;
     if(action==RZWalletAskDelete){[self confirmRemoval:b];return;}
     UIView *zone=trash;trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;overTrash=NO;
-    [UIView animateWithDuration:easeOn()?.15:0 animations:^{zone.alpha=0;} completion:^(BOOL ok){[zone removeFromSuperview];}];
+    rzAnimate(fadeTime(),0,^{zone.alpha=0;},^(BOOL ok){[zone removeFromSuperview];});
     save=action==RZWalletSort;
     long from=b.tag,to=save?destination:from;
     NSArray *prior=passes;
@@ -1010,9 +1022,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         deckPosition=front;[self updateCount];[self orderStack];
     }
     NSArray *ordered=passes;
-    [UIView animateWithDuration:easeOn()?.34:0 delay:0 usingSpringWithDamping:.87 initialSpringVelocity:0 options:6 animations:^{
+    rzAnimate(easeOn()?MotionSpec.expand:0,0,^{
        for(RZPass *v in ordered)[self position:v compact:!folded inspecting:NO];
-    } completion:^(BOOL ok){
+    },^(BOOL ok){
        // Geometry has settled before the ledger is serialized. No z-order
        // change, snapshot replacement or view rebuild on the landing frame.
        if(self->passes!=ordered)return;
@@ -1031,7 +1043,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
        }
        if(self->passes==ordered||[self->passes containsObject:b])self->settling=NO;
        [self queueCards:.08];
-    }];
+    });
     if(save&&from!=to)feedback();
 }
 - (void)reorder:(UILongPressGestureRecognizer *)g{

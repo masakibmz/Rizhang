@@ -1,11 +1,12 @@
 #pragma once
 // Local annotations are keyed by stable transaction ID. No import fields,
 // balances, statistics or external CSV content change when a mark changes.
-static BOOL pendingReimbursement(NSDictionary *r){
-    if(!EQ(r[@"type"],@"支出")||!text(r[@"id"]).length)return NO;
-    NSDictionary *marks=dictOrEmpty(Book[@"pendingExpenses"]);
+static BOOL pendingIn(NSDictionary *r,NSDictionary *snapshot){
+    if(!snapshot||!EQ(r[@"type"],@"支出")||!text(r[@"id"]).length)return NO;
+    NSDictionary *marks=dictOrEmpty(snapshot);
     return [marks[r[@"id"]] boolValue]||(text(r[@"localID"]).length&&[marks[r[@"localID"]] boolValue]);
 }
+static BOOL pendingReimbursement(NSDictionary *r){return pendingIn(r,Book[@"pendingExpenses"]);}
 static BOOL setReimbursement(NSDictionary *r,BOOL pending){
     NSString *key=text(r[@"id"]);
     if(!EQ(r[@"type"],@"支出")||!key.length||!catalog()[@"byId"][key])return NO;

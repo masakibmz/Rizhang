@@ -26,11 +26,11 @@ static BOOL checkExchange(void){
     NSArray *notes=@[@"选择原始 XLSX 或 UTF-8 CSV，先核对再写入",@"仅本机新增且未标记回导的账单",@"含历史账单，回导时注意重复",@"JSON · 保留时间、退款关联和本机设置",@"支持本应用新旧版本的完整 JSON 备份"];
     double y=top+16;
     for(int i=0;i<5;i++){
-        UIView *v=block(scroll,box(17,y,width-34,75),PAPER,18);
+        UIView *v=block(scroll,box(17,y,width-34,75),PAPER,RZRadiusCard);
         glyph(v,box(14,15,34,45),(@[@"arrow.down.doc",@"square.and.arrow.up",@"doc.on.doc",@"archivebox",@"arrow.clockwise"])[i],21,i<3?GREEN:ORANGE);
         label(v,box(58,11,width-127,25),items[i],16,.37,INK,0);
         label(v,box(58,38,width-127,23),notes[i],13,.09,MUTED,0);
-        glyph(v,box(W(v)-33,22,26,30),@"chevron.right",13,MUTED);
+        disclosure(v,box(W(v)-33,22,26,30));
         tap(v,v.bounds,items[i],self,@selector(action:),i);
         y+=i==2?99:85;
     }
@@ -42,7 +42,7 @@ static BOOL checkExchange(void){
         y=captionLine(scroll,y,width,@"导入记录");
         for(NSUInteger i=0;i<history.count;i++){
             NSDictionary *h=history[history.count-i-1];
-            UIView *card=block(scroll,box(17,y,width-34,100),PAPER,17);
+            UIView *card=block(scroll,box(17,y,width-34,100),PAPER,RZRadiusItem);
             label(card,box(15,10,W(card)-30,23),h[@"name"],15,.31,INK,0);
             label(card,box(15,37,W(card)-30,22),F(@"新增 %ld 笔 · 更新 %ld 笔 · 相同 %ld 笔",N(h[@"count"]),N(h[@"updates"]),N(h[@"matched"])),14,.15,INK,0);
             label(card,box(15,64,W(card)-30,21),h[@"date"],13,.07,MUTED,0);
@@ -69,7 +69,7 @@ static BOOL checkExchange(void){
             if(!commit(@{@"rows":rows}))notice(self,@"未能保存标记",ReadError);
         });
     };
-    [self presentViewController:sheet animated:YES completion:nil];
+    [self presentViewController:sheet animated:easeOn() completion:nil];
 }
 - (void)action:(UIButton *)b{
     if(busy)return;
@@ -84,7 +84,7 @@ static BOOL checkExchange(void){
     }
     if(!types.count){notice(self,@"未识别此文件类型",nil);return;}
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];
-    picker.delegate=self;[self presentViewController:picker animated:YES completion:nil];
+    picker.delegate=self;[self presentViewController:picker animated:easeOn() completion:nil];
 }
 - (void)exportRows:(long)option{
     if(option==3){
@@ -152,7 +152,7 @@ static BOOL checkExchange(void){
                             NSString *marked=matchPersonalClaims(YES);
                             applyMode();
                             if(!marked)dismissToRoot();
-                            else [Tabs dismissViewControllerAnimated:YES completion:^{
+                            else [Tabs dismissViewControllerAnimated:easeOn() completion:^{
                                 refreshPage();notice(Tabs,@"待报销标记",marked);
                             }];
                         }else notice(self,@"未能恢复",ReadError?:@"请检查备份中的图片、可用空间及当前账本状态。");

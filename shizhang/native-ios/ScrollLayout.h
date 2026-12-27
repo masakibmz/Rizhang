@@ -1,4 +1,5 @@
 #pragma once
+#include "DesignTokens.h"
 
 // Scrollable tab pages draw in a viewport below the status bar. Their
 // content coordinates start at zero, so scrolling cannot consume the inset.
@@ -17,12 +18,27 @@ static RZHomeList homeListLayout(double height,double y,double bottom){
 }
 
 // Header coordinates live in the controller, independent of contentOffset.
-enum { RZPageTop=66, RZTopCenter=33, RZPageInset=20, RZAction=44, RZActionStep=54,
-       RZReportHeading=RZPageTop, RZReportTools=50, RZSectionHeight=52, RZSectionRadius=22 };
+enum { RZPageTop=66, RZTopCenter=33, RZActionStep=54,
+       RZReportHeading=RZPageTop, RZReportTools=50, RZSectionHeight=52, RZSectionRadius=RZRadiusCard };
 // The selection and its contents use the same row origin. Keep a clear
 // gutter on both sides of the time and amount, even on the smallest phone.
 enum { RZLineHeight=70, RZLineLimit=80, RZLineTextInset=23, RZMarkInset=10,
        RZMarkGap=4, RZMarkHeight=RZLineHeight-2*RZMarkGap, RZAccentX=3, RZAccentWidth=3 };
+typedef struct {double start,title,amountX,amount;} RZRecordColumns;
+static RZRecordColumns recordColumns(double width,int timeline){
+    double start=timeline?128:67,inset=timeline?RZLineTextInset:RZSpaceL;
+    double room=hi(0,width-start-inset-RZSpaceS);
+    double amount=lo(120,room*(timeline?.60:.54));
+    return (RZRecordColumns){start,room-amount,width-inset-amount,amount};
+}
+// Both halves scale around their own centers. Spend only the newly freed
+// space on horizontal travel so the text gap survives every reel position.
+typedef struct {double start,name,amountX,amount,nameShift,amountShift;} RZReceiptColumns;
+static RZReceiptColumns receiptColumns(double width){
+    double w=width-34,x=hi(128,w*.46),start=66;
+    double name=x-start-RZSpaceS,amount=w-x-RZPageInset,shift=RZSpaceM;
+    return (RZReceiptColumns){start,name,x,amount,shift,lo(width*.135,.125*name+.27*amount-shift)};
+}
 static double timelineRowY(long row){return RZSectionHeight+row*RZLineHeight;}
 static int timelineHasMark(long row,long count){return row>=0&&row<count&&row<RZLineLimit;}
 static double timelineOffset(long row,double offset,double height,double limit){

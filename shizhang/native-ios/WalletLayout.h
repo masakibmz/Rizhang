@@ -1,4 +1,5 @@
 #pragma once
+#include "MotionSpec.h"
 typedef struct {double x,y,w,h,gap;} RZWalletGrid;
 // Reserve a compact summary and toolbar first. Any remaining space belongs
 // to the real cards, including on phones with a floating tab bar.
@@ -191,6 +192,38 @@ static long walletStop(RZWalletStack s,double position,double speed,long start){
     long next=distance>=7&&distance+assist>=threshold?start+direction:start;
     return s.count==2?(long)hi(0,lo(1,next)):next;
 }
+// Resolve a caught glide from the rendered position. If the finger only
+// nudges it, keep the old destination. Moving back toward the nearest seat
+// must not launch the card on the far side of that seat.
+static long walletLanding(RZWalletStack s,double grip,double position,double speed,long pending){
+    long seat=walletAnchor(grip);
+    if(fabs(grip-seat)>.001){
+        double distance=position-grip;
+        if(fabs(distance)*s.stride<7)return pending;
+        if((position-seat)*distance<=0)return seat;
+    }
+    return walletStop(s,position,speed,seat);
+}
+static const double walletDecay=5.6;
+typedef struct {double from,to,began,duration,slope;} RZWalletGlide;
+static RZWalletGlide walletGlide(double from,long to,double speed,double stride,double now){
+    double span=to-from,distance=fabs(span);
+    double along=span*speed>0?fabs(speed)/hi(1,stride):0;
+    double time=MotionSpec.tap+(MotionSpec.expand-MotionSpec.tap)*lo(1,distance);
+    // Normalize the critically damped response at a finite endpoint. Clamp
+    // velocity to guarantee a monotone landing even after a very fast flick.
+    double slope=lo(walletDecay,along*time/hi(.001,distance));
+    return (RZWalletGlide){from,to,now,time,slope};
+}
+static double walletGlideAt(RZWalletGlide g,double now){
+    double t=(now-g.began)/g.duration;
+    if(t<=0)return g.from;
+    if(t>=1)return g.to;
+    double decay=walletDecay;
+    double end=1-(1+decay-g.slope)*exp(-decay);
+    double f=1-(1+(decay-g.slope)*t)*exp(-decay*t);
+    return g.from+(g.to-g.from)*walletClamp(f/end);
+}
 static RZStackPose walletMiniPose(RZWalletGrid g,long index,double width){
     CGPoint slot=walletSlot(g,index);
     return (RZStackPose){slot.x-width*.5,slot.y,g.w/(width-38),0,0,0,1,0,0,0};
@@ -226,8 +259,8 @@ static RZStackPose walletInsertAt(RZWalletStack s,long index,long front,double t
     return p;
 }
 static int walletDetailPan(CGPoint v,double offset,int duringTurn){
-    if(v.y<=fabs(v.x))return 0;
-    return duringTurn||offset<=.5;
+    if(duringTurn)return fabs(v.y)>fabs(v.x);
+    return v.y>fabs(v.x)&&offset<=.5;
 }
 // Closed-form critically damped step. A missed display tick consumes the
 // entire elapsed time; the cost per tick is independent of the frame gap.

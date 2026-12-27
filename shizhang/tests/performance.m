@@ -9,6 +9,7 @@
 #import "../native-ios/Ledger.h"
 #import "../native-ios/RZData.h"
 #import "../native-ios/ReportData.h"
+#import "../native-ios/SearchIndex.h"
 #include <time.h>
 
 static NSString *benchMonth(int i){return F(@"%04d-%02d",2016+i/12,1+i%12);}
@@ -52,6 +53,19 @@ int main(void){
             long result=0;
             for(NSDictionary *month in monthWindow(months,NO))result+=N(month[@"net"]);
             return result;
+        });
+        RZSearchIndex *index=[[RZSearchIndex alloc]initWithRows:ROWS book:Book];
+        measure("Search index + first hit",1,^long(int i){
+            NSInteger total;
+            return [index results:@"id20158" pendingTotal:&total].count;
+        });
+        measure("Indexed searches (20)",20,^long(int i){
+            NSInteger total;
+            return [index results:F(@"账户%d",i) pendingTotal:&total].count;
+        });
+        measure("Entry index",1,^long(int i){return entryHistory().count;});
+        measure("Account suggestions (500)",500,^long(int i){
+            return recentAccount(@"支出",@"餐饮",@"").length;
         });
         measure("Initial account catalogue",1,^long(int i){return accounts().count;});
         measure("Account lists (150)",150,^long(int i){return accounts().count;});

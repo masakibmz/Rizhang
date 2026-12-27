@@ -71,9 +71,9 @@
     }
     trackingBack=NO;
     BOOL back=g.state==3&&[self available]&&backComplete(x,sign*[g velocityInView:AppWindow].x,w);
-    [UIView animateWithDuration:easeOn()?(back?.16:.28):0 delay:0 usingSpringWithDamping:.9 initialSpringVelocity:0 options:6 animations:^{
+    rzAnimate(easeOn()?(back?MotionSpec.tap:MotionSpec.settle):0,0,^{
         v.transform=transform(0,1,0,0);v.alpha=1;
-    } completion:nil];
+    },nil);
     if(back){feedback();[p swipeBack];}
 }
 @end

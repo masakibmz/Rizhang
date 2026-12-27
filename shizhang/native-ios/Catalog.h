@@ -92,20 +92,18 @@ static NSDictionary *profileRows(NSArray *rows){
         @"refunded":refunds,@"byId":index,@"linked":@(linked),@"full":@(full),@"partial":@(partial),
         @"crossMonth":@(crossMonth),@"coupons":@(coupons),@"couponSum":@(couponSum)};
 }
+// Only publish completed snapshots on the main thread. The builders take
+// their data explicitly so a cold ledger can be prepared away from scrolling.
+static NSDictionary *cachedCatalog,*cachedAccounts;
+static __weak NSArray *catalogRows,*accountRows;
 static NSDictionary *catalog(void){
-    static NSDictionary *cached;
-    static NSArray *forRows;
-    if(!cached||forRows!=ROWS){forRows=ROWS;cached=profileRows(forRows);}
-    return cached;
+    if(!cachedCatalog||!ROWS||catalogRows!=ROWS){catalogRows=ROWS;cachedCatalog=profileRows(ROWS);}
+    return cachedCatalog;
 }
 // The wallet needs balances and ordered histories, not category rankings,
 // monthly aggregates or the complete refund graph. Construct those only
 // in catalog() when a caller actually needs them.
-static NSDictionary *accountIndex(void){
-    static __weak NSArray *source;
-    static NSDictionary *result;
-    NSArray *rows=ROWS;
-    if(result&&rows&&source==rows)return result;
+static NSDictionary *buildAccountIndex(NSArray *rows){
     NSMutableDictionary *groups=[NSMutableDictionary new],*flows=[NSMutableDictionary new],*names=[NSMutableDictionary new];
     BOOL imported=NO;
     for(NSDictionary *r in rows){
@@ -121,8 +119,11 @@ static NSDictionary *accountIndex(void){
         }
     }
     for(NSString *key in groups)names[key]=@([(NSArray *)groups[key] count]);
-    result=@{@"groups":groups,@"names":names,@"flows":flows,@"imported":@(imported)};
-    source=rows;return result;
+    return @{@"groups":groups,@"names":names,@"flows":flows,@"imported":@(imported)};
+}
+static NSDictionary *accountIndex(void){
+    if(!cachedAccounts||!ROWS||accountRows!=ROWS){accountRows=ROWS;cachedAccounts=buildAccountIndex(ROWS);}
+    return cachedAccounts;
 }
 static NSArray *rowsForAccount(NSString *key){
     if(!key.length)return [NSArray array];

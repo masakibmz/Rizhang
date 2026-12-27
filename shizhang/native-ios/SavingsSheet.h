@@ -27,10 +27,10 @@ static NSString *savingsCaption(long amount,long target){
     if(!value.window){[clock invalidate];return;}
     double t=clock.targetTimestamp-began;
     if(t>=.48||Hidden||!easeOn()||!saveFeedbackEnabled()){
-        [clock invalidate];[self paint:final];
+        [self paint:final];
         if(final>initial)soundCue(RZStashed);
         if(!Demo&&saveFeedbackEnabled())impact();
-        return;
+        [clock invalidate];return;
     }
     [self paint:savingsAmountAt(initial,final,t)];
 }
@@ -71,7 +71,7 @@ static NSString *savingsCaption(long amount,long target){
     double w=width-36,y=top+12;
     long total=savingsTotal(parts);
     UIButton *summary=tap(scroll,box(18,y,w,106),@"选择存款账户",self,@selector(pickTarget),0);
-    summary.backgroundColor=PAPER;roundView(summary,20);
+    surfaceStyle(summary,RZRadiusCard);
     if(goalID){
         glyph(summary,box(12,8,34,36),@"target",22,ORANGE);
         summary.userInteractionEnabled=NO;
@@ -79,13 +79,13 @@ static NSString *savingsCaption(long amount,long target){
     label(summary,box(54,6,w-94,42),goalID?savingItem(savingGoals(),goalID)[@"name"]:accountDisplay(target),17,.42,INK,0);
     if(!goalID&&savingsOptions(YES).count>1)glyph(summary,box(w-39,9,25,34),@"chevron.down",14,MUTED);
     label(summary,box(15,49,w*.48-18,19),withdrawal?@"本次取回":@"本次存入",13,.12,MUTED,0);
-    label(summary,box(14,68,w*.52-20,31),money(total),21,.51,ORANGE,0);
+    amountLabel(summary,box(14,68,w*.52-20,31),money(total),21,.51,ORANGE,0);
     label(summary,box(w*.53,49,w*.47-15,19),@"记账后存款",13,.12,MUTED,2);
     long balance=goalID?goalSaved(goalID):currentFunds(target);
-    label(summary,box(w*.53,68,w*.47-15,31),money(balance+(withdrawal?-total:total)),19,.43,INK,2);
+    amountLabel(summary,box(w*.53,68,w*.47-15,31),money(balance+(withdrawal?-total:total)),19,.43,INK,2);
     y+=118;
     if(!goalID){
-        UISegmentedControl *mode=[[UISegmentedControl alloc]initWithItems:@[withdrawal?@"释放留存":@"留在原账户",withdrawal?@"已实际转回":@"已实际转出"]];
+        UISegmentedControl *mode=segments(@[withdrawal?@"释放留存":@"留在原账户",withdrawal?@"已实际转回":@"已实际转出"],@"存取方式");
         mode.frame=box(18,y,w,36);mode.selectedSegmentIndex=physical;
         [mode addTarget:self action:@selector(method:) forControlEvents:changedEvent];[scroll addSubview:mode];y+=43;
     }
@@ -100,7 +100,7 @@ static NSString *savingsCaption(long amount,long target){
     }
     sources=list;
     if(sources.count){
-        UIView *card=block(scroll,box(18,y,w,sources.count*67),PAPER,20);
+        UIView *card=block(scroll,box(18,y,w,sources.count*67),PAPER,RZRadiusCard);
         for(long i=0;i<sources.count;i++){
             NSString *key=sources[i];
             UIButton *row=tap(card,box(0,i*67,w,67),F(@"%@，填写金额",accountDisplay(key)),self,@selector(editPart:),i);
@@ -109,8 +109,8 @@ static NSString *savingsCaption(long amount,long target){
             label(row,box(59,7,w-195,27),accountDisplay(key),16,.31,INK,0);
             NSString *caption=withdrawal&&!physical?F(@"已存 %@",money(goalID?goalPair(goalID,key):savedPair(key,target))):F(@"可支配 %@",fundText(key));
             label(row,box(59,33,w-179,23),caption,13,.05,MUTED,0);
-            label(row,box(w-131,9,102,49),parts[key]?money(N(parts[key])):@"填写金额",parts[key]?17:14,.28,parts[key]?ORANGE:MUTED,2);
-            glyph(row,box(w-26,0,16,67),@"chevron.right",12,MUTED);
+            amountLabel(row,box(w-131,9,102,49),parts[key]?money(N(parts[key])):@"填写金额",parts[key]?17:14,.28,parts[key]?ORANGE:MUTED,2);
+            disclosure(row,box(w-26,0,16,67));
         }
         y+=H(card)+16;
     }else{
@@ -118,8 +118,8 @@ static NSString *savingsCaption(long amount,long target){
         emptyLabel.numberOfLines=0;y+=86;
     }
     NSString *cta=parts.count?(goalID?F(@"确认%@ · %lu 个账户",withdrawal?@"取回":@"存入",parts.count):F(@"记录 %lu 笔转账",parts.count)):@"请选择账户并填写金额";
-    UIButton *ok=button(scroll,box(18,y,w,52),cta,parts.count?(dark?plain():WHITE):MUTED,17,self,@selector(save),0);
-    ok.backgroundColor=parts.count?ORANGE:PAPER;roundView(ok,17);ok.userInteractionEnabled=parts.count>0;
+    UIButton *ok=button(scroll,box(18,y,w,52),cta,parts.count?onAccent():MUTED,17,self,@selector(save),0);
+    ok.backgroundColor=parts.count?ORANGE:PAPER;roundView(ok,RZRadiusItem);ok.userInteractionEnabled=parts.count>0;
     [self finish:y+55];
 }
 - (void)pickTarget{
@@ -156,9 +156,8 @@ static NSString *savingsCaption(long amount,long target){
     partPanel=panel;
     [panel addTextFieldWithConfigurationHandler:^(UITextField *field){
         field.text=self->parts[key]?decimal(N(self->parts[key])):@"";
-        field.placeholder=@"0.00";field.keyboardType=8;
+        field.placeholder=@"0.00";amountFieldStyle(field,RZTypeLead);
         [field addTarget:self action:@selector(validatePart:) forControlEvents:1<<17];
-        [field addTarget:[RZAmountTick class] action:@selector(changed:) forControlEvents:1<<17];
     }];
     UITextField *field=panel.textFields.firstObject;
     [panel addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
@@ -170,7 +169,7 @@ static NSString *savingsCaption(long amount,long target){
         [self reload];feedback();
     }];
     partConfirm=confirm;[panel addAction:confirm];[self validatePart:field];
-    [self presentViewController:panel animated:YES completion:nil];
+    [self presentViewController:panel animated:easeOn() completion:nil];
 }
 - (void)save{
     if(done)return;
@@ -188,7 +187,7 @@ static NSString *savingsCaption(long amount,long target){
     LedgerScreen<RZSavingsResult> *page=self.resultPage;
     NSString *key=goalID?:target,*action=withdrawal?@"撤销取回":@"撤销存入";
     BOOL goal=goalID!=nil;
-    [self dismissViewControllerAnimated:YES completion:^{
+    [self dismissViewControllerAnimated:easeOn() completion:^{
         if(!page||Book!=after){[page reload];refreshPage();return;}
         if(goal)refreshPage();
         [page showSavings:key from:previous to:current];

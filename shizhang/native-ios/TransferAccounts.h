@@ -44,7 +44,7 @@
         rows[i].accessibilityLabel=F(@"%@，%@",role,display);
         values[i].text=display;
         UILabel *caption=roles[i];
-        if(animated)[UIView transitionWithView:caption duration:.17 options:(5<<20)|6 animations:^{
+        if(animated)[UIView transitionWithView:caption duration:MotionSpec.tap options:(5<<20)|RZInterruptible animations:^{
             caption.text=role;
         } completion:nil];
         else caption.text=role;
@@ -68,9 +68,9 @@
         tile(b,17,cy-side*.5,side,badgeName(text(draft[entryTransferKey(i,upward)]))).userInteractionEnabled=NO;
         roles[i]=label(b,box(31+side,cy-(h<210?22:26),w-78-side,h<210?19:22),@"",14,.05,MUTED,0);
         values[i]=label(b,box(31+side,cy-3,w-78-side,h<210?25:30),@"",h<210?18:20,.43,INK,0);
-        glyph(b,box(w-39,0,29,H(b)),@"chevron.right",15,MUTED);
+        disclosure(b,box(w-39,0,29,H(b)));
     }
-    UIView *rule=block(self,box(17,h*.5-.25,w-34,.5),alpha([UIColor separatorColor],.54),0);
+    UIView *rule=block(self,box(17,h*.5-.25,w-34,.5),hairlineColor(),0);
     rule.userInteractionEnabled=NO;
     if(transfer){
         double hit=transferButtonSide(h),face=hit-12;
@@ -84,7 +84,7 @@
             savingsChoice=tap(self,box(8,h*.5-22,span,44),@"",owner,@selector(savingsMethod),0);
             methodTitle=label(savingsChoice,savingsChoice.bounds,@"",13,.26,ORANGE,1);
             methodCaret=glyph(savingsChoice,savingsChoice.bounds,@"chevron.down",10,ORANGE);
-            savingsChoice.backgroundColor=PAPER;roundView(savingsChoice,16);
+            surfaceStyle(savingsChoice,RZRadiusItem);
         }
     }else{
         UIView *flow=block(self,box(w*.5-78,h*.5-16,156,32),PAPER,16);flow.userInteractionEnabled=NO;

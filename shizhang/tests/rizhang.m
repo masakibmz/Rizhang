@@ -11,10 +11,83 @@
 #import "../native-ios/PersonalBalances.h"
 #import "../native-ios/EntryDraft.h"
 #import "../native-ios/ReportData.h"
+#import "../native-ios/SearchIndex.h"
 #include <fcntl.h>
 #include <io.h>
 #define TEST(x) do { if(!(x)) {fprintf(stderr,"Fail at %d\n",__LINE__);return 2;} }while(0)
 #import "SoundChecks.h"
+static int checkSearchSnapshot(void){
+    NSMutableDictionary *row=newRow();
+    [row addEntriesFromDictionary:@{@"id":@"claim-a",@"localID":@"draft-a",@"note":@"Lunch",@"amount":@1215,
+        @"from":@"现金",@"category":@"餐饮",@"sub":@"午餐",@"extra":@{@"记账者":@"同事"}}];
+    NSMutableDictionary *move=newRow();
+    [move addEntriesFromDictionary:@{@"type":@"转账",@"id":@"move-b",@"category":@"",@"from":@"现金",@"to":@"银行"}];
+    NSArray *list=@[[row copy],[move copy]];
+    NSDictionary *snapshot=@{@"categoryPrefs":@{@"支出":@{@"餐饮":@{@"name":@"吃喝"}},
+        @"支出/餐饮":@{@"午餐":@{@"name":@"工作餐"}}},@"wallet":@{@"现金":@{@"label":@"零钱"}},
+        @"pendingExpenses":@{@"draft-a":@YES}};
+    RZSearchIndex *index=[[RZSearchIndex alloc]initWithRows:list book:snapshot];
+    Book=blankBook(); // in-flight query must not observe later writes
+    NSInteger total=-1;
+    TEST([index matches:snapshot]&&![index matches:Book]);
+    TEST([index results:@"待报销" pendingTotal:&total].count==1&&total==1215);
+    TEST([index results:@"零钱" pendingTotal:&total].count==2&&total==0);
+    for(NSString *q in @[@"lUnCh",@"吃喝",@"工作餐",@"12.15",@"同事",@"CLAIM-A",@"餐饮",@"午餐"]){
+        NSArray *results=[index results:q pendingTotal:&total];
+        TEST(results.count==1&&results.firstObject==list[0]&&total==0);
+    }
+    TEST([index results:@"零钱 → 银行" pendingTotal:&total].firstObject==list[1]);
+    TEST([index results:@"无结果" pendingTotal:&total].count==0&&[index results:@"" pendingTotal:&total]==list);
+    RZSearchIndex *empty=[[RZSearchIndex alloc]initWithRows:list book:Book];
+    TEST([empty results:@"待报销" pendingTotal:&total].count==0&&total==0);
+    TEST([empty results:@"工作餐" pendingTotal:&total].count==0);
+    puts("Search PASS: immutable snapshot, aliases, pending, transfer, amounts, empty query and changed preferences");
+    return 0;
+}
+// Compare with the pre-index ordering and fallback rules, including ties,
+// absent accountUse, legacy row order, and a removal with no change to rows.
+static NSString *linearSuggestion(NSString *kind,NSString *category,NSString *child){
+    NSString *exact=nil,*parent=nil;long x=-1,p=-1;
+    for(NSDictionary *r in ROWS){
+        if(!EQ(kind,r[@"type"])||!EQ(category,r[@"category"])||!text(r[@"from"]).length||accountRemoved(r[@"from"]))continue;
+        long order=N(r[@"accountUse"]);
+        if(order>p){p=order;parent=r[@"from"];}
+        if(child.length&&EQ(child,r[@"sub"])&&order>x){x=order;exact=r[@"from"];}
+    }
+    return exact?:parent?:accounts().firstObject?:@"";
+}
+static int checkEntryHistory(void){
+    NSMutableArray *list=[NSMutableArray new];
+    NSArray *names=@[@"现金",@"银行卡",@"微信支付",@""],*kinds=@[@"收入",@"支出"],*categories=@[@"交通",@"早餐",@"餐饮"];
+    NSArray *children=@[@"",@"地铁",@"公交车",@"面包"];
+    for(int i=0;i<437;i++){
+        NSMutableDictionary *row=newRow();
+        row[@"from"]=names[(i/3)%4];row[@"type"]=kinds[i%2];row[@"category"]=categories[(i/5)%3];row[@"sub"]=children[(i/7)%4];
+        if(i%4)row[@"accountUse"]=@(i%9-1);
+        row[@"date"]=F(@"2026-12-%02d 10:00:00",i%28+1);
+        [list addObject:[row copy]];
+    }
+    for(NSArray *rows in @[list,sortedRows(list)]){
+        for(NSArray *removed in @[@[],@[@"微信支付"],@[@"现金",@"银行卡"],@[]]){
+            Book=@{@"rows":rows,@"removedAccounts":removed};
+            for(NSString *kind in kinds)for(NSString *c in categories){
+                for(NSString *sub in [children arrayByAddingObject:@"新分类"]){
+                    TEST(EQ(recentAccount(kind,c,sub),linearSuggestion(kind,c,sub)));
+                }
+                NSArray *rank=frequentOptions(kind,c,subcategoriesFor(kind,c));
+                NSDictionary *counts=catalog()[@"nested"][kind][c];
+                NSMutableDictionary *dates=[NSMutableDictionary new];
+                for(NSDictionary *r in rows)if(EQ(r[@"type"],kind)&&EQ(r[@"category"],c)&&!dates[r[@"sub"]])dates[r[@"sub"]]=r[@"date"];
+                for(int i=1;i<rank.count;i++){
+                    NSString *a=rank[i-1],*b=rank[i];
+                    TEST(N(counts[a])>N(counts[b])||(N(counts[a])==N(counts[b])&&[dates[a] compare:dates[b]]>=0));
+                }
+            }
+        }
+    }
+    puts("Entry PASS: 240 indexed recommendations match linear selection across ties, removals and legacy order");
+    return 0;
+}
 static int checkWalletTotals(void){
   Book=blankBook();
   RZWalletTotals t=walletTotals(accounts());
@@ -860,6 +933,8 @@ int main(int argc,char **argv){
     TEST(validBook(reopened)&&[reopened[@"rows"] isEqual:snapshot[@"rows"]]);
     printf("Old ledger PASS: %lu rows, unchanged after in-memory settings round trip\n",(unsigned long)ROWS.count);
   }
+  TEST(checkSearchSnapshot()==0);
+  TEST(checkEntryHistory()==0);
   TEST(checkWalletTotals()==0);
   TEST(checkWalletChanges()==0);
   TEST(checkPersonalSetup()==0);

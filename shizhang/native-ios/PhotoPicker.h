@@ -1,17 +1,11 @@
 #pragma once
+#import "Artwork.h"
 // The system grants access only to the images chosen by the user. The
 // draft holds bounded JPEGs until Save. No photo library enumeration.
 static UIImage *ledgerPhoto(id item){
     if([item isKindOfClass:[NSData class]])return [UIImage imageWithData:item];
-    NSString *key=text(item);if(!key.length)return nil;
-    static NSCache *pictures;
-    if(!pictures){pictures=[NSCache new];pictures.countLimit=12;}
-    UIImage *image=[pictures objectForKey:key];
-    if(image)return image;
-    NSData *data=readCardImage(key);
-    if(validPhotoBytes(data))image=[UIImage imageWithData:data];
-    if(image)[pictures setObject:image forKey:key];
-    return image;
+    NSData *data=readCardImage(text(item));
+    return validPhotoBytes(data)?[UIImage imageWithData:data]:nil;
 }
 typedef void (^RZPicturesChosen)(NSArray *);
 @interface RZPhotoRequest:NSObject<PHPickerViewControllerDelegate>{
@@ -28,11 +22,11 @@ typedef void (^RZPicturesChosen)(NSArray *);
 - (BOOL)busy{return finish!=nil;}
 - (void)pick:(UIViewController *)page card:(BOOL)card done:(RZPicturesChosen)done{
     if(self.busy||page.presentedViewController)return;
-    owner=page;finish=[done copy];side=card?1200:1680;
+    owner=page;finish=[done copy];side=card?RZCardPixels:1680;
     PHPickerConfiguration *config=[PHPickerConfiguration new];
     config.filter=[PHPickerFilter imagesFilter];config.selectionLimit=card?1:9;
     PHPickerViewController *picker=[[PHPickerViewController alloc]initWithConfiguration:config];picker.delegate=self;
-    [page presentViewController:picker animated:YES completion:nil];
+    [page presentViewController:picker animated:easeOn() completion:nil];
 }
 - (void)loadNext{
     if(!owner||ready.count>=results.count){
@@ -61,7 +55,7 @@ typedef void (^RZPicturesChosen)(NSArray *);
 }
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray *)selected{
     results=[selected copy];ready=[NSMutableArray new];
-    [picker dismissViewControllerAnimated:YES completion:^{[self loadNext];}];
+    [picker dismissViewControllerAnimated:easeOn() completion:^{[self loadNext];}];
 }
 @end
 @interface RZPhotoViewer:LedgerScreen<UIScrollViewDelegate>{
@@ -92,10 +86,9 @@ static void showLedgerPhoto(UIViewController *owner,id value){
 }
 static UIButton *photoThumb(UIView *host,CGRect frame,id item,id target,SEL action,long index){
     UIButton *b=tap(host,frame,F(@"查看图片 %ld",index+1),target,action,index);
-    b.backgroundColor=alpha(MUTED,.1);roundView(b,14);b.clipsToBounds=YES;
-    UIImage *image=Hidden?nil:ledgerPhoto(item);
-    if(image)picture(b,b.bounds,image,14).contentMode=2;
-    else glyph(b,b.bounds,Hidden?@"eye.slash":@"photo",20,MUTED);
+    b.backgroundColor=alpha(MUTED,.1);roundView(b,RZRadiusControl);b.clipsToBounds=YES;
+    glyph(b,b.bounds,Hidden?@"eye.slash":@"photo",RZTypeSection,MUTED);
+    if(!Hidden)artwork(b,b.bounds,item,nil,RZRadiusControl,W(b));
     return b;
 }
 @interface RZReceiptPhotos:LedgerScreen{
@@ -112,7 +105,7 @@ static UIButton *photoThumb(UIView *host,CGRect frame,id item,id target,SEL acti
 - (void)finish{
     if(request.busy){notice(self,@"正在处理图片",@"请稍等片刻。");return;}
     NSArray *draft=[items copy];RZPicturesChosen callback=update;
-    [self dismissViewControllerAnimated:YES completion:^{callback(draft);}];
+    [self dismissViewControllerAnimated:easeOn() completion:^{callback(draft);}];
 }
 - (void)add{
     __weak RZReceiptPhotos *weak=self;
@@ -134,12 +127,12 @@ static UIButton *photoThumb(UIView *host,CGRect frame,id item,id target,SEL acti
         double x=17+i%3*(side+10),row=y+i/3*(side+10);
         photoThumb(scroll,box(x,row,side,side),items[i],self,@selector(inspect:),i);
         UIButton *drop=tap(scroll,box(x+side-42,row,42,42),@"移除这张图片",self,@selector(remove:),i);
-        UIView *disc=block(drop,box(11,6,25,25),alpha([UIColor blackColor],.62),13);disc.userInteractionEnabled=NO;
+        UIView *disc=block(drop,box(11,6,25,25),alpha(semantic(RZScrim),.66),13);disc.userInteractionEnabled=NO;
         glyph(disc,disc.bounds,@"xmark",11,WHITE);
     }
     long next=items.count;
     UIButton *add=tap(scroll,box(17+next%3*(side+10),y+next/3*(side+10),side,side),@"添加图片",self,@selector(add),0);
-    add.backgroundColor=alpha(ORANGE,.085);roundView(add,15);
+    add.backgroundColor=selectionTint();roundView(add,RZRadiusControl);
     glyph(add,box(0,side*.5-32,side,36),@"photo.badge.plus",23,ORANGE);
     label(add,box(0,side*.5+6,side,22),@"添加图片",14,.34,ORANGE,1);
     [self finish:y+(next/3+1)*(side+10)];

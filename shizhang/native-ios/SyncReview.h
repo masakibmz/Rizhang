@@ -21,7 +21,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
     NSUInteger displayed=0;
     for(NSDictionary *r in differences){
         if(displayed++>=100){y=noteLine(scroll,y,width,@"变更较多，仅显示前 100 条。可以分时段导出以便逐一检查。",YES);break;}
-        UIView *v=block(scroll,box(18,y,w,159),PAPER,19);
+        UIView *v=block(scroll,box(18,y,w,159),PAPER,RZRadiusCard);
         label(v,box(15,8,w-30,23),F(@"ID   %@",r[@"id"]),13,.14,MUTED,0);
         for(int i=0;i<2;i++){
             NSDictionary *a=i?r:plan[@"old"][r[@"id"]];double topY=31+60*i;
@@ -52,7 +52,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
     NSArray *newRows=selected[@"rows"],*updates=plan[@"updates"],*conflicts=plan[@"conflicts"];
     BOOL ok=canSync(plan);double w=width-36;
     double y=bookSummary(scroll,top+12,width,stats,plan[@"incoming"]);
-    UIView *counts=block(scroll,box(18,y,w,80),PAPER,21);
+    UIView *counts=block(scroll,box(18,y,w,80),PAPER,RZRadiusCard);
     NSArray *names=@[@"新增",@"相同",@"有变更",@"本机已改"];
     NSArray *values=@[@(newRows.count),plan[@"repeat"],@(updates.count),@(conflicts.count)];
     for(int j=0;j<4;j++){
@@ -73,14 +73,14 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         if(updates.count){
             chevronButton(scroll,box(18,y,w,44),F(@"查看 %lu 笔钱迹变更",updates.count),@"chevron.right",ORANGE,15,self,@selector(diff:),0);
             y+=47;
-            UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:@[@"只补新增",@"同步钱迹变更"]];
+            UISegmentedControl *seg=segments(@[@"只补新增",@"同步钱迹变更"],@"同步方式");
             seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=changed?1:0;
             [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=43;
         }
         if(conflicts.count){
             chevronButton(scroll,box(18,y,w,44),F(@"查看 %lu 笔本机冲突",conflicts.count),@"chevron.right",ORANGE,15,self,@selector(diff:),1);
             y+=47;
-            UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:@[@"保留本机修改",@"用文件覆盖"]];
+            UISegmentedControl *seg=segments(@[@"保留本机修改",@"用文件覆盖"],@"同步方式");
             seg.tag=1;seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=overwrite?1:0;
             [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=43;
         }
@@ -90,7 +90,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         NSUInteger n=[plan[@"candidates"] count];
         y=noteLine(scroll,y,width,F(@"%lu 笔和已标记回导的本机账单完全匹配。有关联时会沿用钱迹 ID，避免金额重复累计。",n),NO);
         chevronButton(scroll,box(18,y,w,44),@"核对可能回导的账单",@"chevron.right",ORANGE,15,self,@selector(diff:),2);y+=47;
-        UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:@[@"视为不同账单",@"关联已回导账单"]];
+        UISegmentedControl *seg=segments(@[@"视为不同账单",@"关联已回导账单"],@"同步方式");
         seg.tag=2;seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=linkReturns?1:0;
         [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=45;
     }
@@ -99,13 +99,13 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         NSString *title=num?F(@"新增 %lu 笔，更新 %ld 笔",newRows.count,num):
           newRows.count?F(@"确认导入 %lu 笔",newRows.count):N(plan[@"hydrate"])?@"补齐原始字段":@"完成核对，不作更改";
         if(linkReturns)title=F(@"确认同步，关联 %lu 笔回导",[(NSArray *)plan[@"candidates"] count]);
-        UIButton *save=button(scroll,box(18,y+4,w,52),title,WHITE,17,self,@selector(confirm),0);
-        save.backgroundColor=ORANGE;roundView(save,19);y+=72;
+        UIButton *save=button(scroll,box(18,y+4,w,52),title,onAccent(),RZTypeLead,self,@selector(confirm),0);
+        save.backgroundColor=ORANGE;roundView(save,RZRadiusItem);y+=72;
         y=noteLine(scroll,y,width,[plan[@"identified"] boolValue]?@"按原始 ID 核对，同一秒发生的不同消费会分别保留。":@"同一文件重复导入不增加相同账单。",NO);
     }
     y=captionLine(scroll,y,width,@"文件内容");
     y=typePanel(scroll,y,width,stats,nil,0);
-    UIView *meta=block(scroll,box(18,y,w,230),PAPER,20);
+    UIView *meta=block(scroll,box(18,y,w,230),PAPER,RZRadiusCard);
     infoLine(meta,0,@"原表字段",F(@"%lu 列",[(NSArray *)plan[@"header"] count]),NO);
     infoLine(meta,46,@"一级 / 二级分类",F(@"%lu / %lu",[(NSDictionary *)stats[@"categories"] count],[(NSDictionary *)stats[@"children"] count]),NO);
     infoLine(meta,92,@"账户 / 未指定",F(@"%lu 个 / %ld 笔",[(NSDictionary *)stats[@"names"] count],N(stats[@"noAccount"])),NO);
@@ -130,7 +130,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         UIAlertController *a=[UIAlertController alertControllerWithTitle:@"覆盖本机修改？" message:F(@"有 %lu 笔在本机编辑过。同步后将采用文件中的内容。",[(NSArray *)plan[@"conflicts"] count]) preferredStyle:1];
         [a addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
         [a addAction:[UIAlertAction actionWithTitle:@"使用文件内容" style:2 handler:^(UIAlertAction *x){[self write];}]];
-        [self presentViewController:a animated:YES completion:nil];return;
+        [self presentViewController:a animated:easeOn() completion:nil];return;
     }
     [self write];
 }
@@ -156,12 +156,12 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
             NSString *message=F(@"新增 %ld 笔，更新 %ld 笔，相同 %ld 笔，保留本机 %ld 笔。\n当前账本共 %lu 笔，已写入并回读核对。",N(summary[@"count"]),N(summary[@"updates"]),N(summary[@"matched"]),N(summary[@"preserved"]),ROWS.count);
             if(N(summary[@"paired"]))message=F(@"%@\n已关联回导记录 %ld 笔。",message,N(summary[@"paired"]));
             if(marked)message=F(@"%@\n%@",message,marked);
-            [Tabs dismissViewControllerAnimated:YES completion:^{
+            [Tabs dismissViewControllerAnimated:easeOn() completion:^{
                 refreshPage();
                 UIAlertController *a=[UIAlertController alertControllerWithTitle:@"同步完成" message:message preferredStyle:1];
                 [a addAction:[UIAlertAction actionWithTitle:@"查看账本概览" style:0 handler:^(UIAlertAction *x){openProfile(Tabs);}]];
                 [a addAction:[UIAlertAction actionWithTitle:@"完成" style:1 handler:nil]];
-                [Tabs presentViewController:a animated:YES completion:nil];
+                [Tabs presentViewController:a animated:easeOn() completion:nil];
             }];
         });
     });

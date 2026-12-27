@@ -94,6 +94,9 @@ static RZChartPose rzChartPose(double t,int empty){
         phaseRZ(t,empty?.72:.79,1)
     };
 }
+// Cross the readout and the annual plot before the last ring disappears.
+static double annualDial(double t){return 1-phaseRZ(t,.06,.64);}
+static double annualBars(double t){return phaseRZ(t,.25,.96);}
 static double rzColumnRise(double t,long gap,int empty,RZRibbon band,double x,double width){
     double distance=fabs((double)gap);
     if(empty)return phaseRZ(t,.24+.022*distance,.79+.02*distance);

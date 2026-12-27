@@ -19,8 +19,7 @@
     self.userInteractionEnabled=NO;
     double w=W(self),h=H(self),pitch=w/12;
     title=label(self,box(2,6,w*.41,28),@"",16,.44,INK,0);
-    amount=label(self,box(w*.41+6,6,w*.59-8,28),@"",15,.36,INK,2);
-    amount.font=[UIFont monospacedDigitSystemFontOfSize:15 weight:.36];
+    amount=amountLabel(self,box(w*.41+6,6,w*.59-8,28),@"",RZTypeValue,RZSemibold,INK,2);
     amount.minimumScaleFactor=.54;
     plot=block(self,box(0,53,w,h-94),CLEAR,0);
     for(int j=0;j<=4;j++)
@@ -34,9 +33,9 @@
     return self;
 }
 - (void)selectMonth:(NSInteger)month{
+    BOOL forward=month>=selected;
     selected=(NSInteger)lo(11,hi(0,month));
-    amount.text=F(@"%ld月  %@",(long)selected+1,money(points[selected]));
-    amount.textColor=color;
+    rollAmount(amount,F(@"%ld月  %@",(long)selected+1,money(points[selected])),forward);
     self.accessibilityLabel=F(@"%@，%@",title.text,amount.text);
     for(int i=0;i<12;i++){
         months[i].textColor=i==selected?ORANGE:MUTED;
@@ -55,14 +54,14 @@
     [self selectMonth:month];
     RZYearScale scale=yearScale(W(plot),H(plot),low,high);
     baseline=scale.zero;
-    [UIView animateWithDuration:animated&&easeOn()?.21:0 animations:^{
+    rzAnimate(animated&&easeOn()?MotionSpec.focus:0,0,^{
         self->zero.center=(CGPoint){W(self->plot)*.5,scale.zero};
         for(int i=0;i<12;i++){
             RZYearColumn col=yearColumn(scale,i,self->points[i]);
             self->bars[i].frame=box(col.x,col.y,col.width,col.height);
             roundView(self->bars[i],lo(5,col.height*.5));
         }
-    }];
+    },nil);
 }
 - (void)reveal:(double)fraction{
     self.alpha=fraction;

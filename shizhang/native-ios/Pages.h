@@ -2,14 +2,23 @@
 #import "Entry.h"
 #import "Report.h"
 #import "Wallet.h"
+#import "SearchIndex.h"
 
 // The full ledger may contain thousands of records. Keep only the visible
 // table cells in memory instead of constructing progressively larger view trees.
+@interface RZRecordCell:UITableViewCell
+@property(strong) RowButton *recordButton;
+@end
+@implementation RZRecordCell @end
 @interface LedgerList:LedgerScreen <UISearchBarDelegate,UITableViewDataSource>{
 @public NSArray *records;
     BOOL searchOnOpen;
-    NSArray *filtered,*searchTerms;
-    NSDictionary *indexedCategories,*indexedWallet,*indexedExpenses;
+    NSArray *filtered;
+    NSOperationQueue *searchQueue;
+    RZSearchIndex *index;
+    NSInteger queryID,pendingTotal;
+    BOOL searching;
+    UIView *placeholder;
     UISearchBar *searchBox;
     UITableView *table;
     UILabel *countLabel;
@@ -22,13 +31,15 @@
     [self.view addSubview:searchBox];
     countLabel=label(self.view,box(0,0,0,0),@"",14,.12,MUTED,0);
     table=[[UITableView alloc]initWithFrame:box(0,0,0,0) style:0];
-    table.rowHeight=69;table.estimatedRowHeight=69;table.separatorStyle=0;
+    table.rowHeight=table.estimatedRowHeight=RZRecordRow;table.separatorStyle=0;
     table.keyboardDismissMode=1;boundScroll(table);
-    table.backgroundColor=PAPER;roundView(table,20);table.clipsToBounds=YES;
+    surfaceStyle(table,RZRadiusCard);table.clipsToBounds=YES;
     table.dataSource=self;[self.view addSubview:table];scroll.hidden=YES;
     if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
     filtered=records;
+    searchQueue=[NSOperationQueue new];searchQueue.maxConcurrentOperationCount=1;
 }
+- (void)dealloc{[searchQueue cancelAllOperations];}
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
     if(searchOnOpen){searchOnOpen=NO;[searchBox becomeFirstResponder];}
@@ -37,53 +48,82 @@
     searchBox.frame=box(10,top+4,width-20,53);
     countLabel.frame=box(22,top+59,width-44,26);
     table.frame=box(14,top+94,width-28,hi(100,height-top-bottom-104));
-    if(EQ(searchBox.text,@"待报销")){
-        NSInteger total=0;for(NSDictionary *r in filtered)total+=CENTS(r);
-        countLabel.text=F(@"待报销 %lu 笔 · 合计 %@",filtered.count,money(total));
-    }else countLabel.text=F(@"共 %lu 笔",filtered.count);
+    if(searching)countLabel.text=@"正在搜索…";
+    else if(EQ(searchBox.text,@"待报销"))
+        countLabel.text=F(@"待报销 %lu 笔 · 合计 %@",filtered.count,money(pendingTotal));
+    else countLabel.text=F(@"共 %lu 笔",filtered.count);
+    [placeholder removeFromSuperview];placeholder=nil;
+    if(!searching&&!filtered.count){
+        BOOL query=searchBox.text.length>0;
+        placeholder=block(self.view,box(14,top+94,width-28,RZEmptyHeight),CLEAR,0);
+        emptyState(placeholder,placeholder.bounds,query?@"magnifyingglass":@"doc.text",query?@"没有找到匹配的账单":@"这里还没有账单",
+            query?@"试试更短的关键词，或改用日期、账户搜索":@"记账时可以选择日期与账户",query?@"清除搜索":@"记一笔",
+            self,query?@selector(clearSearch):@selector(startEntry));
+    }
     [table reloadData];
+}
+- (void)viewDidLayoutSubviews{
+    [super viewDidLayoutSubviews];
+    if(!width)return;
+    double end=height-bottom,keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
+    if(keyboard>top+170)end=lo(end,keyboard);
+    double h=hi(84,end-top-104);
+    if(H(table)!=h)table.frame=box(14,top+94,width-28,h);
+    if(placeholder&&H(placeholder)>h){
+        [placeholder removeFromSuperview];
+        BOOL query=searchBox.text.length>0;
+        placeholder=emptySearch(self.view,table,query?@"没有找到匹配的账单":@"这里还没有账单",query?@"清除搜索":@"记一笔",
+            self,query?@selector(clearSearch):@selector(startEntry));
+    }
 }
 - (NSInteger)tableView:(UITableView *)view numberOfRowsInSection:(NSInteger)section{
     return filtered.count;
 }
 - (UITableViewCell *)tableView:(UITableView *)view cellForRowAtIndexPath:(NSIndexPath *)path{
-    UITableViewCell *cell=[view dequeueReusableCellWithIdentifier:@"record"];
+    RZRecordCell *cell=(RZRecordCell *)[view dequeueReusableCellWithIdentifier:@"record"];
     if(!cell){
-        cell=[[UITableViewCell alloc]initWithStyle:0 reuseIdentifier:@"record"];
+        cell=[[RZRecordCell alloc]initWithStyle:0 reuseIdentifier:@"record"];
         cell.selectionStyle=0;cell.backgroundColor=PAPER;
     }
-    UIView *content=cell.contentView;empty(content);
-    UIView *row=block(content,box(0,0,W(view),69),CLEAR,0);
-    if((NSUInteger)path.row<filtered.count)[self row:filtered[path.row] inView:row offset:0 split:path.row>0];
+    if(!cell.recordButton||W(cell.recordButton)!=W(view)){
+        [cell.recordButton.superview removeFromSuperview];
+        UIView *row=block(cell.contentView,box(0,0,W(view),RZRecordRow),CLEAR,0);
+        cell.recordButton=[self newRecordButton:row offset:0];
+    }
+    if((NSUInteger)path.row<filtered.count)[self bindRecord:filtered[path.row] button:cell.recordButton split:path.row>0];
     return cell;
 }
-- (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)s{
-    NSString *q=s.lowercaseString;
-    if(indexedCategories!=Book[@"categoryPrefs"]||indexedWallet!=Book[@"wallet"]||indexedExpenses!=Book[@"pendingExpenses"]){
-        indexedExpenses=Book[@"pendingExpenses"];
-        indexedCategories=Book[@"categoryPrefs"];indexedWallet=Book[@"wallet"];searchTerms=nil;
-    }
-    BOOL pendingOnly=EQ(q,@"待报销");
-    if(q.length&&!pendingOnly&&!searchTerms){
-        NSMutableArray *indexed=[NSMutableArray new];
-        for(NSDictionary *r in records){
-            [indexed addObject:F(@"%@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@ %@",r[@"date"],r[@"type"],r[@"category"],r[@"sub"],r[@"note"],r[@"from"],r[@"to"],r[@"tags"],decimal(CENTS(r)),r[@"id"],r[@"ref"],text(r[@"extra"][@"记账者"]),text(r[@"extra"][@"账本"]),rowCategoryTitle(r,NO),rowCategoryTitle(r,YES),rowAccounts(r)).lowercaseString];
-        }
-        searchTerms=indexed;
-    }
-    if(q.length){
-        NSMutableArray *list=[NSMutableArray new];
-        for(NSUInteger i=0;i<records.count;i++)
-            if(pendingOnly?pendingReimbursement(records[i]):[searchTerms[i] containsString:q])[list addObject:records[i]];
-        filtered=list;
-    }else filtered=records;
-    table.contentOffset=(CGPoint){0,0};[self draw];
+- (void)openRow:(RowButton *)sender{
+    // The old cells remain scrollable during a query. Do not launch a
+    // transition from one the new result may recycle beneath the sheet.
+    if(!searching)[super openRow:sender];
 }
-- (void)claimsChanged{
-    double old=table.contentOffset.y;
-    [self searchBar:searchBox textDidChange:searchBox.text];
-    placeScroll(table,old);
+- (void)search:(NSString *)query offset:(double)offset{
+    NSInteger request=++queryID;
+    [searchQueue cancelAllOperations];
+    [placeholder removeFromSuperview];placeholder=nil;
+    if(!query.length){
+        searching=NO;filtered=records;[self draw];placeScroll(table,offset);return;
+    }
+    if(!index||![index matches:Book])index=[[RZSearchIndex alloc]initWithRows:records book:Book];
+    searching=YES;countLabel.text=@"正在搜索…";
+    __weak LedgerList *owner=self;
+    RZSearchIndex *snapshot=index;
+    [searchQueue addOperationWithBlock:^{
+        NSInteger total=0;
+        NSArray *results=[snapshot results:query pendingTotal:&total];
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            LedgerList *page=owner;
+            if(!page||request!=page->queryID)return;
+            if(![snapshot matches:Book]){[page search:query offset:offset];return;}
+            page->filtered=results;page->pendingTotal=total;page->searching=NO;
+            [page draw];placeScroll(page->table,offset);
+        }];
+    }];
 }
+- (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)s{[self search:[s copy] offset:0];}
+- (void)clearSearch{searchBox.text=@"";[self search:@"" offset:0];}
+- (void)claimsChanged{[self search:searchBox.text offset:table.contentOffset.y];}
 - (void)searchBarSearchButtonClicked:(UISearchBar *)s{[s resignFirstResponder];}
 @end
 static void openList(UIViewController *vc,NSArray *list,NSString *title){
@@ -100,12 +140,12 @@ static void searchLedger(UIViewController *vc){
     [super viewDidLoad];self.title=@"选择日期";self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"完成" style:2 target:self action:@selector(done)];
     picker=[UIDatePicker new];picker.datePickerMode=1;picker.preferredDatePickerStyle=3;picker.locale=[NSLocale localeWithLocaleIdentifier:@"zh_CN"];picker.date=toDate([self.source pickerDate])?:[NSDate date];
 }
-- (void)draw{picker.frame=box(12,top+12,width-24,396);[scroll addSubview:picker];button(scroll,box(20,top+415,width-40,52),@"回到今天",ORANGE,16,self,@selector(todayAction),0);}
+- (void)draw{picker.frame=box(12,top+12,width-24,396);[scroll addSubview:picker];button(scroll,box(20,top+415,width-40,52),@"回到今天",ORANGE,RZTypeBody,self,@selector(todayAction),0);[self finish:top+467];}
 - (void)done{[self.source applyPickedDate:dateOf(picker.date)];dismissToRoot();}
 - (void)todayAction{[self.source applyPickedDate:today()];dismissToRoot();}
 @end
 static void selectDay(LedgerScreen *vc){
-    DayPicker *sheet=[DayPicker new];sheet.source=vc;showSheet(vc,sheet);
+    DayPicker *sheet=[DayPicker new];sheet.source=vc;presentSheet(vc,sheet,RZCalendarSheet);
 }
 static void budgetPrompt(UIViewController *vc){
     inputText(vc,@"月度预算（元）",N(Book[@"budget"])?decimal(N(Book[@"budget"])):@"",YES,^(NSString *s){
@@ -167,7 +207,7 @@ static char volumeObservation;
     for(int i=0;i<RZCueCount;i++){
         BOOL active=i==selectedCue;
         UIButton *b=samples[i];
-        b.backgroundColor=active?alpha(ORANGE,dark?.23:.11):alpha(MUTED,.075);
+        selectionStyle(b,active,alpha(MUTED,.075),RZRadiusControl);
         b.tintColor=active?ORANGE:MUTED;
         b.accessibilityLabel=F(@"试听%@%@",cueTitle(i),active?@"，已选择":@"");
     }
@@ -215,17 +255,16 @@ static char volumeObservation;
 }
 - (double)soundPanel:(double)y{
     double w=width-36,h=showCues?296:181;
-    UIView *card=block(scroll,box(18,y,w,h),PAPER,21);
+    UIView *card=block(scroll,box(18,y,w,h),PAPER,RZRadiusCard);
     label(card,box(16,0,w-182,56),@"操作音效",16,.19,INK,0);
     UIButton *listen=button(card,box(w-158,6,80,44),showCues?@"收起试听":@"试听",ORANGE,15,self,@selector(toggleSamples),0);
-    listen.backgroundColor=alpha(ORANGE,dark?.2:.105);roundView(listen,16);
+    listen.backgroundColor=selectionTint();roundView(listen,RZRadiusControl);
     UISwitch *sw=[UISwitch new];sw.frame=box(w-66,13,51,31);sw.tag=4;
     sw.accessibilityLabel=@"操作音效";sw.on=effectsEnabled();sw.onTintColor=ORANGE;
     [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[card addSubview:sw];
     separator(card,16,56);
     label(card,box(16,60,66,48),@"音量",15,.18,INK,0);
     volumeText=label(card,box(w-67,60,51,48),@"",15,.32,ORANGE,2);
-    volumeText.font=[UIFont monospacedDigitSystemFontOfSize:15 weight:.32];
     volumeSlider=[UISlider new];volumeSlider.frame=box(62,62,w-137,44);
     volumeSlider.accessibilityLabel=@"操作音效音量";volumeSlider.continuous=YES;
     volumeSlider.minimumTrackTintColor=ORANGE;volumeSlider.maximumTrackTintColor=alpha(MUTED,.2);
@@ -239,7 +278,7 @@ static char volumeObservation;
     for(int i=0;i<RZCueCount;i++){
         samples[i]=nil;if(!showCues)continue;
         UIButton *b=tap(card,box(16+(i%2)*(cell+8),111+(i/2)*55,cell,47),cueTitle(i),self,@selector(sample:),i);
-        samples[i]=b;roundView(b,14);
+        samples[i]=b;roundView(b,RZRadiusControl);
         glyph(b,box(9,0,25,47),@"play.fill",14,nil);
         label(b,box(36,0,cell-42,47),cueTitle(i),15,.23,INK,0);
     }
@@ -260,48 +299,53 @@ static char volumeObservation;
     label(scroll,box(88,y+28,width-109,22),F(@"%@  ·  %lu 笔记录",Demo?@"演示账本":bookTitle(),ROWS.count),14,.08,MUTED,0);
     y+=77;
     if(ROWS.count){
-        UIView *summary=block(scroll,box(18,y,w,82),PAPER,21);
+        UIView *summary=block(scroll,box(18,y,w,82),PAPER,RZRadiusCard);
         label(summary,box(16,11,w-50,25),F(@"账本概览 · %ld 天有记录",N(catalog()[@"days"])),17,.42,INK,0);
         label(summary,box(16,41,w-45,23),F(@"%lu 个分类   %lu 个二级分类   %lu 个账户",[(NSDictionary *)catalog()[@"categories"] count],[(NSDictionary *)catalog()[@"children"] count],[(NSDictionary *)catalog()[@"names"] count]),14,.06,MUTED,0);
-        glyph(summary,box(w-36,23,24,32),@"chevron.right",14,MUTED);
+        disclosure(summary,box(w-36,23,24,32));
         tap(summary,summary.bounds,@"查看账本概览",self,@selector(profile),0);
         y+=97;
     }
     NSArray *names=@[@"导入与导出",@"月度预算",@"默认账户"];
     NSArray *values=@[@"备份 · 恢复",N(Book[@"budget"])?money(N(Book[@"budget"])):@"未设置",text(Book[@"account"]).length?accountDisplay(Book[@"account"]):@"最近使用"];
-    UIView *card=block(scroll,box(18,y,w,174),PAPER,21);
+    UIView *card=block(scroll,box(RZInset,y,w,3*RZFormRow),PAPER,RZRadiusCard);
     for(int i=0;i<3;i++){
-        if(i)separator(card,62,i*58);
-        UIView *ico=block(card,box(15,13+i*58,32,32),i==0?GREEN:i==1?ORANGE:rgb(0x4C8EED),10);
-        glyph(ico,ico.bounds,(@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill"])[i],16,WHITE);
-        label(card,box(59,i*58,109,58),names[i],16,.2,INK,0);
-        trailingValue(card,box(170,i*58,w-188,58),values[i],15,.07,MUTED);
-        tap(card,box(0,i*58,w,58),names[i],self,@selector(setting:),i);
+        if(i)separator(card,59,i*RZFormRow);
+        UIButton *row=valueRow(card,box(0,i*RZFormRow,w,RZFormRow),names[i],values[i],59,self,@selector(setting:),i);
+        UIView *ico=block(row,box(15,13,32,32),selectionTint(),RZRadiusIcon);
+        ico.userInteractionEnabled=NO;
+        glyph(ico,ico.bounds,(@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill"])[i],RZTypeBody,ORANGE);
     }
-    y+=192;
+    y+=H(card)+RZSpaceM;
     if(removedAccounts().count){
-        UIButton *removed=tap(scroll,box(18,y,w,56),@"已删除账户",self,@selector(recoverAccounts),0);
-        removed.backgroundColor=PAPER;roundView(removed,18);
-        glyph(removed,box(14,0,34,56),@"arrow.uturn.backward.circle",21,ORANGE);
-        label(removed,box(59,0,w-158,56),@"已删除账户",16,.2,INK,0);
-        trailingValue(removed,box(w-93,0,77,56),F(@"%lu 个",removedAccounts().count),15,.15,MUTED);
-        y+=70;
+        UIButton *removed=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"已删除账户",F(@"%lu 个",removedAccounts().count),59,self,@selector(recoverAccounts),0);
+        surfaceStyle(removed,RZRadiusCard);
+        glyph(removed,box(14,0,34,RZFormRow),@"arrow.uturn.backward.circle",RZTypeAmount,ORANGE);
+        y+=H(removed)+RZSpaceM;
     }
-    UIView *style=block(scroll,box(18,y,w,71),PAPER,20);
-    label(style,box(16,0,56,71),@"外观",16,.25,INK,0);
-    UISegmentedControl *m=[[UISegmentedControl alloc]initWithItems:@[@"自动",@"浅色",@"深色"]];m.frame=box(83,18,w-98,35);
-    m.selectedSegmentIndex=[@[@"auto",@"light",@"dark"] indexOfObject:Book[@"theme"]];
-    [m addTarget:self action:@selector(appearance:) forControlEvents:changedEvent];[style addSubview:m];
-    y+=84;
+    BOOL reduced=UIAccessibilityIsReduceMotionEnabled();
+    UIView *style=block(scroll,box(RZInset,y,w,2*RZFormRow+(reduced?29:0)),PAPER,RZRadiusCard);
+    separator(style,RZSpaceL,RZFormRow);
+    for(NSInteger i=0;i<2;i++){
+        NSString *caption=i?@"动效":@"外观";
+        label(style,box(RZSpaceL,i*RZFormRow,56,RZFormRow),caption,RZTypeBody,RZMedium,INK,0);
+        UISegmentedControl *m=segments(i?@[@"标准",@"精简",@"关闭"]:@[@"自动",@"浅色",@"深色"],caption);
+        m.frame=box(77,i*RZFormRow+11,w-77-RZSpaceL,36);
+        m.selectedSegmentIndex=i?(NSInteger)preferredMotion:(NSInteger)[@[@"auto",@"light",@"dark"] indexOfObject:Book[@"theme"]];
+        [m addTarget:self action:i?@selector(motionChanged:):@selector(appearance:) forControlEvents:changedEvent];
+        [style addSubview:m];
+    }
+    if(reduced)label(style,box(RZSpaceL,2*RZFormRow-4,w-2*RZSpaceL,23),@"系统已开启减弱动态效果，标准将按精简显示。",RZTypeCaption,RZRegular,MUTED,0);
+    y+=H(style)+RZSpaceM;
     UIButton *colors=tap(scroll,box(18,y,w,54),@"主题色与收支配色",self,@selector(toggleColors),0);
-    colors.backgroundColor=PAPER;roundView(colors,18);
+    surfaceStyle(colors,RZRadiusItem);
     label(colors,box(16,0,w-90,54),@"主题色与收支配色",16,.2,INK,0);
     block(colors,box(w-65,18,18,18),ORANGE,9).userInteractionEnabled=NO;
     glyph(colors,box(w-40,5,30,44),colorsExpanded?@"chevron.up":@"chevron.down",14,MUTED);
     y+=68;
     if(colorsExpanded){
         label(scroll,box(23,y,w,25),@"主题色",16,.39,INK,0);y+=31;
-        UIView *swatches=block(scroll,box(18,y,w,59),PAPER,18);
+        UIView *swatches=block(scroll,box(18,y,w,59),PAPER,RZRadiusCard);
         double size=lo(30,(w-16)/10);
         for(long i=0;i<=8;i++){
            UIButton *b=button(swatches,box(8+(i+.5)*(w-16)/9-size/2,(59-size)/2,size,size),N(Book[@"tint"])==i?@"✓":i==8?@"+":@"",WHITE,16,self,@selector(tint:),i);
@@ -317,14 +361,14 @@ static char volumeObservation;
         for(long i=0;i<2;i++){
            BOOL selected=i==N(Book[@"greenOut"]);double cw=(w-9)/2;
            UIButton *b=tap(scroll,box(18+i*(cw+9),y,cw,72),i?@"支出绿，收入红":@"支出红，收入绿",self,@selector(swap:),i);
-           b.backgroundColor=selected?alpha(ORANGE,.1):PAPER;roundView(b,19);
-           if(selected){b.layer.borderWidth=1.3;b.layer.borderColor=ORANGE.CGColor;glyph(b,box(cw-38,21,26,30),@"checkmark.circle.fill",19,ORANGE);}
+           selectionStyle(b,selected,PAPER,RZRadiusItem);
+           if(selected)selectionMark(b,box(cw-38,21,26,30));
            label(b,box(13,9,cw-54,25),@"支出  −100",14,.35,receiptTint(selected?NO:YES),0);
            label(b,box(13,37,cw-54,25),@"收入  +100",14,.35,receiptTint(selected?YES:NO),0);
         }
         y+=87;
     }
-    UIView *toggles=block(scroll,box(18,y,w,230),PAPER,21);
+    UIView *toggles=block(scroll,box(18,y,w,230),PAPER,RZRadiusCard);
     for(int i=0;i<4;i++){
        double ty=54*i+(i>=3?14:0);
        if(i)separator(toggles,16,ty);
@@ -346,7 +390,7 @@ static char volumeObservation;
     [self reload];refreshPage();feedback();
 }
 - (void)toggleColors{
-    colorsExpanded=!colorsExpanded;[self reload];feedback();
+    colorsExpanded=!colorsExpanded;[self reload];appear(scroll,colorsExpanded?RZSpaceXS:-RZSpaceXS);feedback();
 }
 - (void)tint:(UIButton *)b{[self update:@{@"tint":@(b.tag)}];}
 - (void)swap:(UIButton *)b{[self update:@{@"greenOut":@(b.tag)}];}
@@ -373,6 +417,10 @@ static char volumeObservation;
             else notice(self,@"未能恢复",ReadError);
         });
     });
+}
+- (void)motionChanged:(UISegmentedControl *)s{
+    saveMotion(s.selectedSegmentIndex);
+    refreshPage();feedback();
 }
 - (void)appearance:(UISegmentedControl *)s{
     [self update:@{@"theme":(@[@"auto",@"light",@"dark"])[s.selectedSegmentIndex]}];

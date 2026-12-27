@@ -17,7 +17,40 @@ static NSArray *screens;
 #import "DayFlight.h"
 #import "../tests/interaction.h"
 
+// A quick edit may supersede an in-flight warm-up. Never install results
+// into a newer ledger, or replace a cache already needed by the foreground.
+enum { RZWarmRowThreshold=512 };
+static void warmDisplayIndexes(void){
+    static NSOperationQueue *queue;
+    static __weak NSArray *scheduled;
+    static NSArray *excluded;
+    NSArray *list=ROWS,*removed=Book[@"removedAccounts"];
+    if(Demo||list.count<RZWarmRowThreshold||(scheduled==list&&excluded==removed))return;
+    if(!queue){queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;}
+    scheduled=list;excluded=removed;
+    BOOL needAccounts=accountRows!=list,needCatalog=catalogRows!=list;
+    [queue cancelAllOperations];
+    [queue addOperationWithBlock:^{
+        @autoreleasepool{
+            NSDictionary *accounts=needAccounts?buildAccountIndex(list):nil;
+            NSDictionary *picks=buildEntryHistory(list,arrayOrEmpty(removed));
+            [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+                if(ROWS!=list)return;
+                if(accounts&&accountRows!=list){cachedAccounts=accounts;accountRows=list;}
+                if(removed==Book[@"removedAccounts"]){
+                    cachedHistory=picks;historyRows=list;historyRemoved=removed;
+                }
+            }];
+            if(!needCatalog)return;
+            NSDictionary *summary=profileRows(list);
+            [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+                if(ROWS==list&&catalogRows!=list){cachedCatalog=summary;catalogRows=list;}
+            }];
+        }
+    }];
+}
 static void refreshPage(void){
+    warmDisplayIndexes();
     if(Tabs.selectedIndex<screens.count&&Tabs.selectedIndex!=RZAddTab){
         LedgerScreen *page=screens[Tabs.selectedIndex];[page reload];
     }
@@ -27,7 +60,11 @@ static UIColor *barTint(void){return ORANGE;}
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.tintColor=barTint();self.tabBar.tintColor=barTint();
 }
-- (void)add{feedback();if(!self.presentedViewController)openEntry(self,nil);}
+- (void)traitCollectionDidChange:(UITraitCollection *)old{
+    [super traitCollectionDidChange:old];
+    if(Tabs==self&&old.userInterfaceStyle!=self.traitCollection.userInterfaceStyle)updateBarColors();
+}
+- (void)add{[HapticsManager send:RZLight];if(!self.presentedViewController)openEntry(self,nil);}
 - (BOOL)tabBarController:(UITabBarController *)controller shouldSelectTab:(UITab *)tab{
     [saveConfirmation expire];
     if(EQ(tab.identifier,@"compose")){[self add];return NO;}
@@ -189,8 +226,8 @@ static LedgerTabs *makeTabs(void){
 }
 - (void)sceneWillResignActive:(id)scene{activity++;setCueForeground(NO);}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
-    loadLibrary();loadLedger();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
-    BOOL personalized=loadPersonalBalances();
+    loadLibrary();loadLedger();loadMotion();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
+    BOOL personalized=loadPersonalBalances();warmDisplayIndexes();
     self.window=[[UIWindow alloc]initWithWindowScene:scene];AppWindow=self.window;
     applyMode();Tabs=makeTabs();
     self.window.rootViewController=Tabs;

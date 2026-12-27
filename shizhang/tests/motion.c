@@ -17,6 +17,102 @@ static double hi(double a,double b){return a>b?a:b;}
 #include "../native-ios/EntryLayout.h"
 #include "../native-ios/ChoiceMotion.h"
 #include "../native-ios/CelebrationMotion.h"
+static double rzLinear(int channel){
+    double value=channel/255.;
+    return value<=.04045?value/12.92:pow((value+.055)/1.055,2.4);
+}
+static double rzLuma(unsigned color){
+    return .2126*rzLinear(color>>16)+.7152*rzLinear((color>>8)&255)+.0722*rzLinear(color&255);
+}
+static void checkTokens(void){
+    int paper[]={RZCanvas,RZSheet,RZCard,RZFloating,RZReceipt};
+    int inks[]={RZText,RZSecondary,RZNegative,RZPositive};
+    double lowest=21;
+    for(int dark=0;dark<=1;dark++){
+        for(int i=0;i<5;i++){
+            RZColorPair surface=rzPalette[paper[i]];
+            double bg=rzLuma(dark?surface.night:surface.day)+.05;
+            for(int j=0;j<12;j++){
+                RZColorPair pair=rzPalette[inks[j%4]];
+                unsigned value=j<8?(dark?nights:accents)[j]:dark?pair.night:pair.day;
+                double fg=rzLuma(value)+.05,contrast=hi(fg,bg)/lo(fg,bg);
+                lowest=lo(lowest,contrast);
+                VERIFY_MOTION(contrast>=4.5);
+            }
+        }
+    }
+    VERIFY_MOTION(rzLuma(rzPalette[RZCanvas].night)<rzLuma(rzPalette[RZCard].night));
+    VERIFY_MOTION(rzLuma(rzPalette[RZCard].night)<rzLuma(rzPalette[RZFloating].night));
+    VERIFY_MOTION(effectiveMotion(-1,0)==RZMotionStandard&&effectiveMotion(8,1)==RZMotionReduced);
+    for(int mode=0;mode<=2;mode++){
+        VERIFY_MOTION(effectiveMotion(mode,0)==mode);
+        VERIFY_MOTION(effectiveMotion(mode,1)==(mode==2?RZMotionOff:RZMotionReduced));
+        VERIFY_MOTION(motionSeconds(mode,0)==0);
+    }
+    VERIFY_MOTION(motionSeconds(RZMotionStandard,MotionSpec.expand)==MotionSpec.expand);
+    VERIFY_MOTION(motionSeconds(RZMotionReduced,MotionSpec.expand)<=.12&&motionSeconds(RZMotionOff,1)==0);
+    VERIFY_MOTION(rzEaseOut(-1)==0&&rzEaseOut(1.01)==1);
+    for(long first=-72050;first<84000;first+=2300){
+        long last=first;
+        for(int i=0;i<=120;i++){
+            long n=rzAmountAt(first,84000,rzEaseOut(i/120.));
+            VERIFY_MOTION(n>=last&&n<=84000);
+            VERIFY_MOTION(rzAmountAt(n,-600,0)==n&&rzAmountAt(n,-600,1)==-600);
+            last=n;
+        }
+        VERIFY_MOTION(last==84000);
+    }
+    for(int width=320;width<=440;width++){
+        RZReceiptColumns receipt=receiptColumns(width);
+        VERIFY_MOTION(receipt.amount>=130&&receipt.name>=54);
+        for(int i=0;i<=100;i++){
+            double t=i/100.;
+            double right=receipt.start+receipt.name+t*(receipt.nameShift-.125*receipt.name);
+            double left=receipt.amountX+t*(.27*receipt.amount-receipt.amountShift);
+            VERIFY_MOTION(left-right>=RZSpaceS-.001);
+        }
+        for(int timeline=0;timeline<=1;timeline++){
+            double available=timeline?width:width-2*RZInset;
+            RZRecordColumns columns=recordColumns(available,timeline);
+            VERIFY_MOTION(columns.start+columns.title+RZSpaceS<=columns.amountX+.01);
+            VERIFY_MOTION(columns.amountX+columns.amount<=available-RZSpaceL+.01);
+            VERIFY_MOTION(columns.amount>=95&&columns.title>=64);
+        }
+    }
+    puts("PASS: separate name and price columns, 121 widths and 101 receipt poses.");
+    printf("PASS: 120 palette pairs (minimum %.2f:1), motion defaults, Reduce Motion and off.\n",lowest);
+}
+static void checkCaughtCards(void){
+    for(int accounts=2;accounts<=12;accounts++){
+        RZWalletStack s=walletStack(318,218,810,80,accounts);
+        for(int dir=-1;dir<=1;dir+=2){
+            long origin=dir>0?(accounts==2?0:accounts-1):(accounts==2?1:0);
+            for(int hz=60;hz<=120;hz+=30)for(int speed=-8000;speed<=8000;speed+=500){
+                long target=origin+dir;
+                RZWalletGlide glide=walletGlide(origin,target,speed,s.stride,1);
+                double last=origin;
+                for(int frame=0;frame<hz;frame++){
+                    double now=1+(double)frame/hz;
+                    double position=walletGlideAt(glide,now);
+                    VERIFY_MOTION(isfinite(position)&&dir*(position-last)>=-1e-8&&dir*(target-position)>=0);
+                    if(fabs(position-walletAnchor(position))>.001){
+                        VERIFY_MOTION(walletLanding(s,position,position,0,target)==target);
+                        double reverse=walletDrag(s,position,dir*.58*s.stride);
+                        long next=walletLanding(s,position,reverse,-dir*600,target);
+                        VERIFY_MOTION(next==origin||next==origin-dir);
+                        VERIFY_MOTION(accounts!=2||next==origin);
+                        RZWalletGlide caught=walletGlide(position,origin,-speed,s.stride,now);
+                        VERIFY_MOTION(walletGlideAt(caught,now)==position&&walletGlideAt(caught,now+.75)==origin);
+                    }
+                    last=position;
+                }
+                VERIFY_MOTION(last==target);
+            }
+        }
+    }
+    VERIFY_MOTION(walletDetailPan((CGPoint){0,-350},100,1)&&!walletDetailPan((CGPoint){0,-350},0,0));
+    puts("PASS: caught glides, fast reversals, end stops, seams and monotone card landings at 60/90/120 Hz.");
+}
 static void checkCelebration(void){
     for(int hz=60;hz<=120;hz+=30){
         long previous=0;
@@ -771,7 +867,10 @@ static void checkChartTiming(void){
         }
     }
     for(int j=0;j<=1000;j++){
-        RZChartPose empty=rzChartPose(.001*j,1);
+        double t=.001*j;
+        VERIFY_MOTION(annualDial(t)+annualBars(t)>.35);
+        if(j)VERIFY_MOTION(annualDial(t)<=annualDial(t-.001)+1.e-8&&annualBars(t)>=annualBars(t-.001)-1.e-8);
+        RZChartPose empty=rzChartPose(t,1);
         VERIFY_MOTION(hi(empty.dial,empty.guides)>.1);
         double rise=rzColumnRise(.001*j,0,1,(RZRibbon){0},0,0);
         VERIFY_MOTION(rise>=0&&rise<=1);
@@ -809,7 +908,7 @@ static void checkChartGeometry(double width){
     }
 }
 int main(void){
-    checkCelebration();
+    checkTokens();checkCaughtCards();checkCelebration();
     checkSheetMotion();
     checkFoldedWallet();
     checkPeriodMotion();

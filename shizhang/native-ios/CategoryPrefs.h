@@ -20,10 +20,14 @@ static BOOL defaultCategoryKey(NSString *kind,NSString *parent,NSString *key){
         return [RZLibrary[@"seededGames"] containsObject:key];
     return [RZLibrary[@"subs"][standardLabel(parent)] containsObject:key];
 }
-static NSString *categoryTitle(NSString *kind,NSString *parent,NSString *key){
-    if(!key.length||!Book[@"categoryPrefs"])return text(key);
-    NSString *name=text(dictOrEmpty(categoryPrefs(kind,parent)[key])[@"name"]);
+static NSString *categoryTitleIn(NSDictionary *prefs,NSString *kind,NSString *parent,NSString *key){
+    if(!key.length||!kind.length||!prefs)return text(key);
+    NSDictionary *group=dictOrEmpty(dictOrEmpty(prefs)[categoryScope(kind,parent)]);
+    NSString *name=text(dictOrEmpty(group[key])[@"name"]);
     return name.length?name:key;
+}
+static NSString *categoryTitle(NSString *kind,NSString *parent,NSString *key){
+    return categoryTitleIn(Book[@"categoryPrefs"],kind,parent,key);
 }
 static BOOL categoryRemoved(NSString *kind,NSString *parent,NSString *key){
     if(!key.length||!Book[@"categoryPrefs"])return NO;

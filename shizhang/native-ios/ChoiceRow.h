@@ -30,19 +30,19 @@
     }
 }
 - (void)dragTo:(double)value{
-    [clock invalidate];clock=nil;
     [self paint:value];
+    CADisplayLink *old=clock;clock=nil;[old invalidate];
 }
 - (void)frameStep:(CADisplayLink *)link{
     double t=lo(1,hi(0,(link.targetTimestamp-began)/duration));
-    if(!self.window||t>=1){[self dragTo:goal];return;}
-    double u=1-t;
-    [self paint:goal+(initial-goal)*u*u*u];
+    if(link!=clock)return;
+    if(!self.window||!easeOn()||t>=1){[self dragTo:goal];return;}
+    [self paint:initial+(goal-initial)*rzEaseOut(t)];
 }
 - (void)settle:(double)value{
     if(!easeOn()||fabs(travel-value)<.5){[self dragTo:value];return;}
     initial=travel;goal=value;began=CACurrentMediaTime();
-    duration=lo(.24,.115+.001*fabs(initial-goal));
+    duration=lo(MotionSpec.settle,MotionSpec.fade+.001*fabs(initial-goal));
     if(!clock)clock=motionClock(self,@selector(frameStep:));
 }
 @end
