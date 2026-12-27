@@ -182,7 +182,7 @@ static void trailingValue(UIView *host,CGRect frame,NSString *value,double size,
 static UIColor *selectionTint(void){return alpha(ORANGE,isNight()?.19:.10);}
 // The sign belongs to an SF Symbol, independently centred in the tag.
 // Keep the caption and its tag together while the total occupies a full row.
-static void metricCaption(UIView *host,NSString *name,BOOL income,NSInteger delta,BOOL show,BOOL annual,BOOL center){
+static void metricCaption(UIView *host,NSString *name,NSInteger delta,BOOL show,BOOL annual,BOOL center){
     empty(host);host.userInteractionEnabled=NO;
     double w=W(host),h=H(host);
     UILabel *caption=label(host,box(0,0,w,h),name,13,.16,MUTED,center?1:0);
@@ -190,7 +190,9 @@ static void metricCaption(UIView *host,NSString *name,BOOL income,NSInteger delt
     NSString *value=differenceText(delta);
     double labelW=[caption sizeThatFits:(CGSize){200,h}].width+1;
     double gap=5,mark=delta?11:0;
-    UIColor *ink=delta?receiptTint(delta>0?income:!income):MUTED;
+    // Use the configured plus/minus colours for the direction of change
+    // in either column. The total below keeps its income or expense colour.
+    UIColor *ink=delta?receiptTint(delta>0):MUTED;
     UIView *tag=block(host,box(0,0,1,18),alpha(ink,isNight()?.20:.095),7);
     UILabel *v=label(tag,box(0,0,1,18),value,11,.29,ink,1);
     double preferred=[v sizeThatFits:(CGSize){600,18}].width+mark+10;

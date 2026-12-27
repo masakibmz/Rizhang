@@ -174,7 +174,7 @@
        UILabel *l=metrics[k];l.text=money(n[k]);l.superview.backgroundColor=(k==(income?1:0))?plain():CLEAR;
        NSString *name=(@[@"支出",@"收入",@"结余"])[k];
        long change=k?delta.in:delta.out;
-       metricCaption(captions[k],name,k,change,k<2&&delta.available,annual,YES);
+       metricCaption(captions[k],name,change,k<2&&delta.available,annual,YES);
        if(k<2){
            NSString *comparison=delta.available?F(@"，较%@%@%@",annual?@"上年":@"上月",change>0?@"增加":change<0?@"减少":@"",differenceText(change)):@"";
            l.superview.accessibilityLabel=F(@"%@，%@%@",name,l.text,comparison);

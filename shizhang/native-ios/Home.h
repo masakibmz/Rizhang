@@ -367,7 +367,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
    for(int k=0;k<2;k++){
       double x=k?width*.51:22,w=k?width-60-x:width*.51-x-10;
       UIView *caption=block(page,box(x,y,w,20),CLEAR,0);
-      metricCaption(caption,k?@"月收入":@"月支出",k,k?delta.in:delta.out,delta.available,NO,NO);
+      metricCaption(caption,k?@"月收入":@"月支出",k?delta.in:delta.out,delta.available,NO,NO);
       label(page,box(x,y+19,w,24),money(k?t0.in:t0.out),17,.48,receiptTint(k),0);
    }
  }else for(long k=0;k<2;k++){
