@@ -70,7 +70,7 @@ static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionar
     UIButton *b=tap(pill,pill.bounds,action,pill,@selector(undo),0);
     label(b,box(32,0,w-40,44),action,15,.34,ink,1);
     [pill performSelector:@selector(expire) withObject:nil afterDelay:5];
-    if(!title.length)return;
+    if(!title.length||!saveFeedbackEnabled())return;
     RZCelebration *effect=[[RZCelebration alloc]initWithFrame:host.bounds];
     pill->celebration=effect;[host addSubview:effect];
     [effect start:EQ(title,@"已记一笔")?@"又记了一笔！":title];
@@ -108,6 +108,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 @private
     NSMutableDictionary *drafts;
     BOOL committed,transferUpward,savingsPhysical;
+    UIImpactFeedbackGenerator *savePulse;
     RZEntryLayout layout;
     RZCategoryGrid grid;
     UIButton *caption;
@@ -382,6 +383,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
         CGRect frame=box(pad+j%4*(kw+gap),y+j/4*(keyH+gap),kw,ok?keyH*2+gap:keyH);
         UIButton *b=button(scroll,frame,j==3?@"":k,ok?(dark?rgb(0x101629):WHITE):INK,ok||j==7?17:keyH<44?22:25,self,@selector(key:),j);
         b.accessibilityLabel=k;
+        // Touch down only primes the generator. Lifting outside cancels.
+        if(ok)[b addTarget:self action:@selector(prepareSavePulse) forControlEvents:1<<0];
         b.backgroundColor=ok?ORANGE:PAPER;roundView(b,lo(16,keyH*.31));
         if(j==3){[b setImage:symbol(@"delete.left",21) forState:0];b.tintColor=INK;}
     }
@@ -518,9 +521,22 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     long n=parseAmount(digits.length?digits:@"0");
     return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
 }
+- (UIImpactFeedbackGenerator *)completionImpact{
+    if(Demo||!saveFeedbackEnabled())return nil;
+    if(!savePulse)savePulse=[[UIImpactFeedbackGenerator alloc]initWithStyle:1];
+    return savePulse;
+}
+- (void)prepareSavePulse{[[self completionImpact] prepare];}
 - (void)key:(UIButton *)b{
-    if(!EQ(b.accessibilityLabel,@"完成"))[RZAmountTick changed:b];
-    if(easeOn())pop(b);[self pressKey:b.accessibilityLabel];
+    if(committed)return;
+    NSString *key=b.accessibilityLabel;
+    // A successful save replaces the keypad tick. On a rejected or
+    // unchanged draft only the ordinary keypad preference applies.
+    BOOL waitForSave=EQ(key,@"完成")&&saveFeedbackEnabled();
+    if(!waitForSave)[RZAmountTick changed:b];
+    if(easeOn())pop(b);
+    [self pressKey:key];
+    if(waitForSave&&!committed)[RZAmountTick changed:b];
 }
 - (void)pressKey:(NSString *)k{
     [note resignFirstResponder];
@@ -598,6 +614,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     }
     NSDictionary *savedBook=Book;
     committed=YES;
+    [[self completionImpact] impactOccurred];
     if(!previous)soundCue(RZRecorded);
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;

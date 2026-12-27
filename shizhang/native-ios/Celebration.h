@@ -1,15 +1,13 @@
 #pragma once
 #import "CelebrationMotion.h"
-// A single touch-transparent animation. All views and feedback generators
-// are prepared once before the first display tick.
+// Visuals only. The writer owns the success pulse, independently of this
+// view's lifetime, the dismissal transition and Reduce Motion.
 @interface RZCelebration:UIView{
     UIView *plaque,*emblem,*bits[28];
     UILabel *caption;
     CADisplayLink *clock;
-    UIImpactFeedbackGenerator *pulse;
     double began;
     int count;
-    BOOL pulsed;
 }
 - (void)stop;
 - (void)start:(NSString *)message;
@@ -35,10 +33,7 @@
     UIView *disc=block(emblem,box(6,6,50,50),rgb(0x61e4b4),25);
     glyph(disc,disc.bounds,@"checkmark",26,rgb(0x102f30));
     caption=label(plaque,box(8,81,172,32),message,19,.54,WHITE,1);
-    pulse=[[UIImpactFeedbackGenerator alloc]initWithStyle:quiet?0:1];
-    if(!Demo)[pulse prepare];
     if(quiet){
-        if(!Demo)[pulse impactOccurred];
         [self performSelector:@selector(stop) withObject:nil afterDelay:1.05];return;
     }
     plaque.alpha=0;clock=motionClock(self,@selector(frame:));
@@ -55,9 +50,6 @@
     caption.transform=transform(0,1,0,7*(1-caption.alpha));
     double p=partyPhase((t-.04)/.31);
     emblem.transform=transform(-18*(1-p),.3+.7*(1-(1-p)*(1-p)*(1-p))+.17*sin(3.14159265*p),0,0);
-    if(!pulsed&&t>=.18){
-        pulsed=YES;if(!Demo)[pulse impactOccurred];
-    }
     double since=t-.13;
     for(int i=0;i<count;i++){
         RZRibbonBit bit=confettiAt(i,since,lo(W(self)*.52,218));
