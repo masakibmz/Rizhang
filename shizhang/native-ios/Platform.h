@@ -392,6 +392,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property(strong) UIColor *textColor;
 @property NSInteger textAlignment;
 @property NSInteger numberOfLines;
+@property NSInteger lineBreakMode;
 @property BOOL adjustsFontSizeToFitWidth;
 @property CGFloat minimumScaleFactor;
 @end

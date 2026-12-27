@@ -42,7 +42,7 @@ static void openCategoryList(UIViewController *owner,NSArray *rows,NSString *tit
     }}];
 }
 - (void)refreshSelection{
-    [self reload];placeScroll(table,0);feedback();
+    [self reload];placeScroll(table,0);
 }
 - (void)selectParent:(NSString *)key{
     if(!index||!index->groups[key]||EQ(parent,key))return;
@@ -54,42 +54,49 @@ static void openCategoryList(UIViewController *owner,NSArray *rows,NSString *tit
 }
 - (void)selectYear:(NSString *)key{
     if(!index||![index->years containsObject:key]||(!annual&&EQ(key,year)))return;
-    year=key;annual=NO;[self refreshSelection];
+    year=key;annual=NO;[self refreshSelection];feedback();
 }
 - (void)scopeChanged:(UISegmentedControl *)control{
     BOOL years=control.selectedSegmentIndex==1;
     if(annual==years)return;
-    annual=years;[self refreshSelection];
+    annual=years;[self refreshSelection];feedback();
+}
+- (void)pickCategory:(UIButton *)sender{
+    if(self.presentedViewController||!index||!parent)return;
+    if(sourceRows!=ROWS){[self reload];return;}
+    BOOL child=sender.tag==1;
+    NSString *context=parent;
+    RZTrendIndex *snapshot=index;
+    RZChooser *picker=[RZChooser new];
+    picker.title=child?F(@"%@ · 二级分类",reportTitle(parent,income)):income?@"收入分类":@"支出分类";
+    picker->trendChoices=[[RZTrendChoices alloc]initWithKeys:child?children:index->names
+        kind:income?@"收入":@"支出" parent:child?parent:nil selected:child?sub:parent];
+    __weak RZCategoryTrend *owner=self;
+    picker->chooseBlock=^(NSString *key){
+        RZCategoryTrend *page=owner;
+        if(!page||page->index!=snapshot||!EQ(page->parent,context))return;
+        if(page->sourceRows!=ROWS){[page reload];return;}
+        if(child)[page selectChild:key];else [page selectParent:key];
+    };
+    showSheet(self,picker);
 }
 - (void)filters:(double)y{
     double w=width-2*RZInset,h=66,half=w*.5;
     UIView *card=block(scroll,box(RZInset,y,w,h),PAPER,RZRadiusCard);
     block(card,box(half-.25,14,.5,h-28),hairlineColor(),0);
-    __weak RZCategoryTrend *owner=self;
     for(int i=0;i<2;i++){
-        BOOL secondary=i==1;
-        NSString *caption=secondary?@"二级分类":@"一级分类";
-        NSArray *keys=secondary?children:index->names;
-        NSMutableArray *titles=[NSMutableArray new];
-        BOOL onlyUnassigned=secondary&&keys.count==1&&![keys.firstObject length];
-        if(secondary&&!onlyUnassigned)[titles addObject:@"全部细项"];
-        for(NSString *k in keys)[titles addObject:secondary?trendTitle(parent,k,income):reportTitle(k,income)];
-        NSInteger selected=secondary?(sub&&!onlyUnassigned?1+[keys indexOfObject:sub]:0):[keys indexOfObject:parent];
-        NSString *name=titles[selected];
-        UIButton *b=tap(card,box(i*half,0,half,h),F(@"%@，%@",caption,name),nil,0,0);
+        NSString *caption=i?@"二级分类":@"一级分类";
+        NSString *name=i?(sub?trendTitle(parent,sub,income):@"全部细项"):reportTitle(parent,income);
+        UIButton *b=tap(card,box(i*half,0,half,h),F(@"%@，%@，轻点选择",caption,name),self,@selector(pickCategory:),i);
         double x=RZSpaceM;
-        if(!secondary){
-            tile(b,x,17,32,parent);x+=40;
+        if(!i){tile(b,x,17,32,parent);x+=40;}
+        double room=half-x-28;
+        label(b,box(x,8,room,19),caption,RZTypeSmall,RZRegular,MUTED,0);
+        UILabel *value=label(b,box(x,25,room,38),name,RZTypeBody,RZSemibold,INK,0);
+        if([value sizeThatFits:(CGSize){1000,38}].width>room){
+            value.font=rzFont(RZTypeNote,RZSemibold);value.numberOfLines=2;
         }
-        double room=half-x-30;
-        label(b,box(x,9,room,20),caption,RZTypeSmall,RZRegular,MUTED,0);
-        label(b,box(x,28,room,28),name,RZTypeBody,RZSemibold,INK,0);
-        if(titles.count<=1){b.userInteractionEnabled=NO;continue;}
-        glyph(b,box(half-26,19,15,28),@"chevron.down",12,MUTED);
-        menuChoices(b,titles,selected,^(NSInteger choice){
-            if(secondary)[owner selectChild:choice?keys[choice-1]:nil];
-            else [owner selectParent:keys[choice]];
-        });
+        disclosure(b,box(half-24,19,13,28));
     }
 }
 - (void)periodControls:(double)y{

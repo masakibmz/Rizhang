@@ -1,6 +1,51 @@
 #pragma once
+#import "../native-ios/TrendChoices.h"
+
+static int checkTrendChoices(void){
+    TEST(Demo);
+    Book=blankBook();
+    NSDictionary *prefs=@{@"支出":@{@"餐饮":@{@"name":@"我的三餐"}},
+                          @"支出/餐饮":@{@"旧项目":@{@"name":@"历史项目",@"removed":@YES}},
+                          @"收入/奖励":@{@"季度":@{@"name":@"季度奖金"}}};
+    TEST(commit(@{@"categoryPrefs":prefs}));
+    NSDictionary *before=Book;
+    RZTrendChoices *primary=[[RZTrendChoices alloc]initWithKeys:@[@"餐饮",@"游戏",@"＋ 旧分类"]
+        kind:@"支出" parent:nil selected:@"游戏"];
+    TEST(![primary isSecondary]&&primary.count==3&&[primary isSelected:[primary keyAt:1]]);
+    TEST(EQ([primary titleForKey:[primary keyAt:0]],@"我的三餐"));
+    [primary filter:@" 三餐 "];TEST(primary.count==1&&EQ([primary keyAt:0],@"餐饮"));
+    [primary filter:@"餐饮"];TEST(primary.count==1&&EQ([primary keyAt:0],@"餐饮"));
+    [primary filter:@""];TEST(primary.count==3&&EQ([primary titleForKey:[primary keyAt:2]],@"＋ 旧分类"));
+
+    NSArray *children=@[@"肯德基",@"旧项目",@"",@"全部细项",@"无二级分类"];
+    RZTrendChoices *child=[[RZTrendChoices alloc]initWithKeys:children kind:@"支出" parent:@"餐饮" selected:nil];
+    TEST([child isSecondary]&&child.count==children.count+1&&![child keyAt:0]&&[child isSelected:nil]);
+    TEST(![child isSelected:@""]&&EQ([child titleForKey:nil],@"全部细项"));
+    TEST(EQ([child keyAt:3],@"")&&EQ([child titleForKey:@""],@"无二级分类"));
+    [child filter:@" kFc "];TEST(child.count==1&&EQ([child keyAt:0],@"肯德基"));
+    [child filter:@"历史"];TEST(child.count==1&&EQ([child keyAt:0],@"旧项目"));
+    [child filter:@"全部细项"];TEST(child.count==2&&![child keyAt:0]&&EQ([child keyAt:1],@"全部细项"));
+    [child filter:@"不存在的项目"];TEST(!child.count);
+    [child filter:@" "];TEST(child.count==children.count+1);
+    RZTrendChoices *unassigned=[[RZTrendChoices alloc]initWithKeys:@[@""] kind:@"支出" parent:@"三餐" selected:@""];
+    TEST(unassigned.count==2&&![unassigned isSelected:nil]&&[unassigned isSelected:[unassigned keyAt:1]]);
+    RZTrendChoices *income=[[RZTrendChoices alloc]initWithKeys:@[@"季度"] kind:@"收入" parent:@"奖励" selected:@"季度"];
+    [income filter:@"奖金"];TEST(income.count==1&&[income isSelected:[income keyAt:0]]);
+    NSMutableArray *many=[NSMutableArray new];
+    for(int i=0;i<400;i++)[many addObject:F(@"合成细项%03d",i)];
+    RZTrendChoices *large=[[RZTrendChoices alloc]initWithKeys:many kind:@"支出" parent:@"游戏" selected:many.lastObject];
+    TEST(large.count==401&&[large isSelected:[large keyAt:400]]);
+    [large filter:@"399"];TEST(large.count==1&&[large isSelected:[large keyAt:0]]);
+    TEST(Book==before&&!ROWS.count);
+    Book=blankBook(); // another ledger must not relabel an open choice sheet
+    [primary filter:@"我的三餐"];TEST(primary.count==1&&EQ([primary keyAt:0],@"餐饮"));
+    Book=before;
+    puts("PASS: read-only trend picker keys, renamed and historical labels, keywords, income, all vs unassigned and 400 choices.");
+    return 0;
+}
 
 static int checkCategoryTrends(void){
+    TEST(checkTrendChoices()==0);
     TEST(Demo);Book=blankBook();Hidden=NO;
     NSMutableArray *entries=[NSMutableArray new];
     void (^add)(NSString *,NSString *,NSString *,NSString *,NSInteger,NSInteger,NSString *)=

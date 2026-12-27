@@ -489,13 +489,22 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
         done();
     });
 }
+#import "TrendChoices.h"
+static void wrapTrendCaption(UILabel *caption){
+    caption.numberOfLines=0;
+    caption.lineBreakMode=1; // NSLineBreakByCharWrapping, including unbroken names
+    caption.adjustsFontSizeToFitWidth=NO;
+}
 @interface RZChooser:LedgerScreen <UITableViewDataSource,UITableViewDelegate,UISearchBarDelegate,UIGestureRecognizerDelegate>{
  @public NSArray *names; NSString *chosen; Choice chooseBlock; BOOL account,currencyList;
  UITableView *table;UISearchBar *search;NSArray *filtered;
  NSString *categoryKind,*parent;
  CategorySync updated;
+ RZTrendChoices *trendChoices;
  @private NSString *removed,*createKey;
- BOOL tileMode;
+ BOOL tileMode,choosing;
+ NSMutableDictionary *bandHeights;
+ UILabel *captionProbe;
  NSLayoutConstraint *keyboardLimit;
  RZDetailGrid subGrid;
  UIView *placeholder;
@@ -521,10 +530,15 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:account?@"新建账户":parent.length?@"添加细项":@"添加分类" style:0 target:self action:@selector(createOption)];
  }
  if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
- tileMode=parent.length>0||EQ(categoryKind,@"支出")||(!account&&names==RZLibrary[@"gameLibrary"]);
+ tileMode=trendChoices||parent.length>0||EQ(categoryKind,@"支出")||(!account&&names==RZLibrary[@"gameLibrary"]);
  if(tileMode){
     table.tag=RZHorizontalSurface;
-    search.placeholder=parent.length?@"搜索细项或品牌 · 长按管理":categoryKind?@"搜索分类 · 长按管理":@"搜索游戏";
+    if(trendChoices){
+        search.placeholder=[trendChoices isSecondary]?@"搜索二级分类或品牌":@"搜索一级分类";
+        table.delegate=self;
+        bandHeights=[NSMutableDictionary new];
+        captionProbe=[UILabel new];wrapTrendCaption(captionProbe);
+    }else search.placeholder=parent.length?@"搜索细项或品牌 · 长按管理":categoryKind?@"搜索分类 · 长按管理":@"搜索游戏";
     table.delaysContentTouches=YES;
  }else if(categoryKind){
     table.tag=RZHorizontalSurface;
@@ -541,14 +555,17 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     [self dismissViewControllerAnimated:easeOn() completion:^{f(key);}];
 }
 - (NSString *)display:(NSString *)key{
+    if(trendChoices)return [trendChoices titleForKey:key];
     if([key hasPrefix:@"＋ "])return [key substringFromIndex:2];
     if(!categoryKind)return account?accountDisplay(key):key;
     if(!key.length)return F(@"只记%@",categoryTitle(categoryKind,nil,parent));
     return categoryTitle(categoryKind,parent,key);
 }
+- (NSUInteger)choiceCount{return trendChoices?trendChoices.count:filtered.count;}
+- (NSString *)choiceAt:(NSUInteger)i{return trendChoices?[trendChoices keyAt:i]:filtered[i];}
 - (void)refreshPlaceholder{
     [placeholder removeFromSuperview];placeholder=nil;
-    if(filtered.count)return;
+    if([self choiceCount])return;
     BOOL searching=search.text.length>0;
     NSString *title=searching?@"没有匹配的结果":account?@"暂无可选账户":@"暂无可选项目";
     NSString *action=searching?@"清除搜索":createKey?[self display:createKey]:@"返回";
@@ -561,7 +578,13 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 }
 - (void)draw{
     [self closeActions];search.frame=box(8,top,width-16,54);
-    if(tileMode){subGrid=detailGrid(width-2*RZSpaceL);table.rowHeight=subGrid.row;table.estimatedRowHeight=0;}
+    if(tileMode){
+        subGrid=detailGrid(width-2*RZSpaceL);table.rowHeight=subGrid.row;table.estimatedRowHeight=0;
+        if(trendChoices){
+            [bandHeights removeAllObjects];
+            captionProbe.font=rzFont(subGrid.cell-4<74?13:14,.43);
+        }
+    }
     [table reloadData];[self refreshPlaceholder];
 }
 - (void)layoutPageForWidthChange:(BOOL)newWidth{
@@ -580,11 +603,27 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 - (void)searchBarSearchButtonClicked:(UISearchBar *)bar{[bar resignFirstResponder];}
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section{
     if(!tileMode)return filtered.count;
-    return subGrid.cols?detailBands(subGrid,filtered.count):0;
+    return subGrid.cols?detailBands(subGrid,[self choiceCount]):0;
+}
+- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)path{
+    if(!trendChoices||!subGrid.cols)return tv.rowHeight;
+    NSNumber *row=@(path.row);
+    if(bandHeights[row])return [bandHeights[row] doubleValue];
+    // A long name only grows its own horizontal band. Use the caption's
+    // actual wrapping width, including for scripts without word separators.
+    double h=subGrid.row;
+    for(int c=0;c<subGrid.cols;c++){
+        NSUInteger i=path.row*subGrid.cols+c;if(i>=trendChoices.count)break;
+        captionProbe.text=[self display:[self choiceAt:i]];
+        CGSize size=[captionProbe sizeThatFits:(CGSize){subGrid.cell-8,1000000}];
+        h=hi(h,subGrid.icon+23+size.height);
+    }
+    bandHeights[row]=@(h);return h;
 }
 - (void)chooseTile:(UIButton *)button{
-    if(button.tag<0||button.tag>=filtered.count||self.presentedViewController)return;
-    NSString *s=filtered[button.tag];Choice f=chooseBlock;
+    if(choosing||button.tag<0||button.tag>=[self choiceCount]||self.presentedViewController)return;
+    if(trendChoices)choosing=YES;
+    NSString *s=[self choiceAt:button.tag];Choice f=chooseBlock;
     feedback();
     [self dismissViewControllerAnimated:easeOn() completion:^{f(s);}];
 }
@@ -619,20 +658,32 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     UITableViewCell *cell=[tv dequeueReusableCellWithIdentifier:@"tiles"];
     if(!cell){cell=[[UITableViewCell alloc]initWithStyle:0 reuseIdentifier:@"tiles"];cell.selectionStyle=0;cell.backgroundColor=PAPER;}
     UIView *content=cell.contentView;empty(content);
-    double w=subGrid.cell-4,h=subGrid.row-6,side=subGrid.icon;
+    double w=subGrid.cell-4,h=[self tableView:tv heightForRowAtIndexPath:p]-6,side=subGrid.icon;
     for(int c=0;c<subGrid.cols;c++){
-        long ix=p.row*subGrid.cols+c;if(ix>=filtered.count)break;
-        NSString *key=filtered[ix],*title=[self display:key];
-        BOOL checked=categoryKind&&EQ(chosen,key),add=[key hasPrefix:@"＋ "];
+        long ix=p.row*subGrid.cols+c;if(ix>=[self choiceCount])break;
+        NSString *key=[self choiceAt:ix],*title=[self display:key];
+        BOOL checked=trendChoices?[trendChoices isSelected:key]:categoryKind&&EQ(chosen,key);
+        BOOL add=!trendChoices&&[key hasPrefix:@"＋ "];
         UIButton *b=tap(content,box(8+c*subGrid.cell,3,w,h),checked?F(@"%@，已选中",title):title,self,@selector(chooseTile:),ix);
         if(checked)selectionStyle(b,YES,CLEAR,RZRadiusItem);
         CGRect mark=box((w-side)*.5,9,side,side);
-        if(add){
+        if(trendChoices&&!key.length){
+            block(b,mark,selectionTint(),side*.32).userInteractionEnabled=NO;
+            glyph(b,mark,key?@"tray":@"square.grid.2x2.fill",21,ORANGE);
+        }else if(add){
             block(b,mark,alpha(ORANGE,.09),side*.32).userInteractionEnabled=NO;
             glyph(b,mark,@"plus",21,ORANGE);
         }else tile(b,mark.origin.x,mark.origin.y,side,key.length?key:parent);
         if(checked)selectionMark(b,box(w-19,3,17,18));
         UILabel *caption=label(b,box(2,12+side,w-4,h-side-15),title,w<74?13:14,checked?.43:.21,checked||add?ORANGE:INK,1);
+        if(trendChoices){
+            wrapTrendCaption(caption);
+            if(h>subGrid.row-6){
+                double needed=[caption sizeThatFits:(CGSize){w-4,1000000}].height;
+                caption.frame=box(2,12+side,w-4,hi(subGrid.row-side-21,needed));
+            }
+            continue; // historical labels are selectable, never editable
+        }
         caption.numberOfLines=2;caption.minimumScaleFactor=.82;
         if(!categoryKind||!updated||add||!key.length)continue;
         UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(holdTile:)];
@@ -709,6 +760,10 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
 }
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)q{
  [self closeActions];
+ if(trendChoices){
+    [trendChoices filter:q];[bandHeights removeAllObjects];
+    [table reloadData];[self refreshPlaceholder];placeScroll(table,0);return;
+ }
  NSMutableArray *out=[NSMutableArray new];
  if(currencyList)q=[q stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
  for(NSString *s in names){
@@ -730,7 +785,7 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
     [self dismissViewControllerAnimated:easeOn() completion:^{apply(code);}];
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)path{
-    if(!categoryKind||path.row<0||path.row>=filtered.count)return;
+    if(tileMode||!categoryKind||path.row<0||path.row>=filtered.count)return;
     if(openRow){[self closeActions];return;}
     NSString *key=filtered[path.row];Choice f=chooseBlock;
     [self dismissViewControllerAnimated:easeOn() completion:^{f(key);}];
