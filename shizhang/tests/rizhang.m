@@ -23,6 +23,9 @@
 #import "ArchiveRetentionChecks.h"
 #import "SyncTrashChecks.h"
 #import "PhotoCleanupChecks.h"
+#import "NetWorthChecks.h"
+#import "CreditCycleChecks.h"
+#import "WalletPreferenceChecks.h"
 static int checkSearchSnapshot(void){
     NSMutableDictionary *row=newRow();
     [row addEntriesFromDictionary:@{@"id":@"claim-a",@"localID":@"draft-a",@"note":@"Lunch",@"amount":@1215,
@@ -962,6 +965,9 @@ int main(int argc,char **argv){
     TEST(validBook(reopened)&&[reopened[@"rows"] isEqual:snapshot[@"rows"]]);
     printf("Old ledger PASS: %lu rows, unchanged after in-memory settings round trip\n",(unsigned long)ROWS.count);
   }
+  TEST(checkNetWorth()==0);
+  TEST(checkCreditCycle()==0);
+  TEST(checkWalletPreferences()==0);
   TEST(checkTrash()==0);
   TEST(checkReconcile()==0);
   TEST(checkBackupFormat()==0);

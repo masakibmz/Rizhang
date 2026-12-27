@@ -193,10 +193,15 @@ static RZWalletTotals walletTotals(NSArray *names){
     }
     return totals;
 }
+#import "Reconcile.h"
 static BOOL configureAccount(NSString *name,NSDictionary *info,NSString *amount){
-    if(!name.length||accountRemoved(name))return NO;
-    NSMutableDictionary *wallet=[dictOrEmpty(Book[@"wallet"]) mutableCopy];wallet[name]=info;
+    if(!name.length||!info||accountRemoved(name))return NO;
+    NSMutableDictionary *wallet=[dictOrEmpty(Book[@"wallet"]) mutableCopy];
+    NSMutableDictionary *config=[info mutableCopy];
+    NSString *since=text(dictOrEmpty(wallet[name])[@"worthSince"]);
     BOOL credit=creditType(N(info[@"type"]));
+    BOOL wasCredit=creditType(accountKind(name)),known=knownAccount(name);
+    NSMutableDictionary *patch=[NSMutableDictionary new];
     if((savedAt(name)>0&&(credit||savingsType(N(info[@"type"]))))||
        (savedIn(name)>0&&!savingsType(N(info[@"type"]))))return NO;
     NSString *field=credit?@"debtBases":@"balances";
@@ -205,9 +210,37 @@ static BOOL configureAccount(NSString *name,NSDictionary *info,NSString *amount)
     if(amount.length){
        long n=parseAmount(amount);
        if(n<0||n<savedAt(name)||n<savedIn(name))return NO;
-       bases[name]=@((credit?-n:n-legacySavedAt(name))-netFor(name));
-    }else if(credit!=creditType(accountKind(name)))[bases removeObjectForKey:name];
-    return commit(@{@"wallet":wallet,field:bases});
+       if((!known&&!rowsForAccount(name).count)||(known&&credit!=wasCredit))since=today();
+       NSInteger target=credit?-n:n-savedIn(name);
+       NSInteger base=(credit?-n:n-legacySavedAt(name))-netFor(name);
+       bases[name]=@(base);
+       // An edited balance changes today's closing value, never the entire
+       // past series. Reuse the existing adjustment journal in this revision.
+       if(known&&credit==wasCredit){
+           NSInteger before=actualFunds(name);
+           if(before!=target){
+               RZBalanceCheck change={YES,credit,before,target,target-before,base};
+               patch[@"adjustments"]=historyWithAdjustment(Book,name,stamp([NSDate date]),change);
+           }
+       }
+    }else if(credit!=wasCredit)[bases removeObjectForKey:name];
+    if(credit&&!wasCredit&&(wallet[name]||known)){
+        // A reclassified debit card's purchases are not a credit statement.
+        // The cutoff includes new charges today, not the old day's entries.
+        NSMutableDictionary *rule=[dictOrEmpty(config[@"statement"]) mutableCopy];
+        NSString *start=today();
+        NSMutableArray *previous=[NSMutableArray new];
+        for(NSArray *list in @[rowsForAccount(name),arrayOrEmpty(Book[@"trash"])])
+            for(NSDictionary *row in list)
+                if([row[@"date"] hasPrefix:start]&&(EQ(row[@"from"],name)||EQ(row[@"to"],name)))
+                    [previous addObject:row[@"id"]];
+        rule[@"automaticSince"]=start;
+        if(previous.count)rule[@"priorDayRows"]=[previous copy];else [rule removeObjectForKey:@"priorDayRows"];
+        config[@"statement"]=[rule copy];
+    }
+    if(since.length)config[@"worthSince"]=since;
+    wallet[name]=[config copy];
+    patch[@"wallet"]=wallet;patch[field]=bases;return commit(patch);
 }
 static NSDictionary *shortfall(NSDictionary *prior,NSDictionary *after){
     NSMutableArray *names=[NSMutableArray new];
@@ -221,4 +254,5 @@ static NSDictionary *shortfall(NSDictionary *prior,NSDictionary *after){
     return nil;
 }
 #import "Trash.h"
-#import "Reconcile.h"
+#import "WalletPreferences.h"
+#import "NetWorth.h"

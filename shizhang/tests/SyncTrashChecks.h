@@ -1,8 +1,51 @@
 #pragma once
 #import "../native-ios/Workbook.h"
 
+static int checkSyncPaymentLinks(void){
+    TEST(Demo);Book=blankBook();
+    NSString *key=@"合成信用卡",*uid=@"manual-01";
+    NSDictionary *bill=@{@"id":uid,@"amount":@10000,@"since":@"2026-05-01",@"due":@"2026-05-28"};
+    TEST(configureAccount(key,(@{@"type":@2,@"statement":bill}),@"100"));
+    NSMutableDictionary *sent=newRow();
+    [sent addEntriesFromDictionary:@{@"type":@"还款",@"amount":@4500,@"date":@"2026-05-04 10:08:23",
+        @"category":@"",@"from":@"现金",@"to":key,@"sent":@"2026-05-05",@"statementID":uid}];
+    TEST(saveRow(sent,NO));
+    NSArray *head=@[@"ID",@"时间",@"类型",@"金额",@"账户1",@"账户2",@"备注"];
+    NSArray *file=@[@"9991",@"2026-05-04 10:08:00",@"信用卡还款",@"45.00",@"现金",key,@""];
+    NSDictionary *first=planLinkingConfirmedReturns(previewForBook(@[head,file],Book));
+    TEST([first[@"links"] count]==1&&commit(mergePatch(first,Book,@"初次关联",YES,NO)));
+    TEST(ROWS.count==1&&EQ(ROWS[0][@"localID"],sent[@"id"])&&outstandingCredit(key,bill)==5500);
+    NSArray *revised=@[@"9991",@"2026-05-04 10:08:00",@"还款",@"40.00",@"现金",key,@"修订"];
+    NSDictionary *plan=previewForBook(@[head,revised],Book);
+    TEST([plan[@"conflicts"] count]==1);
+    TEST(N(mergePatch(plan,Book,@"保留本机",YES,NO)[@"rows"][0][@"amount"])==4500);
+    TEST(commit(mergePatch(plan,Book,@"确认更新",YES,YES)));
+    TEST(ROWS.count==1&&EQ(ROWS[0][@"statementID"],uid)&&outstandingCredit(key,bill)==6000);
+    TEST(EQ(ROWS[0][@"localID"],sent[@"id"])&&EQ(ROWS[0][@"localTime"],sent[@"date"]));
+    TEST(EQ(ROWS[0][@"source"][@"备注"],@"修订")&&!sum(ROWS,nil).out);
+    NSDictionary *snapshot=Book;
+    for(int i=0;i<4;i++){
+        NSMutableArray *changed=[revised mutableCopy];
+        if(i==0)changed[1]=@"2026-05-05 09:00:00";
+        if(i==1)changed[1]=@"2026-04-30 23:59:59";
+        if(i==2)changed[5]=@"另一张卡";
+        if(i==3)changed[2]=@"转账";
+        NSDictionary *next=previewForBook(@[head,changed],snapshot);
+        NSDictionary *row=mergePatch(next,snapshot,@"变更测试",YES,YES)[@"rows"][0];
+        TEST(row&&EQ(row[@"localID"],sent[@"id"])&&(i==0?EQ(row[@"statementID"],uid):!row[@"statementID"]));
+    }
+    NSMutableDictionary *unlinked=[ROWS[0] mutableCopy];[unlinked removeObjectForKey:@"statementID"];
+    TEST(commit((@{@"rows":@[unlinked]})));
+    NSDictionary *again=previewForBook(@[head,file],Book);
+    TEST(commit(mergePatch(again,Book,@"未关联历史",YES,YES)));
+    TEST(!ROWS[0][@"statementID"]&&outstandingCredit(key,bill)==10000);
+    Book=blankBook();
+    puts("PASS: repeated repayment sync preserves identity and explicitly eligible manual links without inventing new ones.");
+    return 0;
+}
 static int checkSyncTrash(void){
     TEST(Demo);Book=blankBook();
+    TEST(checkSyncPaymentLinks()==0);
     NSArray *head=@[@"ID",@"时间",@"分类",@"类型",@"金额",@"账户1",@"关联账单"];
     NSArray *first=@[@"1001",@"2026-08-09 11:10:00",@"餐饮",@"支出",@"15.00",@"现金",@""];
     NSArray *second=@[@"1002",@"2026-08-09 11:10:00",@"餐饮",@"支出",@"15.00",@"现金",@""];

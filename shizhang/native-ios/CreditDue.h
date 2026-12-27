@@ -1,11 +1,27 @@
 #pragma once
-// A statement has an explicit calendar date. Neither a monthly day setting
-// nor the card's entire outstanding balance is a new statement.
+// A payment can span several periods. History still contains its original
+// transaction just once, with fee, coupon, import identity and photo links.
 static NSArray *cardPayments(NSString *key){
-    NSMutableArray *list=[NSMutableArray new];
-    for(NSDictionary *r in rowsForAccount(key))
-        if(EQ(r[@"to"],key)&&EQ(r[@"type"],@"还款"))[list addObject:r];
-    return list;
+    static __weak NSArray *source;
+    static NSMutableDictionary *cache;
+    if(!key.length)return [NSArray array];
+    if(!cache||source!=ROWS){source=ROWS;cache=[NSMutableDictionary new];}
+    if(!cache[key]){
+        NSMutableArray *list=[NSMutableArray new];
+        for(NSDictionary *r in rowsForAccount(key))
+            if(EQ(r[@"to"],key)&&EQ(r[@"type"],@"还款"))[list addObject:r];
+        cache[key]=creditNewestFirst(list);
+    }
+    return cache[key];
+}
+static NSDictionary *creditPromptBill(NSString *key,NSString *date){
+    NSDictionary *bill=creditStatementOn(key,date);
+    if(!automaticCredit(bill))return bill;
+    // A short month can close a new statement on the previous due date.
+    // Never default the prompt to money that is not due yet.
+    NSMutableDictionary *result=[bill mutableCopy];
+    result[@"remaining"]=@(N(bill[@"overdue"])+N(bill[@"dueToday"]));
+    return result;
 }
 static BOOL paymentOnDay(NSString *key,NSString *day){
     for(NSDictionary *r in rowsFor(day))
@@ -14,7 +30,8 @@ static BOOL paymentOnDay(NSString *key,NSString *day){
 }
 static BOOL creditDueOn(NSString *key,NSString *day){
     if(!key.length||accountRemoved(key)||!day.length)return NO;
-    NSDictionary *bill=creditStatement(key);
+    NSDictionary *bill=creditStatementOn(key,day);
+    if(automaticCredit(bill))return N(bill[@"dueToday"])>0;
     if(!EQ(text(bill[@"due"]),day))return NO;
     if(bill[@"amount"])return outstandingCredit(key,bill)>0;
     // A date alone is a reminder. A payment already recorded that day
@@ -27,7 +44,10 @@ static NSArray *todayCreditKeys(NSString *day){
     BOOL possible=NO;
     NSDictionary *wallet=dictOrEmpty(Book[@"wallet"]);
     for(NSString *key in wallet){
-        if(EQ(text(dictOrEmpty(dictOrEmpty(wallet[key])[@"statement"])[@"due"]),day)){possible=YES;break;}
+        NSDictionary *raw=dictOrEmpty(dictOrEmpty(wallet[key])[@"statement"]);
+        if(EQ(text(raw[@"due"]),day)||(automaticRule(raw)&&EQ(monthDate(day,0,N(raw[@"dueDay"])),day))){
+            possible=YES;break;
+        }
     }
     if(!possible)return [NSArray array];
     NSMutableArray *keys=[NSMutableArray new];
@@ -37,11 +57,11 @@ static NSArray *todayCreditKeys(NSString *day){
 static BOOL shouldPresentCredit(NSString *day,NSInteger lastDay){
     return day.length==10&&civilDay(day)>0&&civilDay(day)!=lastDay&&todayCreditKeys(day).count;
 }
-static NSString *duePaymentProblem(NSString *key,NSString *from,NSInteger amount){
+static NSString *duePaymentProblemOn(NSString *key,NSString *from,NSInteger amount,NSString *day){
     if(!from.length||EQ(key,from)||accountRemoved(from)||creditType(accountKind(from))||![accounts() containsObject:from])
         return @"请选择可用的付款账户。";
     if(amount<=0||amount>999999999999L)return @"请填写正确的还款金额。";
-    NSDictionary *bill=creditStatement(key);
+    NSDictionary *bill=creditPromptBill(key,day);
     if(bill[@"amount"]&&amount>outstandingCredit(key,bill))return @"金额超过本期剩余应还，请核对本期账单。";
     if(!knownAccount(from))return @"付款账户尚未填写余额，请先在钱包中核对，或换一个账户。";
     long available=payableFunds(from);
@@ -49,22 +69,25 @@ static NSString *duePaymentProblem(NSString *key,NSString *from,NSInteger amount
         F(@"可支付 %@，还差 %@。请更换付款账户或修改金额。",money(available),money(amount-(available>0?available:0)));
     return nil;
 }
+static NSString *duePaymentProblem(NSString *key,NSString *from,NSInteger amount){
+    return duePaymentProblemOn(key,from,amount,today());
+}
 // The explicit confirmation action is the only caller that may write.
 // Re-check the date, book identity, outstanding balance and protected funds
 // at that moment. Concurrent changes and double taps never post a second row.
 static NSString *postDuePayment(NSDictionary *expected,NSString *due,NSString *key,NSString *from,NSInteger amount,NSString *now,NSString **savedID){
     if(savedID)*savedID=nil;
     if(ReadError)return ReadError;
-    if(expected!=Book||now.length!=19||!EQ(due,prefix(now,10))||!creditDueOn(key,due))
+    if(expected!=Book||!validLedgerStamp(now)||!EQ(due,prefix(now,10))||!creditDueOn(key,due))
         return @"账单或日期已变化，请在钱包中重新核对。";
-    NSString *problem=duePaymentProblem(key,from,amount);
+    NSString *problem=duePaymentProblemOn(key,from,amount,due);
     if(problem)return problem;
     NSMutableDictionary *row=newRow();
     prepareRepayment(row,key,from);
     row[@"date"]=now;row[@"amount"]=@(amount);
     row[@"accountUse"]=@(N(Book[@"revision"])+1);
     linkPayment(row,nil);
-    NSDictionary *bill=creditStatement(key);
+    NSDictionary *bill=creditPromptBill(key,due);
     if(bill[@"amount"]&&(!text(bill[@"id"]).length||!EQ(row[@"statementID"],bill[@"id"])))
         return @"本期账单需要重新确认，请先核对本期应还。";
     if(shortfall(nil,row))return @"可支付余额不足，请更换付款账户。";

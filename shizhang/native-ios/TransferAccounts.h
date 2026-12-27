@@ -3,7 +3,7 @@
 // change together. All selection targets refer to the live draft fields.
 @interface RZTransferAccounts:UIView{
     UIButton *rows[2],*swap,*savingsChoice;
-    UILabel *roles[2],*values[2];
+    UILabel *roles[2],*values[2],*paymentNote;
     UIImageView *arrow,*methodCaret;
     UILabel *methodTitle;
     CADisplayLink *clock;
@@ -11,6 +11,7 @@
 }
 @property BOOL physical;
 - (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner;
+- (void)updatePayment:(NSInteger)amount draft:(NSDictionary *)draft prefilled:(BOOL)prefilled;
 - (void)reverseWithDraft:(NSDictionary *)draft upward:(BOOL)upward;
 @end
 @implementation RZTransferAccounts
@@ -57,6 +58,12 @@
         savingsChoice.accessibilityLabel=F(@"存款方式，%@",title);
     }
 }
+- (void)updatePayment:(NSInteger)amount draft:(NSDictionary *)draft prefilled:(BOOL)prefilled{
+    NSInteger fee=N(draft[@"fee"]),coupon=N(draft[@"coupon"]),arrived=amount+coupon-fee;
+    if((fee||coupon)&&amount>0){
+        paymentNote.text=arrived>0?F(@"到账 %@ · 仅记账",money(arrived)):@"请核对到账金额";
+    }else paymentNote.text=prefilled?@"已填剩余应还 · 仅记账":@"仅记账，不实际扣款";
+}
 - (void)configure:(NSDictionary *)draft upward:(BOOL)upward target:(id)owner{
     double w=W(self),h=H(self),side=transferIconSide(h);
     BOOL transfer=EQ(draft[@"type"],@"转账");
@@ -87,9 +94,10 @@
             surfaceStyle(savingsChoice,RZRadiusItem);
         }
     }else{
-        UIView *flow=block(self,box(w*.5-78,h*.5-16,156,32),PAPER,16);flow.userInteractionEnabled=NO;
+        double span=lo(w-2*RZSpaceL,215);
+        UIView *flow=block(self,box((w-span)*.5,h*.5-16,span,32),PAPER,16);flow.userInteractionEnabled=NO;
         glyph(flow,box(6,0,26,32),@"arrow.down.circle.fill",18,ORANGE);
-        label(flow,box(34,0,116,32),@"仅记账，不实际扣款",12,.10,MUTED,1);
+        paymentNote=label(flow,box(34,0,span-42,32),@"仅记账，不实际扣款",RZTypeCaption,RZMedium,MUTED,1);
     }
     targetPosition=upward?1:0;
     [self updateRoles:draft upward:upward animated:NO];[self paint:targetPosition];

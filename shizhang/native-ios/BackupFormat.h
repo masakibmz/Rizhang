@@ -53,7 +53,7 @@ static BOOL validBackupBook(NSDictionary *snapshot){
         if(!name.length||![spec isKindOfClass:[NSDictionary class]])return NO;
         for(NSString *field in @[@"label",@"issuer",@"displayCurrency",@"cardDesign",@"cardArtwork"])
             if(spec[field]&&![spec[field] isKindOfClass:[NSString class]])return NO;
-        for(NSString *field in @[@"type",@"paint"])
+        for(NSString *field in @[@"type",@"paint",@"creditLimit"])
             if(spec[field]&&!backupInteger(spec[field]))return NO;
         if(spec[@"manual"]&&![spec[@"manual"] isKindOfClass:[NSNumber class]])return NO;
         NSString *key=photoKey(spec);
@@ -242,7 +242,7 @@ static BOOL canRestorePortableBackup(void){
     if(N(Book[@"budget"])||text(Book[@"account"]).length)return NO;
     for(NSString *field in @[@"rows",@"trash",@"adjustments",@"history",@"savingJournal",@"savingGoals",@"savingPlans",
                              @"removedAccounts",@"pendingExpenses",@"balances",@"extraCats",@"extraItems",@"categoryPrefs",
-                             @"myGames",@"cardOrder"]){
+                             @"myGames",@"cardOrder",@"hiddenCards",@"worthExcluded"]){
         id value=Book[field];
         if(value&&(![value respondsToSelector:@selector(count)]||[value count]))return NO;
     }

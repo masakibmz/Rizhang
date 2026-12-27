@@ -70,6 +70,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  long kind,paint;
  BOOL manual,typed,saving,moreTypes,fundsEdited,requesting;
  NSMutableDictionary *bill;
+ NSNumber *creditLimit;
+ BOOL autoBilling;
 }
 @end
 @implementation RZAccount
@@ -78,6 +80,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"保存" style:2 target:self action:@selector(save)];
  NSDictionary *spec=original?accountInfo(original):nil;
  bill=[dictOrEmpty(spec[@"statement"]) mutableCopy];
+ creditLimit=spec[@"creditLimit"];
+ autoBilling=automaticRule(bill)||!original;
  kind=original?accountKind(original):(initialKind?:1);paint=original?N(spec[@"paint"]):kind;manual=N(spec[@"manual"])!=0;
  if(paint<0||paint>5)paint=1;
  issuer=text(spec[@"issuer"]);
@@ -93,9 +97,12 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  [amountField addTarget:self action:@selector(endAmount) forControlEvents:1<<18];
  [self loadAmount];
 }
+- (BOOL)concealFunds{
+    return Hidden&&original&&knownAccount(original)&&creditType(kind)==creditType(accountKind(original));
+}
 - (void)loadAmount{
     fundsEdited=NO;amountField.text=@"";
-    if(original&&knownAccount(original)&&creditType(kind)==creditType(accountKind(original))){
+    if(![self concealFunds]&&original&&knownAccount(original)&&creditType(kind)==creditType(accountKind(original))){
         long n=currentFunds(original)+savedAt(original);
         amountField.text=decimal(creditType(kind)&&n>0?0:n);
     }
@@ -129,7 +136,23 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  spec[@"displayCurrency"]=currency;
  if(coverEdited)applyCardCover(spec,draftCover);
  [spec addEntriesFromDictionary:@{@"label":text(nameField.text),@"issuer":issuer?:@"",@"type":@(kind),@"paint":@(paint),@"manual":@(manual)}];
- if(creditType(kind)&&bill.count)spec[@"statement"]=[bill copy];else [spec removeObjectForKey:@"statement"];
+ if(creditType(kind)){
+    if(creditLimit)spec[@"creditLimit"]=creditLimit;else [spec removeObjectForKey:@"creditLimit"];
+    NSMutableDictionary *statement=[bill mutableCopy];
+    BOOL enabled=autoBilling&&N(statement[@"day"])&&N(statement[@"dueDay"]);
+    if(enabled){
+        statement[@"automatic"]=@YES;
+        NSDictionary *saved=dictOrEmpty(spec[@"statement"]);
+        // A settled manual bill starts a fresh cycle. A card merely waiting
+        // for dates retains its conversion day and original exclusions.
+        if((statement[@"amount"]||saved[@"amount"])&&(!automaticRule(saved)||!statement[@"automaticSince"])){
+            NSString *start=today();
+            if(!EQ(start,statement[@"automaticSince"]))[statement removeObjectForKey:@"priorDayRows"];
+            statement[@"automaticSince"]=start;
+        }
+    }else [statement removeObjectForKey:@"automatic"];
+    if(statement.count)spec[@"statement"]=[statement copy];else [spec removeObjectForKey:@"statement"];
+ }
  return spec;
 }
 - (void)changeArtwork{
@@ -156,9 +179,59 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
 - (void)restoreArtwork{
     [self done];draftCover=nil;coverEdited=YES;[self reload];feedback();
 }
+// Keep the manual amount, ID, date and reminder in the draft. Only the
+// committed mode chooses which statement drives payments and reminders.
+- (BOOL)hasOpenCycle{
+    if(!original||!automaticRule(dictOrEmpty(accountInfo(original)[@"statement"])))return NO;
+    NSDictionary *active=creditStatement(original);
+    return N(active[@"remaining"])>0||N(active[@"unbilled"])>0;
+}
+- (void)changeMode:(UISegmentedControl *)sender{
+    BOOL next=sender.selectedSegmentIndex==0;
+    sender.selectedSegmentIndex=autoBilling?0:1;
+    if(requesting||self.presentedViewController||next==autoBilling)return;
+    [self done];
+    if(!next&&[self hasOpenCycle]){
+        notice(self,@"还有未结账款",@"请先核对本期应还和未出账金额，结清后再切换为手动。");return;
+    }
+    NSDictionary *saved=original?dictOrEmpty(accountInfo(original)[@"statement"]):nil;
+    BOOL unresolved=saved[@"amount"]&&!automaticRule(saved)&&outstandingCredit(original,saved)>0;
+    if(next&&(unresolved||(bill[@"amount"]&&outstandingCredit(original,bill)>0))){
+        notice(self,@"手动账期尚未结清",@"请先登记实际还款，或按发卡方账单核对本期剩余应还并保存。");return;
+    }
+    void (^apply)(void)=^{
+        self->autoBilling=next;
+        if(!next)[self->bill removeObjectForKey:@"automatic"];
+        [self reload];feedback();
+    };
+    if(!original){apply();return;}
+    NSString *message=@"已有流水和还款记录会保留。请按发卡方账单核对本期应还、还款日期和提醒。";
+    if(next){
+        if(!creditType(accountKind(original)))message=@"改为信用账户后开始归期，之前的普通账户流水不计入信用账单。";
+        else if(bill[@"amount"]||saved[@"amount"])message=@"保留旧账期和还款记录，从今天起按账单日归期。初始余额和校准不分摊。";
+        else if(text(bill[@"automaticSince"]).length)message=F(@"从 %@ 转为信用账户后开始归期。之前的普通账户流水不计入信用账单。",bill[@"automaticSince"]);
+        else message=@"按账单日整理已有流水。初始余额和余额校准不分摊，实际应还请与发卡方核对。";
+    }
+    UIAlertController *ask=[UIAlertController alertControllerWithTitle:next?@"改为自动账期？":@"改为手动账期？" message:message preferredStyle:1];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [ask addAction:[UIAlertAction actionWithTitle:@"切换" style:0 handler:^(UIAlertAction *action){apply();}]];
+    [self presentViewController:ask animated:easeOn() completion:nil];
+}
+- (void)hiddenValue{notice(self,@"金额已隐藏",@"请先在钱包显示金额，再编辑已有数值。");}
 - (void)changeBill:(UIButton *)button{
     [self done];
-    if(button.tag==1){
+    if(requesting||self.presentedViewController)return;
+    if(button.tag==3){
+        if(Hidden&&creditLimit){[self hiddenValue];return;}
+        inputText(self,@"总额度（留空取消设置）",creditLimit?decimal(N(creditLimit)):@"",YES,^(NSString *value){
+            NSInteger amount=parseAmount(value);
+            if(value.length&&amount<=0){notice(self,@"请填写大于零的额度",@"最多保留两位小数。");return;}
+            self->creditLimit=value.length?@(amount):nil;
+            [self reload];feedback();
+        });
+        return;
+    }
+    if(button.tag==1&&!autoBilling){
         NSString *day=text(bill[@"due"]);
         if(!day.length)day=upcomingDueDate(today(),N(bill[@"dueDay"])?:N(piece(today(),8,2)));
         entryPicker(self,F(@"%@ 09:00:00",day),NO,^(NSString *s){
@@ -167,31 +240,42 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
         });
         return;
     }
-    BOOL amount=button.tag==2;
-    NSString *old=amount?(bill[@"amount"]?decimal(outstandingCredit(original,bill)):@""):(bill[@"day"]?[bill[@"day"] description]:@"");
-    inputText(self,amount?@"本期剩余应还（填正数）":@"每月账单日（1 至 31）",old,YES,^(NSString *value){
-        long number=parseAmount(value);
-        if(amount){
-            if(value.length&&number<0){notice(self,@"请检查应还金额",nil);return;}
+    if(button.tag==2){
+        if(Hidden&&bill[@"amount"]){[self hiddenValue];return;}
+        NSString *old=bill[@"amount"]?decimal(outstandingCredit(original,bill)):@"";
+        inputText(self,@"本期剩余应还（填正数）",old,YES,^(NSString *value){
+            NSInteger amount=parseAmount(value);
+            if(value.length&&amount<0){notice(self,@"请检查应还金额",nil);return;}
             if(value.length){
-                self->bill[@"amount"]=@(number);self->bill[@"since"]=today();
+                self->bill[@"amount"]=@(amount);self->bill[@"since"]=today();
                 self->bill[@"id"]=[[NSUUID UUID] UUIDString];
                 if([text(self->bill[@"due"]) compare:today()]<0&&N(self->bill[@"dueDay"]))
                     self->bill[@"due"]=upcomingDueDate(today(),N(self->bill[@"dueDay"]));
             }else{
                 for(NSString *k in @[@"amount",@"since",@"id",@"notify"])[self->bill removeObjectForKey:k];
             }
-        }else{
-            if(value.length&&(number<100||number>3100||number%100)){notice(self,@"账单日应为 1 至 31 的整数",nil);return;}
-            if(value.length)self->bill[@"day"]=@(number/100);else [self->bill removeObjectForKey:@"day"];
+            [self reload];
+        });
+        return;
+    }
+    NSString *field=button.tag?@"dueDay":@"day";
+    if(!button.tag&&[self hasOpenCycle]){
+        notice(self,@"暂时不能更改账单日",@"本期或未出账部分还有待还，请先核对结清。");return;
+    }
+    inputText(self,button.tag?@"每月还款日（1 至 31）":@"每月账单日（1 至 31）",
+              bill[field]?[bill[field] description]:@"",YES,^(NSString *value){
+        NSInteger day=N(value);
+        if(value.length&&(day<1||day>31||value.length>2||parseAmount(value)!=day*100||[value containsString:@"."])){
+            notice(self,@"请填写 1 至 31 的整数",nil);return;
         }
-        [self reload];
+        if(value.length)self->bill[field]=@(day);else [self->bill removeObjectForKey:field];
+        [self reload];feedback();
     });
 }
 - (void)reminder:(UISwitch *)sw{
     if(!sw.on||Demo){bill[@"notify"]=@(sw.on);return;}
-    if(!text(bill[@"due"]).length||!bill[@"amount"]){
-        sw.on=NO;notice(self,@"请先填写还款日和本期应还",nil);return;
+    if(autoBilling?(!N(bill[@"day"])||!N(bill[@"dueDay"])):(!text(bill[@"due"]).length||!bill[@"amount"])){
+        sw.on=NO;notice(self,autoBilling?@"请先设置账单日和还款日":@"请先填写还款日和本期应还",nil);return;
     }
     requesting=YES;sw.userInteractionEnabled=NO;
     [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:6 completionHandler:^(BOOL granted,NSError *error){
@@ -202,23 +286,45 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
     }];
 }
 - (double)creditOptions:(double)y width:(double)w{
-    UIView *boxView=block(scroll,box(18,y,w,204),PAPER,RZRadiusCard);
-    NSArray *values=@[N(bill[@"day"])?F(@"每月 %ld 日",N(bill[@"day"])):@"未设置",
-        text(bill[@"due"]).length?bill[@"due"]:@"未设置",bill[@"amount"]?money(-outstandingCredit(original,bill)):@"待填写"];
-    for(int i=0;i<3;i++){
-        NSString *title=(@[@"账单日",@"本期还款日",@"本期应还"])[i];
-        UIButton *b=tap(boxView,box(0,51*i,w,51),title,self,@selector(changeBill:),i);
-        label(b,box(15,0,102,51),title,16,.16,INK,0);
-        label(b,box(110,0,w-146,51),values[i],15,.21,i==2?receiptTint(NO):MUTED,2);
-        disclosure(b,box(w-30,0,18,51));separator(boxView,15,(i+1)*51);
+    double row=RZFormRow,left=RZSpaceL,count=autoBilling?5:6;
+    UIView *group=block(scroll,box(RZInset,y,w,row*count),PAPER,RZRadiusCard);
+    valueRow(group,box(0,0,w,row),@"总额度",creditLimit?money(N(creditLimit)):@"未设置",left,self,@selector(changeBill:),3);
+    label(group,box(left,row,80,row),@"账期方式",RZTypeBody,RZMedium,INK,0);
+    UISegmentedControl *mode=segments(@[@"自动",@"手动"],@"账期方式");
+    mode.frame=box(104,row+11,w-104-left,36);mode.selectedSegmentIndex=autoBilling?0:1;
+    [mode addTarget:self action:@selector(changeMode:) forControlEvents:changedEvent];[group addSubview:mode];
+    NSString *day=N(bill[@"day"])?F(@"每月 %ld 日",N(bill[@"day"])):@"未设置";
+    NSString *due=autoBilling?(N(bill[@"dueDay"])?F(@"每月 %ld 日",N(bill[@"dueDay"])):@"未设置"):
+        text(bill[@"due"]).length?bill[@"due"]:@"未设置";
+    valueRow(group,box(0,row*2,w,row),@"账单日",day,left,self,@selector(changeBill:),0);
+    valueRow(group,box(0,row*3,w,row),autoBilling?@"还款日":@"本期还款日",due,left,self,@selector(changeBill:),1);
+    if(!autoBilling){
+        NSString *amount=bill[@"amount"]?money(outstandingCredit(original,bill)):@"待填写";
+        valueRow(group,box(0,row*4,w,row),@"本期应还",amount,left,self,@selector(changeBill:),2);
     }
-    label(boxView,box(15,153,w-94,51),@"到期提醒",16,.16,INK,0);
-    UISwitch *sw=[UISwitch new];sw.frame=box(w-65,163,51,31);sw.onTintColor=ORANGE;
-    sw.accessibilityLabel=@"到期提醒";sw.on=N(bill[@"notify"])!=0;
-    [sw addTarget:self action:@selector(reminder:) forControlEvents:changedEvent];[boxView addSubview:sw];
-    UILabel *tip=label(scroll,box(23,y+210,w-10,68),@"待还金额填正数。每期按账单更新应还和还款日，之后记录的还款会抵扣本期。开启后于还款日前 3 天和当天 9 点提醒。",13,.04,MUTED,0);
+    for(NSInteger i=1;i<count;i++)separator(group,left,i*row);
+    double last=(count-1)*row;
+    label(group,box(left,last,w-100,row),@"到期提醒",RZTypeBody,RZMedium,INK,0);
+    UISwitch *sw=[UISwitch new];sw.frame=box(w-left-51,last+(row-31)*.5,51,31);sw.onTintColor=ORANGE;
+    sw.accessibilityLabel=@"到期提醒";sw.on=N(bill[@"notify"])!=0;sw.userInteractionEnabled=!requesting;
+    [sw addTarget:self action:@selector(reminder:) forControlEvents:changedEvent];[group addSubview:sw];
+    NSString *guide=autoBilling?@"账单日当天计入本期，还款日取出账后的首次约定日期。短月按月末计算。初始余额和校准不计入账期。":
+        @"按发卡方账单填写本期剩余应还和还款日期，后续还款会自动抵扣。每期需重新核对。";
+    if(autoBilling&&original){
+        NSDictionary *raw=dictOrEmpty(accountInfo(original)[@"statement"]);
+        NSString *start=text(bill[@"automaticSince"]);
+        if(!creditType(accountKind(original)))guide=F(@"仅计算改为信用账户后的流水。%@",guide);
+        else if((bill[@"amount"]||raw[@"amount"])&&!automaticRule(raw))guide=F(@"从今天起归期。%@",guide);
+        else if(start.length)guide=F(@"从 %@ 起归期。%@",start,guide);
+    }
+    if(original&&Book[@"balances"][original]&&!knownAccount(original))guide=F(@"旧版可用额度已保留，请另填总待还和总额度。%@",guide);
+    if(sw.on)guide=F(@"%@ 到期前 3 天和当天提醒。",guide);
+    double tipW=w-RZSpaceS;
+    UILabel *tip=label(scroll,box(RZInset+RZSpaceXS,y+H(group)+RZSpaceS,tipW,1),guide,RZTypeCaption,RZRegular,MUTED,0);
     tip.numberOfLines=0;
-    return y+288;
+    double h=[tip sizeThatFits:(CGSize){tipW,500}].height+RZSpaceXS;
+    tip.frame=box(RZInset+RZSpaceXS,y+H(group)+RZSpaceS,tipW,h);
+    return y+H(group)+h+RZSpaceXL;
 }
 - (void)draw{
  double w=width-36,y=top+12;
@@ -256,7 +362,11 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  label(unit,box(w-90,0,54,53),currency,16,.45,ORANGE,2);
  disclosure(unit,box(w-30,0,18,53));separator(card,15,106);
  label(card,box(15,107,86,58),savedAt(original)>0?@"实际余额":fundName(kind),16,.25,INK,0);
- amountField.frame=box(103,107,w-119,58);[card addSubview:amountField];y+=177;
+ amountField.frame=box(103,107,w-119,58);
+ if([self concealFunds])
+    button(card,amountField.frame,@"金额已隐藏",MUTED,RZTypeValue,self,@selector(hiddenValue),0);
+ else [card addSubview:amountField];
+ y+=177;
  if(!EQ(currency,@"CNY")){
     label(scroll,box(23,y-8,w-10,25),@"只更改卡片单位，金额和汇总不换算。",13,.06,MUTED,0);y+=26;
  }
@@ -322,8 +432,18 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  if(fundsEdited&&input.length&&(parseAmount(input)<savedAt(original)||parseAmount(input)<savedIn(original))){
     notice(self,@"金额低于已留存部分",@"请先在钱包中取回相应的存款。");return;
  }
- if(creditType(kind)&&N(bill[@"notify"])&&(!text(bill[@"due"]).length||!bill[@"amount"])){
-    notice(self,@"请先填写还款日和本期应还",nil);return;
+ if([self hasOpenCycle]&&(!creditType(kind)||!autoBilling||N(bill[@"day"])!=N(accountInfo(original)[@"statement"][@"day"]))){
+    notice(self,@"账期尚未结清",@"请先核对本期和未出账的待还金额。");return;
+ }
+ if(creditType(kind)){
+    BOOL day=N(bill[@"day"])>0,dueDay=N(bill[@"dueDay"])>0,notify=N(bill[@"notify"])!=0;
+    BOOL established=original&&automaticRule(dictOrEmpty(accountInfo(original)[@"statement"]));
+    if(autoBilling&&(day!=dueDay||(!day&&(notify||bill[@"amount"]||bill[@"due"]||established)))){
+        notice(self,@"请同时设置账单日和还款日",@"可补齐日期，或切换到手动模式。");return;
+    }
+    if(!autoBilling&&notify&&(!text(bill[@"due"]).length||!bill[@"amount"])){
+        notice(self,@"请先填写还款日和本期应还",nil);return;
+    }
  }
  nameField.text=name;
  NSString *uid=original?:name;

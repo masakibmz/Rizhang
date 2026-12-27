@@ -31,10 +31,15 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
 }
 - (void)editAmount{
     if(busy||self.presentedViewController)return;
+    NSDictionary *snapshot=shownBook;
+    NSString *key=recipient,*date=day;
     inputText(self,@"本次还款金额",amount&&(!Hidden||reveal)?decimal(amount):@"",YES,^(NSString *s){
+        if(snapshot!=Book||!EQ(key,self->recipient)||!EQ(date,today())){
+            [self reload];notice(self,@"账期或账本已变化",@"刚才输入的金额未采用，请重新核对后填写。");return;
+        }
         long n=parseAmount(s);
         if(n<=0){notice(self,@"请输入大于零的金额",@"金额最多保留两位小数。");return;}
-        NSDictionary *bill=creditStatement(self->recipient);
+        NSDictionary *bill=creditPromptBill(self->recipient,self->day);
         if(bill[@"amount"]&&n>outstandingCredit(self->recipient,bill)){
             notice(self,@"超过本期剩余应还",@"请核对金额后再记录。");return;
         }
@@ -94,7 +99,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
         [self finish:y+144];return;
     }
     if(![due containsObject:recipient?:@""]){recipient=due.firstObject;amount=0;}
-    if(!amount||shownBook!=Book)amount=outstandingCredit(recipient,creditStatement(recipient));
+    if(!amount||shownBook!=Book)amount=outstandingCredit(recipient,creditPromptBill(recipient,day));
     shownBook=Book;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:completed?@"完成":@"暂不还" style:0 target:self action:@selector(close)];
     if(Hidden)self.navigationItem.rightBarButtonItem=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
@@ -102,7 +107,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     UIView *bills=block(scroll,box(18,y,w,56*due.count),PAPER,RZRadiusCard);
     for(long i=0;i<due.count;i++){
         NSString *key=due[i];BOOL selected=EQ(recipient,key);
-        NSDictionary *bill=creditStatement(key);
+        NSDictionary *bill=creditPromptBill(key,day);
         NSString *balance=bill[@"amount"]?[self figure:outstandingCredit(key,bill)]:@"待核对";
         UIButton *b=tap(bills,box(0,56*i,w,56),F(@"%@，本期剩余 %@",accountDisplay(key),balance),self,@selector(pickBill:),i);
         tile(b,13,13,30,badgeName(key));

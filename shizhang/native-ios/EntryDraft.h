@@ -7,8 +7,11 @@ static NSArray *entryKinds(void){return @[@"支出",@"收入",@"转账",@"还款
 static NSMutableDictionary *freshEntry(NSString *category){
     NSMutableDictionary *entry=newRow();
     entry[@"category"]=category;
-    entry[@"from"]=accounts().firstObject?:@"";
+    entry[@"from"]=defaultEntryAccount()?:accounts().firstObject?:@"";
     return entry;
+}
+static NSString *entryAccount(NSString *kind,NSString *category,NSString *child){
+    return defaultEntryAccount()?:recentAccount(kind,category,child);
 }
 // Prioritise likely accounts without excluding loans or unclassified imports.
 static NSArray *repaymentAccounts(BOOL incoming,NSString *other){
@@ -29,7 +32,7 @@ static NSString *soleCreditAccount(void){
 }
 static void prepareRepayment(NSMutableDictionary *item,NSString *recipient,NSString *payer){
     NSString *to=recipient.length?recipient:soleCreditAccount();
-    NSString *from=payer.length?payer:text(Book[@"account"]);
+    NSString *from=payer.length?payer:defaultEntryAccount()?:@"";
     if(accountRemoved(from))from=@"";
     if(accountRemoved(to))to=@"";
     if(EQ(from,to)||(!payer.length&&creditType(accountKind(from))))from=@"";
@@ -37,6 +40,40 @@ static void prepareRepayment(NSMutableDictionary *item,NSString *recipient,NSStr
     item[@"category"]=@"";item[@"sub"]=@"";
 }
 #import "CreditDue.h"
+// Only a confirmed or computed statement may suggest a repayment amount.
+// Session state never enters the transaction or the exported ledger.
+static NSDictionary *suggestRepayment(NSMutableDictionary *item,NSString *key,NSDictionary *bill){
+    NSString *payer=defaultEntryAccount();
+    if(payer.length&&(creditType(accountKind(payer))||EQ(payer,key)))payer=nil;
+    if(!payer.length)for(NSDictionary *payment in cardPayments(key)){
+        NSString *from=text(payment[@"from"]);
+        if(from.length&&!EQ(from,key)&&[accounts() containsObject:from]&&!creditType(accountKind(from))){
+            payer=from;break;
+        }
+    }
+    prepareRepayment(item,key,payer);
+    if(Hidden||!key.length||!EQ(key,item[@"to"])||!bill[@"amount"]||!text(bill[@"id"]).length)return nil;
+    NSInteger rest=outstandingCredit(key,bill);
+    if(rest<=0||rest>999999999999LL)return nil;
+    item[@"amount"]=@(rest);
+    return @{@"to":key,@"id":bill[@"id"],@"due":text(bill[@"due"]),@"remaining":@(rest),@"date":prefix(item[@"date"],10)};
+}
+static NSInteger suggestedDebit(NSDictionary *ticket,NSInteger fee,NSInteger coupon){
+    NSInteger rest=N(ticket[@"remaining"]);
+    if(!ticket||rest<=0||rest>999999999999LL||fee<0||fee>999999999999LL||coupon<0||coupon>999999999999LL)return 0;
+    NSInteger debit=rest+fee-coupon;
+    return debit>0&&debit<=999999999999LL?debit:0;
+}
+static BOOL currentRepaymentSuggestion(NSDictionary *ticket,NSDictionary *item){
+    if(!ticket)return YES;
+    NSString *key=text(ticket[@"to"]);
+    if(!EQ(item[@"type"],@"还款")||!EQ(key,item[@"to"])||accountRemoved(key)||
+       CENTS(item)!=suggestedDebit(ticket,N(item[@"fee"]),N(item[@"coupon"]))||
+       !EQ(ticket[@"date"],today())||!EQ(ticket[@"date"],prefix(item[@"date"],10)))return NO;
+    NSDictionary *bill=creditStatement(key);
+    return EQ(ticket[@"id"],bill[@"id"])&&EQ(ticket[@"due"],text(bill[@"due"]))&&
+           N(ticket[@"remaining"])==outstandingCredit(key,bill);
+}
 static NSString *entryTimestamp(NSString *prior,NSString *picked,BOOL timeOnly){
     // Preserve the imported seconds when the user only changes the day.
     if(!timeOnly)return F(@"%@ %@",prefix(picked,10),piece(prior,11,8));

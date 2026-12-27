@@ -1,0 +1,130 @@
+#pragma once
+static NSMutableDictionary *cycleFixture(NSString *day,NSString *type,NSString *from,NSString *to,NSInteger cents){
+    NSMutableDictionary *r=newRow();
+    r[@"date"]=F(@"%@ 12:00:00",day);r[@"type"]=type;r[@"from"]=from;r[@"to"]=to;r[@"amount"]=@(cents);
+    return r;
+}
+static int checkCreditCycle(void){
+    TEST(Demo);Book=blankBook();
+    NSString *card=@"自动测试卡",*cash=@"付款账户";
+    NSDictionary *rule=@{@"automatic":@YES,@"day":@31,@"dueDay":@10,@"notify":@YES};
+    NSDictionary *spec=@{@"type":@2,@"statement":rule,@"creditLimit":@500000};
+    TEST(automaticCredit(rule)&&!automaticCredit(@{}));
+    TEST(!automaticCredit((@{@"automatic":@YES,@"day":@31,@"dueDay":@0})));
+    TEST(!automaticCredit((@{@"automatic":@YES,@"day":@31,@"dueDay":@10,@"amount":@100})));
+    TEST(EQ(creditCycleEnd(@"2024-02-28",31),@"2024-02-29"));
+    TEST(EQ(creditCycleEnd(@"2024-02-29",31),@"2024-02-29"));
+    TEST(EQ(creditCycleEnd(@"2024-02-29 23:59:59",31),@"2024-02-29"));
+    TEST(!creditCycleEnd(@"2024-02-30",31).length&&!creditCycleDue(@"2024-02-29",32).length);
+    TEST(EQ(creditCycleEnd(@"2025-02-12",31),@"2025-02-28"));
+    TEST(EQ(creditCycleEnd(@"2026-12-12",10),@"2027-01-10"));
+    TEST(EQ(creditCycleStart(@"2025-03-31",31),@"2025-03-01"));
+    TEST(EQ(creditCycleStart(@"2024-02-29",20),@"2024-01-21"));
+    TEST(EQ(creditCycleDue(@"2026-12-05",12),@"2026-12-12"));
+    TEST(EQ(creditCycleDue(@"2026-12-05",5),@"2027-01-05"));
+    TEST(EQ(creditCycleDue(@"2024-01-31",30),@"2024-02-29"));
+    TEST(configureAccount(card,spec,@"900")&&configureAccount(cash,@{@"type":@1},@"5000"));
+    NSDictionary *empty=creditStatementOn(card,@"2024-02-29");
+    TEST(automaticCredit(empty)&&!N(empty[@"remaining"])&&!N(empty[@"unbilled"])&&currentFunds(card)==-90000);
+    NSMutableDictionary *jan=cycleFixture(@"2024-01-31",@"支出",card,@"",10000);
+    jan[@"coupon"]=@800;
+    NSMutableDictionary *feb=cycleFixture(@"2024-02-29",@"支出",card,@"",5000);
+    NSMutableDictionary *mar=cycleFixture(@"2024-03-01",@"支出",card,@"",2000);
+    NSMutableDictionary *future=cycleFixture(@"2024-04-30",@"支出",card,@"",1000);
+    // Deliberately unsorted legacy snapshot and a future transaction.
+    TEST(commit((@{@"rows":@[jan,future,mar,feb]})));
+    NSDictionary *before=creditStatementOn(card,@"2024-03-02");
+    TEST(before==creditStatementOn(card,@"2024-03-02")&&automaticCredit(before));
+    TEST(N(before[@"remaining"])==15000&&outstandingCredit(card,before)==15000);
+    TEST(N(before[@"carry"])==10000&&N(before[@"overdue"])==10000&&N(before[@"unbilled"])==2000);
+    TEST(EQ(before[@"due"],@"2024-02-10")&&EQ(before[@"currentDue"],@"2024-03-10"));
+    TEST([before[@"rows"] count]==1&&[before[@"unbilledRows"] count]==1&&[before[@"cycles"] count]==2);
+    TEST(creditDueOn(card,@"2024-03-10")&&!creditDueOn(card,@"2024-03-11"));
+    TEST([creditReminderDates(card,@"2024-03-02") count]==2);
+    NSMutableDictionary *refund=cycleFixture(@"2024-03-02",@"退款",card,@"",800);
+    refund[@"ref"]=feb[@"id"];TEST(saveRow(refund,NO));
+    NSDictionary *refunded=creditStatementOn(card,@"2024-03-02");
+    TEST(N(refunded[@"carry"])==10000&&N(refunded[@"remaining"])==14200&&N(refunded[@"unbilled"])==2000);
+    NSMutableDictionary *pay=cycleFixture(@"2024-03-04",@"还款",cash,card,12000);
+    pay[@"fee"]=@100;pay[@"coupon"]=@300;
+    linkPayment(pay,nil);
+    TEST(EQ(pay[@"statementID"],creditCycleID(@"2024-01-31"))&&saveRow(pay,NO));
+    NSDictionary *part=creditStatementOn(card,@"2024-03-05");
+    TEST(N(part[@"remaining"])==2000&&N(part[@"paid"])==2200&&!N(part[@"carry"])&&!N(part[@"overdue"]));
+    TEST(N(part[@"cycles"][1][@"paid"])==10000&&N(part[@"applied"][pay[@"id"]])==2200);
+    TEST(N(part[@"cycles"][1][@"applied"][pay[@"id"]])==10000&&cardPayments(card).count==1);
+    TEST(sum(ROWS,nil).out==17300&&budgetSpent(ROWS)==17300);
+    // Editing the day retargets a prepayment and recalculates all later periods.
+    NSMutableDictionary *moved=[pay mutableCopy];moved[@"date"]=@"2024-01-02 12:00:00";
+    linkPayment(moved,pay);TEST(saveRow(moved,NO));
+    TEST(!N(creditStatementOn(card,@"2024-01-31")[@"remaining"]));
+    TEST(N(creditStatementOn(card,@"2024-01-31")[@"surplus"])==2200);
+    TEST(saveRow(pay,NO));
+    NSString *error=nil;
+    TEST(trashRecord(pay,&error)&&N(creditStatementOn(card,@"2024-03-05")[@"remaining"])==14200);
+    TEST(restoreTrashRecord(trashRows().firstObject,&error)&&N(creditStatementOn(card,@"2024-03-05")[@"remaining"])==2000);
+    NSMutableDictionary *imported=cycleFixture(@"2024-03-06",@"还款",cash,card,5000);
+    imported[@"origin"]=@"qianji";TEST(saveRow(imported,NO));
+    NSDictionary *over=creditStatementOn(card,@"2024-03-07");
+    TEST(!N(over[@"remaining"])&&!N(over[@"unbilled"])&&N(over[@"surplus"])==1000);
+    TEST(!creditDueOn(card,@"2024-03-10")&&!creditReminderDates(card,@"2024-03-07").count);
+    TEST(saveRow(cycleFixture(@"2024-03-07",@"转账",card,cash,3200),NO));
+    TEST(saveRow(cycleFixture(@"2024-03-08",@"转账",cash,card,350),NO));
+    TEST(saveRow(cycleFixture(@"2024-03-09",@"收入",card,@"",120),NO));
+    TEST(N(creditStatementOn(card,@"2024-03-10")[@"unbilled"])==1730);
+    // Same-day overlap: January's debt is due on the leap day on which
+    // February's statement closes. Do not prefill the newly closed principal.
+    Book=blankBook();
+    NSDictionary *shortMonth=@{@"day":@31,@"dueDay":@31,@"automatic":@YES,@"notify":@YES};
+    TEST(configureAccount(card,(@{@"type":@4,@"statement":shortMonth}),@"")&&configureAccount(cash,@{@"type":@1},@"500"));
+    TEST(saveRow(jan,NO)&&saveRow(feb,NO));
+    NSString *due=@"2024-02-29",*now=@"2024-02-29 17:24:01";
+    TEST(shouldPresentCredit(due,0)&&outstandingCredit(card,creditPromptBill(card,due))==10000);
+    TEST(N(creditStatementOn(card,due)[@"remaining"])==15000);
+    NSDictionary *snapshot=Book;
+    TEST(postDuePayment(snapshot,due,card,cash,10001,now,NULL)&&Book==snapshot);
+    TEST(!postDuePayment(snapshot,due,card,cash,10000,now,NULL));
+    TEST(!creditDueOn(card,due)&&!todayCreditKeys(due).count&&N(creditStatementOn(card,due)[@"remaining"])==5000);
+    TEST(postDuePayment(snapshot,due,card,cash,10000,now,NULL)&&cardPayments(card).count==1);
+    TEST(setAccountRemoved(card,YES)&&!creditReminderDates(card,due).count);
+    TEST(setAccountRemoved(card,NO)&&creditReminderDates(card,due).count==1);
+    // Keeping the manually confirmed bill protects a later deletion of
+    // its payment without assigning it to the new automatic purchases.
+    Book=blankBook();
+    NSDictionary *legacy=@{@"day":@10,@"dueDay":@15,@"automatic":@YES,@"notify":@YES,@"automaticSince":@"2024-02-01",
+                             @"amount":@6000,@"since":@"2024-01-15",@"id":@"manual-01",@"due":@"2024-01-30"};
+    TEST(configureAccount(card,(@{@"type":@2,@"statement":legacy}),@"0")&&configureAccount(cash,@{@"type":@1},@"300"));
+    NSMutableDictionary *old=cycleFixture(@"2024-02-01",@"还款",cash,card,6000);old[@"statementID"]=@"manual-01";
+    NSMutableDictionary *cutover=cycleFixture(@"2024-02-01",@"支出",card,@"",2200);
+    TEST(saveRow(jan,NO)&&saveRow(old,NO)&&saveRow(cutover,NO));
+    NSDictionary *active=creditStatementOn(card,@"2024-02-12");
+    TEST(N(active[@"remaining"])==2200&&!N(active[@"paid"])&&N(active[@"cycles"][1][@"manual"]));
+    NSMutableDictionary *backdated=[old mutableCopy];backdated[@"date"]=@"2024-01-08 10:30:00";
+    linkPayment(backdated,old);TEST(!backdated[@"statementID"]);
+    TEST(trashRecord(old,&error));
+    active=creditStatementOn(card,@"2024-02-12");
+    TEST(N(active[@"remaining"])==8200&&N(active[@"overdue"])==6000&&N(active[@"carry"])==6000);
+    TEST(restoreTrashRecord(trashRows().firstObject,&error)&&N(creditStatementOn(card,@"2024-02-12")[@"remaining"])==2200);
+    Book=blankBook();
+    NSMutableDictionary *held=cycleFixture(@"2024-01-03",@"转账",card,cash,20000);
+    NSMutableDictionary *returned=cycleFixture(@"2024-02-20",@"转账",cash,card,20000);
+    held[@"savingsFlow"]=@1;returned[@"savingsFlow"]=@(-1);
+    TEST(commit((@{@"wallet":@{card:spec},@"rows":@[returned,held]})));
+    TEST(!N(creditStatementOn(card,@"2024-01-31")[@"remaining"]));
+    TEST(!N(creditStatementOn(card,@"2024-02-29")[@"surplus"]));
+    NSMutableDictionary *earlier=cycleFixture(@"2024-03-10",@"支出",card,@"",10000);
+    NSMutableDictionary *hydrated=cycleFixture(@"2024-03-10",@"支出",card,@"",8000);
+    hydrated[@"localID"]=@"before-import";
+    NSMutableDictionary *converted=[rule mutableCopy];
+    converted[@"automaticSince"]=@"2024-03-10";
+    converted[@"priorDayRows"]=@[earlier[@"id"],@"before-import"];
+    NSDictionary *after=@{@"type":@2,@"statement":converted};
+    NSDictionary *fresh=cycleFixture(@"2024-03-10",@"支出",card,@"",990);
+    TEST(commit((@{@"wallet":@{card:after},@"rows":@[earlier,hydrated,fresh,jan]})));
+    NSDictionary *changed=creditStatementOn(card,@"2024-03-31");
+    TEST(N(changed[@"remaining"])==990&&[changed[@"rows"] count]==1&&EQ(changed[@"start"],@"2024-03-10"));
+    TEST(commit((@{@"account":cash}))&&creditStatementOn(card,@"2024-03-31")==changed);
+    Book=blankBook();
+    puts("PASS: automatic credit cutoffs, actual payment allocation, late and partial settlement, refunds, imports, undo, trash and manual cutover");
+    return 0;
+}

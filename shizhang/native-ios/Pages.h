@@ -432,7 +432,8 @@ static char volumeObservation;
     if(b.tag==1){budgetPrompt(self);return;}
     NSMutableArray *opts=[accounts() mutableCopy];[opts insertObject:@"最近使用" atIndex:0];
     choices(self,@"默认账户",opts,text(Book[@"account"]).length?Book[@"account"]:@"最近使用",YES,^(NSString *a){
-        if(commit(@{@"account":EQ(a,@"最近使用")?@"":a}))[self reload];else notice(self,@"未保存账户",ReadError);
+        if(setDefaultEntryAccount(EQ(a,@"最近使用")?@"":a)){[self reload];refreshPage();feedback();}
+        else notice(self,@"未保存账户",ReadError?:@"账户已变化，请重新选择。");
     });
 }
 @end

@@ -36,18 +36,21 @@ static NSString *checkActualBalance(NSDictionary *snapshot,NSString *key,NSStrin
     if(known&&!delta)return @"账实相符，无需校准。";
     return nil;
 }
+static NSArray *historyWithAdjustment(NSDictionary *snapshot,NSString *key,NSString *date,RZBalanceCheck check){
+    NSDictionary *entry=@{@"id":[[NSUUID UUID] UUIDString],@"date":date,@"account":key,
+        @"known":@(check.known),@"credit":@(check.credit),@"before":@(check.before),
+        @"after":@(check.after),@"delta":@(check.delta)};
+    return [arrayOrEmpty(snapshot[@"adjustments"]) arrayByAddingObject:entry];
+}
 static NSString *postAdjustment(NSDictionary *snapshot,NSString *key,NSString *input,BOOL surplus,NSString *date){
     RZBalanceCheck check;
     NSString *issue=checkActualBalance(snapshot,key,input,surplus,&check);
     if(issue)return issue;
     if(!validLedgerStamp(date))return @"请核对校准时间。";
-    NSDictionary *entry=@{@"id":[[NSUUID UUID] UUIDString],@"date":date,@"account":key,
-        @"known":@(check.known),@"credit":@(check.credit),@"before":@(check.before),
-        @"after":@(check.after),@"delta":@(check.delta)};
     NSString *field=check.credit?@"debtBases":@"balances";
     NSMutableDictionary *bases=[dictOrEmpty(snapshot[field]) mutableCopy];
     bases[key]=@(check.base);
-    NSArray *history=[arrayOrEmpty(snapshot[@"adjustments"]) arrayByAddingObject:entry];
+    NSArray *history=historyWithAdjustment(snapshot,key,date,check);
     NSMutableDictionary *patch=[@{field:bases,@"adjustments":history} mutableCopy];
     // An imported account may otherwise disappear when its last row is removed.
     if(!dictOrEmpty(snapshot[@"wallet"])[key]){

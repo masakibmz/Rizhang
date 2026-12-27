@@ -29,15 +29,17 @@ static void warmDisplayIndexes(void){
     if(Demo||list.count<RZWarmRowThreshold||(scheduled==list&&excluded==removed))return;
     if(!queue){queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;}
     scheduled=list;excluded=removed;
-    BOOL needAccounts=accountRows!=list,needCatalog=catalogRows!=list;
+    BOOL needAccounts=accountRows!=list,needCatalog=catalogRows!=list,needSavings=savingsRows!=list;
     [queue cancelAllOperations];
     [queue addOperationWithBlock:^{
         @autoreleasepool{
             NSDictionary *accounts=needAccounts?buildAccountIndex(list):nil;
+            NSDictionary *reserves=needSavings?buildSavingsIndex(list):nil;
             NSDictionary *picks=buildEntryHistory(list,arrayOrEmpty(removed));
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
                 if(ROWS!=list)return;
                 if(accounts&&accountRows!=list){cachedAccounts=accounts;accountRows=list;}
+                if(reserves&&savingsRows!=list){cachedSavings=reserves;savingsRows=list;}
                 if(removed==Book[@"removedAccounts"]){
                     cachedHistory=picks;historyRows=list;historyRemoved=removed;
                 }
@@ -179,7 +181,7 @@ static LedgerTabs *makeTabs(void){
 @implementation LedgerDelegate @end
 @interface LedgerSceneDelegate : UIResponder <UIWindowSceneDelegate>{
     long activity;
-    NSString *checkedDay;
+    NSString *checkedDay,*billingDay;
 }
 @property(strong) UIWindow *window;
 @end
@@ -197,11 +199,30 @@ static LedgerTabs *makeTabs(void){
     RZTodayCredit *prompt=[RZTodayCredit new];prompt->day=day;
     showSheet(Tabs,prompt);
 }
+- (void)rollBillingDay:(NSNumber *)token{
+    if(N(token)!=activity||Tabs.selectedIndex!=RZWalletTab)return;
+    LedgerWallet *wallet=screens[RZWalletTab];
+    if(![wallet refreshClosingDate:billingDay]){
+        [self performSelector:@selector(rollBillingDay:) withObject:token afterDelay:.5];return;
+    }
+    UIViewController *shown=Tabs.presentedViewController;
+    while(shown){
+        if([shown isKindOfClass:[UINavigationController class]]){
+            UIViewController *page=((UINavigationController *)shown).topViewController;
+            if([page isKindOfClass:[RZCreditSheet class]]||[page isKindOfClass:[RZWorthSheet class]])
+                [(LedgerScreen *)page reload];
+        }
+        shown=shown.presentedViewController;
+    }
+}
 - (void)runPlans:(NSNumber *)token{
     if(N(token)!=activity||Demo)return;
     NSString *now=stamp([NSDate date]);
     if(!EQ(checkedDay,prefix(now,10))){
         checkedDay=prefix(now,10);
+        if(!EQ(billingDay,checkedDay)){
+            billingDay=checkedDay;refreshCreditReminders();[self rollBillingDay:token];
+        }
         [self performSelector:@selector(checkCredit:) withObject:token afterDelay:.45];
     }
     double delay=hi(1,60-N(piece(now,17,2)));
@@ -247,7 +268,7 @@ static LedgerTabs *makeTabs(void){
     applyMode();Tabs=makeTabs();
     self.window.rootViewController=Tabs;
     [self.window makeKeyAndVisible];
-    if(!Demo){creditScheduleChanged=refreshCreditReminders;refreshCreditReminders();}
+    if(!Demo){billingDay=today();creditScheduleChanged=refreshCreditReminders;refreshCreditReminders();}
     if(!personalized){
         NSString *warning=@"部分初始待还金额未能安全匹配或写入。请在钱包中核对账户名称和实际待还。";
         notice(Tabs,@"请核对账户",claimNotice?F(@"%@\n%@",warning,claimNotice):warning);

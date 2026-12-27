@@ -102,6 +102,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     long accumulator;
     BOOL editing,accountPicked;
     NSString *originalTime;
+    NSDictionary *repaySuggestion;
     UISegmentedControl *mode;
     UITextField *note;
     UILabel *amount;
@@ -180,6 +181,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     if(scroll.contentSize.height!=h)scroll.contentSize=(CGSize){width,h};
     if(h<=height||offset>0)placeScroll(scroll,offset);
 }
+- (void)clearRepaymentSuggestion{
+    if(!repaySuggestion)return;
+    repaySuggestion=nil;digits=@"";item[@"amount"]=@0;
+    [self updateAmount];
+}
 - (void)switchType{
     NSInteger n=mode.selectedSegmentIndex;
     NSArray *kinds=entryKinds();
@@ -189,6 +195,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     BOOL returning=drafts[target]!=nil;
     NSString *fallback=returning||n==3?nil:n==2?categoriesFor(@"转账").firstObject:defaultCategory(n==1);
     if(!entrySwitch(item,drafts,target,fallback,&accountPicked))return;
+    [self clearRepaymentSuggestion];
     if(!returning)[self suggestAccount];
     feedback();
     [self updateCaption];[self drawBody];[self updateTools];
@@ -196,7 +203,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 }
 - (void)suggestAccount{
     if(!editing&&!accountPicked&&!moveRow(item)&&!EQ(item[@"type"],@"退款"))
-        item[@"from"]=recentAccount(item[@"type"],item[@"category"],item[@"sub"]);
+        item[@"from"]=entryAccount(item[@"type"],item[@"category"],item[@"sub"]);
 }
 - (void)updateAmount{
     NSString *s=digits.length?digits:@"0";
@@ -215,6 +222,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     captionText.frame=box(r.icon+8,0,r.name,h);
     caret.frame=box(r.caret,0,14,h);
     amount.frame=box(layout.pad+r.amountX,top,layout.w-r.amountX,h);
+    if(EQ(item[@"type"],@"还款")&&[body isKindOfClass:[RZTransferAccounts class]])
+        [(RZTransferAccounts *)body updatePayment:[self result] draft:item prefilled:repaySuggestion!=nil];
 }
 - (void)updateCaption{
     BOOL dropdown=!moveRow(item)&&!EQ(item[@"type"],@"退款");
@@ -305,7 +314,9 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
         accountsView.physical=savingsPhysical;
         surfaceStyle(accountsView,lo(RZRadiusCard,w*.062));
         [scroll addSubview:accountsView];body=accountsView;
-        [accountsView configure:item upward:transferUpward target:self];return;
+        [accountsView configure:item upward:transferUpward target:self];
+        if(EQ(item[@"type"],@"还款"))[accountsView updatePayment:[self result] draft:item prefilled:repaySuggestion!=nil];
+        return;
     }
     body=block(scroll,frame,PAPER,lo(RZRadiusCard,w*.062));
     if(EQ(item[@"type"],@"退款")){
@@ -351,7 +362,9 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 - (void)pickDate:(UIButton *)button{
     [self endNote];
     entryPicker(self,item[@"date"],button.tag==2,^(NSString *picked){
-        self->item[@"date"]=picked;[self updateTools];
+        self->item[@"date"]=picked;
+        if(self->repaySuggestion&&!EQ(self->repaySuggestion[@"date"],prefix(picked,10)))[self clearRepaymentSuggestion];
+        [self updateTools];
     });
 }
 - (void)draw{
@@ -403,6 +416,7 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     choices(self,title,opts,item[key],YES,^(NSString *s){
        Choice apply=^(NSString *a){
            entryChooseAccount(self->item,key,a);
+           if(self->repaySuggestion&&!EQ(self->repaySuggestion[@"to"],self->item[@"to"]))[self clearRepaymentSuggestion];
            if(incoming||!EQ(self->item[@"type"],@"转账"))self->accountPicked=YES;
            if(moveRow(self->item))[self drawBody];else [self updateTools];
        };
@@ -512,7 +526,16 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
         NSString *k=EQ(v,@"二级分类")?@"sub":EQ(v,@"手续费")?@"fee":EQ(v,@"优惠券")?@"coupon":@"tags";
         BOOL num=EQ(k,@"coupon")||EQ(k,@"fee");
         inputText(self,num?F(@"%@金额（记账金额填实付）",v):v,num?decimal(N(self->item[k])):self->item[k],num,^(NSString *value){
-            if(num){long n=parseAmount(value);if(n<0){notice(self,@"请输入正确的金额",nil);return;}self->item[k]=@(n);}
+            if(num){
+                long n=parseAmount(value);
+                if(n<0){notice(self,@"请输入正确的金额",nil);return;}
+                if(self->repaySuggestion&&EQ(k,@"fee")){
+                    NSInteger total=suggestedDebit(self->repaySuggestion,n,N(self->item[@"coupon"]));
+                    if(!total){notice(self,@"请核对含手续费的实付金额",nil);return;}
+                    self->item[@"amount"]=@(total);self->digits=decimal(total);
+                }
+                self->item[k]=@(n);[self updateAmount];
+            }
             else self->item[k]=value;
         });
     });
@@ -536,6 +559,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 - (void)pressKey:(NSString *)k{
     [note resignFirstResponder];
     if(EQ(k,@"完成")){[self save];return;}
+    if(repaySuggestion){
+        // Treat the prefill like selected text. Typing replaces it in one tap.
+        if(EQ(k,@"+")||EQ(k,@"−"))repaySuggestion=nil;
+        else [self clearRepaymentSuggestion];
+    }
     if(EQ(k,@"删除")){
         if(digits.length)digits=prefix(digits,digits.length-1);
         else if(op){digits=decimal(accumulator);op=nil;}
@@ -554,11 +582,18 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
 - (void)altAccount{[self account:nil];}
 - (void)save{
     if(committed)return;
+    if(!currentRepaymentSuggestion(repaySuggestion,item)){
+        [self clearRepaymentSuggestion];
+        notice(self,@"请重新核对还款",@"账期、还款金额或日期已变化。已清除预填金额，请按实际还款重新输入。");return;
+    }
     if(photoRequest.busy){notice(self,@"正在处理图片",@"请稍等片刻再保存。");return;}
     long n=[self result];
     if(n<1||n>999999999999||N(item[@"fee"])>n+N(item[@"coupon"])){notice(self,@"请核对金额和手续费",nil);return;}
     if(moveRow(item)){
         BOOL repay=EQ(item[@"type"],@"还款");
+        if(repay&&n+N(item[@"coupon"])-N(item[@"fee"])<=0){
+            notice(self,@"还款到账金额须大于零",@"请核对实付金额和手续费。");return;
+        }
         if(!text(item[@"from"]).length||!text(item[@"to"]).length){
             notice(self,repay?@"请先选择付款账户和还款账户":@"请选择转出和转入账户",nil);return;
         }
@@ -624,11 +659,17 @@ static void openEntry(UIViewController *vc,NSDictionary *record){
     Entry *entry=[Entry new];entry->item=[record mutableCopy];entry->editing=record!=nil;
     showSheet(vc,entry);
 }
-static void openRepayment(UIViewController *vc,NSString *recipient){
+static void openCycleRepayment(UIViewController *vc,NSString *recipient,NSDictionary *bill){
+    if(vc.presentedViewController)return;
+    if(!recipient.length||accountRemoved(recipient)||!creditType(accountKind(recipient))){
+        notice(vc,@"账户已变化",@"请重新打开信用账户。");return;
+    }
     [saveConfirmation expire];
-    Entry *entry=[Entry new];
-    entry->item=newRow();
-    prepareRepayment(entry->item,recipient,@"");
+    Entry *entry=[Entry new];entry->item=newRow();
+    entry->repaySuggestion=suggestRepayment(entry->item,recipient,bill);
+    if(!currentRepaymentSuggestion(entry->repaySuggestion,entry->item)){
+        notice(vc,@"账期已更新",@"请重新打开账户核对当前应还。");return;
+    }
     showSheet(vc,entry);
 }
 @protocol RZRecordClosing

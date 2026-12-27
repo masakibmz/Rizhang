@@ -247,7 +247,24 @@ static NSDictionary *followLinkedParent(NSDictionary *row,NSDictionary *links){
     NSMutableDictionary *copy=[row mutableCopy];copy[@"ref"]=next;
     return [copy copy];
 }
-static NSArray *combineRows(NSDictionary *plan,NSArray *prior,BOOL changed,BOOL overwrite){
+// A same-ID update can revise a repayment without losing its local identity.
+// Never infer a new link from the amount, recipient or date of an import.
+static BOOL keepPaymentLink(NSDictionary *old,NSDictionary *incoming,NSDictionary *wallet){
+    NSString *uid=text(old[@"statementID"]),*key=text(old[@"to"]);
+    if(!uid.length||!key.length||!EQ(old[@"type"],@"还款")||!EQ(incoming[@"type"],@"还款")||
+       !EQ(key,incoming[@"to"]))return NO;
+    NSString *day=prefix(incoming[@"date"],10);
+    if(EQ(day,prefix(old[@"date"],10)))return YES;
+    // Automatic periods are recomputed from the posting date. Only the
+    // same explicitly confirmed manual period can carry across dates.
+    if([uid hasPrefix:@"auto:"])return NO;
+    NSDictionary *spec=wallet[key];
+    NSDictionary *bill=[spec isKindOfClass:[NSDictionary class]]?spec[@"statement"]:nil;
+    if(![bill isKindOfClass:[NSDictionary class]]||!EQ(uid,text(bill[@"id"]))||
+       !validWalletDay(bill[@"since"])||[day compare:bill[@"since"]]<0)return NO;
+    return !N(bill[@"automatic"])||[day compare:text(bill[@"automaticSince"])]<=0;
+}
+static NSArray *combineRowsWithWallet(NSDictionary *plan,NSArray *prior,NSDictionary *wallet,BOOL changed,BOOL overwrite){
     if(!canSync(plan))return nil;
     NSMutableDictionary *replace=[NSMutableDictionary new];
     if(changed)for(NSDictionary *r in plan[@"updates"])replace[r[@"id"]]=r;
@@ -266,13 +283,18 @@ static NSArray *combineRows(NSDictionary *plan,NSArray *prior,BOOL changed,BOOL 
             if(!r[@"source"]&&EQ(r[@"origin"],@"qianji")){
                 NSMutableDictionary *copy=[r mutableCopy];copy[@"source"]=incoming[@"source"];value=copy;
             }
-        }else if(incoming&&r[@"receiptPhotos"]){
+        }else if(incoming&&(r[@"receiptPhotos"]||r[@"localID"]||r[@"statementID"])){
             NSMutableDictionary *copy=[incoming mutableCopy];
-            copy[@"receiptPhotos"]=r[@"receiptPhotos"];value=copy;
+            for(NSString *key in @[@"receiptPhotos",@"localID",@"localTime"])if(r[key])copy[key]=r[key];
+            if(keepPaymentLink(r,incoming,wallet))copy[@"statementID"]=r[@"statementID"];
+            value=[copy copy];
         }else if(incoming)value=incoming;
         [rows addObject:followLinkedParent(value,links)];
     }
     return sortedRows(rows);
+}
+static NSArray *combineRows(NSDictionary *plan,NSArray *prior,BOOL changed,BOOL overwrite){
+    return combineRowsWithWallet(plan,prior,nil,changed,overwrite);
 }
 static BOOL reconciles(NSDictionary *plan,NSArray *merged,NSInteger priorCount,BOOL changed,BOOL overwrite){
     if(!canSync(plan)||merged.count!=(NSUInteger)priorCount+[plan[@"rows"] count])return NO;
@@ -306,7 +328,7 @@ static BOOL reconciles(NSDictionary *plan,NSArray *merged,NSInteger priorCount,B
 
 static NSDictionary *mergePatch(NSDictionary *plan,NSDictionary *snapshot,NSString *file,BOOL changed,BOOL overwrite){
     NSArray *prior=snapshot[@"rows"];
-    NSArray *merged=combineRows(plan,prior,changed,overwrite);
+    NSArray *merged=combineRowsWithWallet(plan,prior,snapshot[@"wallet"],changed,overwrite);
     if(!merged||!reconciles(plan,merged,prior.count,changed,overwrite))return nil;
     NSUInteger fresh=[(NSArray *)plan[@"rows"] count];
     NSInteger updates=updateCount(plan,changed,overwrite);

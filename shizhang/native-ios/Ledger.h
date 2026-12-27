@@ -177,11 +177,12 @@ static NSMutableDictionary *newRow(void){
     return [@{@"id":[[NSUUID UUID] UUIDString],@"origin":@"local",@"type":@"支出",@"date":stamp([NSDate date]),@"amount":@0,@"category":@"餐饮",@"sub":@"",@"from":@"",@"to":@"",@"note":@"",@"flag":@"",@"fee":@0,@"coupon":@0,@"tags":@"",@"image":@"",@"ref":@""} mutableCopy];
 }
 #import "ReconcileValidation.h"
+#import "WalletValidation.h"
 static BOOL validBook(id b){
     if(![b isKindOfClass:[NSDictionary class]]||!EQ(text(b[@"format"]),@"shizhang-v1")||![b[@"rows"] isKindOfClass:[NSArray class]]
        ||![b[@"revision"] isKindOfClass:[NSNumber class]]||![b[@"budget"] isKindOfClass:[NSNumber class]]||![b[@"history"] isKindOfClass:[NSArray class]]
        ||![b[@"balances"] isKindOfClass:[NSDictionary class]]||![b[@"account"] isKindOfClass:[NSString class]]||![@[@"auto",@"light",@"dark"] containsObject:b[@"theme"]])return NO;
-    if(!validAdjustments(b[@"adjustments"]))return NO;
+    if(!validAdjustments(b[@"adjustments"])||!validWalletFields(b))return NO;
     if(b[@"trash"]&&![b[@"trash"] isKindOfClass:[NSArray class]])return NO;
     // These fields are absent on older builds. Validate optional state
     // before treating an imported backup as a source of automatic plans.

@@ -18,7 +18,7 @@ static BOOL backupDue(NSInteger days,NSInteger now,NSInteger saved,NSInteger fai
 static BOOL hasBackupContent(NSDictionary *snapshot){
     for(NSString *key in @[@"rows",@"trash",@"adjustments",@"wallet",@"balances",@"debtBases",@"history",
                             @"savingGoals",@"savingPlans",@"savingJournal",@"categoryPrefs",@"extraCats",@"extraItems",
-                            @"removedAccounts",@"pendingExpenses",@"cardOrder",@"myGames"]){
+                            @"removedAccounts",@"pendingExpenses",@"cardOrder",@"myGames",@"hiddenCards",@"worthExcluded"]){
         id value=snapshot[key];
         if([value respondsToSelector:@selector(count)]&&[value count])return YES;
     }

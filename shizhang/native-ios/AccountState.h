@@ -44,33 +44,61 @@ static NSString *upcomingDueDate(NSString *date,long day){
     NSString *due=monthDate(date,0,day);
     return civilDay(due)<civilDay(date)?monthDate(date,1,day):due;
 }
-static NSDictionary *creditStatement(NSString *key){
-    if(!key.length||!creditType(accountKind(key)))return nil;
-    return dictOrEmpty(accountInfo(key)[@"statement"]);
-}
-static long outstandingCredit(NSString *key,NSDictionary *bill){
-    long value=N(bill[@"amount"]);NSString *cycle=text(bill[@"id"]);
-    if(!cycle.length||!value)return value;
-    for(NSDictionary *r in rowsForAccount(key))if(EQ(r[@"type"],@"还款")&&EQ(r[@"to"],key)&&EQ(r[@"statementID"],cycle)){
-        value-=balanceChange(r,key);
-        if(value<=0)return 0;
+#import "CreditCycle.h"
+static NSInteger outstandingCredit(NSString *key,NSDictionary *bill){
+    if(automaticCredit(bill)){
+        if(!bill[@"remaining"])bill=creditStatement(key);
+        return N(bill[@"remaining"]);
     }
-    return value;
+    NSInteger value=N(bill[@"amount"]);NSString *cycle=text(bill[@"id"]);
+    if(!cycle.length||!value||!key.length)return value;
+    // A manual bill only accepts explicitly linked payments. Reuse the
+    // posted totals while browsing cards and preflighting a repayment.
+    static __weak NSArray *source;
+    static NSMutableDictionary *totals;
+    if(!totals||source!=ROWS){source=ROWS;totals=[NSMutableDictionary new];}
+    if(!totals[key]){
+        NSMutableDictionary *byID=[NSMutableDictionary new];
+        for(NSDictionary *r in rowsForAccount(key)){
+            NSString *uid=text(r[@"statementID"]);
+            if(!uid.length||!EQ(r[@"type"],@"还款")||!EQ(r[@"to"],key))continue;
+            NSInteger arrived=balanceChange(r,key);
+            if(arrived>0)addCount(byID,uid,arrived);
+        }
+        totals[key]=byID;
+    }
+    NSInteger paid=N(totals[key][cycle]);
+    return paid<value?value-paid:0;
 }
 static void linkPayment(NSMutableDictionary *row,NSDictionary *previous){
     if(!EQ(row[@"type"],@"还款")){
         [row removeObjectForKey:@"statementID"];return;
     }
-    NSString *key=row[@"to"];
-    if(EQ(previous[@"type"],@"还款")&&EQ(previous[@"to"],key))return;
+    NSString *key=text(row[@"to"]),*date=prefix(text(row[@"date"]),10);
+    BOOL same=EQ(previous[@"type"],@"还款")&&EQ(previous[@"to"],key);
+    NSDictionary *raw=key.length&&creditType(accountKind(key))?dictOrEmpty(accountInfo(key)[@"statement"]):nil;
+    if(automaticRule(raw)){
+        // Never consume a repayment previously assigned to a manual bill.
+        if(same&&manualPaymentLink(previous)&&text(raw[@"automaticSince"]).length){
+            if(EQ(previous[@"statementID"],raw[@"id"])&&[date compare:text(raw[@"since"])]<0)
+                [row removeObjectForKey:@"statementID"];
+            else row[@"statementID"]=previous[@"statementID"];
+            return;
+        }
+        [row removeObjectForKey:@"statementID"];
+        if(!validWalletDay(date)||[date compare:text(raw[@"automaticSince"])]<0)return;
+        NSDictionary *bill=previous?buildCreditStatement(key,raw,date,previous[@"id"],rowsForAccount(key)):creditStatementOn(key,date);
+        row[@"statementID"]=N(bill[@"remaining"])?bill[@"id"]:creditCycleID(bill[@"unbilledEnd"]);
+        return;
+    }
+    if(same&&EQ(previous[@"date"],row[@"date"]))return;
     [row removeObjectForKey:@"statementID"];
-    NSDictionary *bill=creditStatement(key);
-    if(!text(bill[@"id"]).length||!N(bill[@"amount"]))return;
-    if([prefix(row[@"date"],10) compare:text(bill[@"since"])]<0)return;
-    row[@"statementID"]=bill[@"id"];
+    if(!text(raw[@"id"]).length||!N(raw[@"amount"])||[date compare:text(raw[@"since"])]<0)return;
+    if(same&&EQ(previous[@"origin"],@"qianji")&&!text(previous[@"statementID"]).length)return;
+    row[@"statementID"]=raw[@"id"];
 }
 static NSString *creditDueCaption(NSDictionary *bill,NSString *date){
-    NSString *due=text(bill[@"due"]);if(!due.length)return @"未设置还款日";
+    NSString *due=text(bill[@"due"]);if(!validWalletDay(due))return @"未设置还款日";
     long left=civilDay(due)-civilDay(date);
     if(left<0)return F(@"已过还款日 %ld 天",-left);
     if(!left)return @"今天还款";
@@ -87,4 +115,26 @@ static NSString *creditReminderDate(NSString *due,long advance){
 static BOOL creditReminderNeeded(NSString *key,NSDictionary *bill){
     return !accountRemoved(key)&&N(bill[@"notify"])&&text(bill[@"id"]).length&&
         text(bill[@"due"]).length==10&&outstandingCredit(key,bill)>0;
+}
+// Build future due dates once per refresh. Unbilled spending can close
+// while the application is suspended, before another launch is possible.
+static NSArray *creditReminderDates(NSString *key,NSString *date){
+    NSDictionary *bill=creditStatementOn(key,date);
+    if(accountRemoved(key)||!N(bill[@"notify"]))return [NSArray array];
+    if(!automaticCredit(bill)){
+        if(creditReminderNeeded(key,bill)&&validWalletDay(bill[@"due"])&&[bill[@"due"] compare:date]>=0)
+            return @[bill[@"due"]];
+        return [NSArray array];
+    }
+    NSMutableArray *dates=[NSMutableArray new];
+    for(NSDictionary *cycle in bill[@"cycles"]){
+        NSString *due=cycle[@"due"];
+        if([due compare:date]<0)break;
+        if(N(cycle[@"remaining"])&&![dates containsObject:due])[dates addObject:due];
+    }
+    if(N(bill[@"unbilled"])){
+        NSString *due=creditCycleDue(bill[@"unbilledEnd"],N(bill[@"dueDay"]));
+        if(validWalletDay(due)&&![dates containsObject:due])[dates addObject:due];
+    }
+    return dates;
 }

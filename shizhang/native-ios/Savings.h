@@ -9,20 +9,24 @@ static NSInteger reserveChange(NSDictionary *row){
 }
 static NSString *reserveOrigin(NSDictionary *r){return r[reserveChange(r)>0?@"from":@"to"];}
 static NSString *reserveDestination(NSDictionary *r){return r[reserveChange(r)>0?@"to":@"from"];}
-static NSDictionary *savingsIndex(void){
-    static NSArray *source;
-    static NSDictionary *index;
-    if(source==ROWS&&index)return index;
+static __weak NSArray *savingsRows;
+static NSDictionary *cachedSavings;
+static NSDictionary *buildSavingsIndex(NSArray *rows){
     NSMutableDictionary *at=[NSMutableDictionary new],*inside=[NSMutableDictionary new],*pairs=[NSMutableDictionary new];
-    for(NSDictionary *r in ROWS){
+    for(NSDictionary *r in rows){
         NSInteger amount=reserveChange(r);if(!amount)continue;
         NSString *a=reserveOrigin(r),*b=reserveDestination(r);
         if(!a.length||!b.length||EQ(a,b))continue;
         addCount(at,a,amount);addCount(inside,b,amount);
         addCount(bucket(pairs,b),a,amount);
     }
-    index=@{@"at":at,@"in":inside,@"pairs":pairs};source=ROWS;
-    return index;
+    return @{@"at":at,@"in":inside,@"pairs":pairs};
+}
+static NSDictionary *savingsIndex(void){
+    if(!cachedSavings||savingsRows!=ROWS||!ROWS){
+        savingsRows=ROWS;cachedSavings=buildSavingsIndex(ROWS);
+    }
+    return cachedSavings;
 }
 static NSInteger legacySavedAt(NSString *key){return key.length?N(savingsIndex()[@"at"][key]):0;}
 static NSInteger savedAt(NSString *key){return legacySavedAt(key)+goalHeld(key);}
