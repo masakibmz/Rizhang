@@ -1,35 +1,43 @@
 package app.shizhang.pocketledger
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.*
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.*
-import java.time.*
+import androidx.compose.ui.unit.toSize
 import kotlin.math.*
-import kotlinx.coroutines.*
 
-internal class RecordAnchors(val ticket: Boolean) {
+internal class RecordAnchors {
     val views = arrayOfNulls<LayoutCoordinates>(3)
 
     fun frames(): List<Rect>? =
-        views.map { if (it?.isAttached == true) it.boundsInRoot() else return null }
+        views.map {
+            if (it?.isAttached != true || it.size.width == 0 || it.size.height == 0) return null
+            // A partially visible row still has a full-sized line of text.
+            Rect(it.positionInRoot(), it.size.toSize())
+        }
 }
 
-internal data class RecordSource(val anchor: RecordAnchors, val start: List<Rect>)
+internal class RecordSource(val anchor: RecordAnchors, val start: List<Rect>) {
+    var panel: LayoutCoordinates? = null
+    val targets = RecordAnchors()
+    val layers = arrayOfNulls<GraphicsLayer>(3)
+
+    // Measure inside the sheet so its entrance translation never enters the destination.
+    fun destination(index: Int, top: Float): Rect? {
+        val parent = panel?.takeIf { it.isAttached } ?: return null
+        val child = targets.views[index]?.takeIf { it.isAttached } ?: return null
+        val offset = parent.localPositionOf(child, Offset.Zero)
+        return Rect(offset + Offset(0f, top), child.size.toSize())
+    }
+}
 
 internal fun RzState.openRecord(row: Bill, anchors: RecordAnchors) {
     val frames = anchors.frames()
@@ -67,74 +75,70 @@ internal fun elementCenter(a: Offset, b: Offset, p: Float, index: Int, d: Float)
     )
 }
 
+// Record the actual detail elements. The moving and resting glyphs have the exact
+// same font, baseline, fitted size and constraints, even with system font scaling.
 @Composable
-internal fun BoxScope.RecordFlight(page: Route, source: RecordSource) {
-    val b = bk
-    val row = b.byId[page.key] ?: return
-    val c = pal
-    val d = LocalDensity.current.density
-    val finished by remember(page) { derivedStateOf { page.progress >= 1f || page.progress <= 0f } }
-    if (finished) return
-    BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-        val y = page.topY + 81 * d
-        val w = constraints.maxWidth.toFloat()
-        val sign = if (row.move || b.hidden) "" else if (row.credit) "+" else "−"
-        for (i in 0..2) {
+internal fun Modifier.recordTarget(page: Route, index: Int): Modifier {
+    val source = page.item as? RecordSource ?: return this
+    if (!motion.full) return this
+    val layer = rememberGraphicsLayer()
+    val atRest by remember(page) { derivedStateOf { page.progress >= 1f } }
+    return onGloballyPositioned {
+            source.targets.views[index] = it
+            source.layers[index] = layer
+        }
+        .drawWithContent {
+            if (atRest) drawContent() else layer.record { this@drawWithContent.drawContent() }
+        }
+}
+
+internal fun recordScale(start: Rect, goal: Rect, index: Int): Float {
+    val height = start.height / max(1f, goal.height)
+    return if (index == 2) height else min(height, start.width / max(1f, goal.width))
+}
+
+internal fun recordOrigin(start: Rect, goal: Rect, index: Int, scale: Float): Offset =
+    // Keep the trailing digits anchored when the compact sign changes to a currency prefix.
+    if (index == 2) Offset(start.right - goal.width * scale / 2, start.center.y) else start.center
+
+internal fun fieldsOffset(from: Float, to: Float, p: Float, density: Float): Float {
+    val remaining = 1f - fraction((p - .23f) / .77f)
+    return max(35f * density * remaining * remaining, (from - to) * (1f - p))
+}
+
+@Composable
+internal fun Modifier.recordFields(page: Route): Modifier {
+    val source = page.item as? RecordSource ?: return this
+    if (!motion.full) return this
+    return graphicsLayer {
+        val p = page.progress
+        alpha = fraction((p - .23f) / .77f)
+        if (p < 1f) {
+            val from = source.start[2].center.y
+            val to = source.destination(2, page.topY)?.center?.y ?: from
+            translationY = fieldsOffset(from, to, p, density)
+        } else translationY = 0f
+    }
+}
+
+@Composable
+internal fun RecordFlight(page: Route, source: RecordSource) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+        val p = page.progress
+        if (p <= 0f || p >= 1f) return@Canvas
+        for (i in source.start.indices) {
+            val layer = source.layers[i] ?: continue
+            val goal = source.destination(i, page.topY) ?: continue
             val r = source.start[i]
-            val goal =
-                Offset(
-                    w / 2,
-                    y +
-                        d *
-                            when (i) {
-                                0 -> 28
-                                1 -> 81
-                                else -> 125
-                            },
-                )
-            val targetW = if (i == 0) 56 * d else max(1f, w - 72 * d)
-            val targetH = (if (i == 0) 56 else if (i == 1) 27 else 48) * d
-            val base = if (i == 2) 42f else if (i == 1) 22f else 56f
-            val scaleStart = (r.height / (base * d)).coerceIn(.25f, 1.4f)
-            val start =
-                if (i == 1)
-                    Offset(
-                        r.left + min(r.width, b.label(row).length * r.height * .8f) / 2,
-                        r.center.y,
-                    )
-                else r.center
-            val cell =
-                Modifier.size((targetW / d).dp, (targetH / d).dp).graphicsLayer {
-                    val p = page.progress
-                    val at = elementCenter(start, goal, p, i, d)
-                    translationX = at.x - size.width * .5f
-                    translationY = at.y - size.height * .5f
-                    scaleX = mix(scaleStart, 1f, p)
-                    scaleY = scaleX
-                }
-            when (i) {
-                0 -> Tile(row.label, 56, row.category, cell)
-                1 ->
-                    Box(cell, contentAlignment = Alignment.Center) {
-                        FitLabel(b.label(row), 18, c.ink, Bold)
-                    }
-                else ->
-                    Box(cell, contentAlignment = Alignment.Center) {
-                        // Keep the digits on a single baseline. Only the prefix changes.
-                        val detail by remember(page) { derivedStateOf { page.progress > .5f } }
-                        val amount =
-                            if (detail) money(row.amount, b.hidden)
-                            else sign + money(row.amount, b.hidden, source.anchor.ticket)
-                        AmountText(
-                            amount,
-                            36,
-                            c.bill(row),
-                            Bold,
-                            Modifier.graphicsLayer {
-                                alpha = .85f + .15f * min(1f, abs(page.progress - .5f) * 10f)
-                            },
-                        )
-                    }
+            val ratio = recordScale(r, goal, i)
+            val start = recordOrigin(r, goal, i, ratio)
+            val at = elementCenter(start, goal.center, p, i, density)
+            val factor = mix(ratio, 1f, p)
+            withTransform({
+                translate(at.x - goal.width / 2, at.y - goal.height / 2)
+                scale(factor, factor, Offset(goal.width / 2, goal.height / 2))
+            }) {
+                drawLayer(layer)
             }
         }
     }

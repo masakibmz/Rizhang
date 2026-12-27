@@ -251,19 +251,26 @@ fun BillDetail(id: String) {
     }
     SheetPage("账单详情", "编辑", { s.entry(Draft(r, true)) }) {
         val page = LocalRoute.current
-        val full = motion.full
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp).graphicsLayer {
-                if (full && page.item is RecordSource) alpha = if (page.progress >= 1f) 1f else 0f
-            },
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Tile(r.label, 56, r.category)
+            Tile(r.label, 56, r.category, Modifier.recordTarget(page, 0))
             Gap(9)
-            T(b.label(r), 18, pal.ink, Bold)
+            T(b.label(r), 18, pal.ink, Bold, Modifier.recordTarget(page, 1))
             Gap(4)
-            Amount(r.amount, 36, pal.bill(r), weight = Heavy)
+            Amount(r.amount, 36, pal.bill(r), Modifier.recordTarget(page, 2), weight = Heavy)
         }
+        BillFields(r, Modifier.fillMaxWidth().recordFields(page))
+    }
+}
+
+@Composable
+private fun BillFields(r: Bill, modifier: Modifier) {
+    val s = rz
+    val b = bk
+    val id = r.id
+    Column(modifier) {
         if (r.type == "支出") {
             val remaining = r.amount - b.refunded(id)
             if (remaining > 0) {

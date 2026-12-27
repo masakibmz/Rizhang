@@ -310,7 +310,7 @@ private fun DatePager(calendar: Boolean, day: LocalDate) {
         }
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = x * size.width }) {
-            HomeScreen(calendar, day)
+            HomeScreen(calendar, day, settled = direction == 0)
         }
         if (direction != 0 && level.full)
             CompositionLocalProvider(LocalFlight provides null) {

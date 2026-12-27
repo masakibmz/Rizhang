@@ -79,6 +79,11 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                 mutableFloatStateOf(if (s.newCard in names && level.full) 0f else 1f)
             }
         var held by remember(names) { mutableIntStateOf(-1) }
+        val settled by
+            remember(names, grid) {
+                derivedStateOf { spread == 0f && insert == 1f && held < 0 && broken == null }
+            }
+        val hint = rememberSwipeHint(SwipeHint.Card, names.size, !grid && settled)
         var destination by remember(names) { mutableIntStateOf(-1) }
         var shift by remember { mutableStateOf(Offset.Zero) }
         var finger by remember { mutableStateOf(Offset.Zero) }
@@ -236,6 +241,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                 try {
                     awaitEachGesture {
                         val down = awaitFirstDown(false)
+                        if (!grid) hint.dismiss()
                         if (spread != target || insert < 1f) return@awaitEachGesture
                         val p = down.position / density
                         val source = hit(p)
@@ -408,6 +414,10 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                             .graphicsLayer {
                                 val p = frame.value
                                 applyPose(p.copy(scale = p.scale * w / max(1f, cardWidth)))
+                                if (i == front) {
+                                    val direction = if (names.size == 2 && front == 1) 1 else -1
+                                    translationX += direction * hint.nudge * 9.dp.toPx()
+                                }
                                 if (sourcePage?.key == name && level.full) alpha = 0f
                                 shadowElevation = (4 + 4 * p.face + 8 * p.lift).dp.toPx()
                                 shape = round(if (isMini) 16 else 22)
@@ -433,6 +443,15 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                     }
                 }
             }
+            val bottom = layout.base + layout.h / 2
+            val hintY = if (room >= bottom + 34f) bottom + 6f else layout.base - 22f
+            SwipeHintLabel(
+                hint,
+                Modifier.align(Alignment.TopCenter)
+                    .offset(y = hintY.dp)
+                    .zIndex(11f)
+                    .widthIn(max = (w - 8).coerceAtLeast(1f).dp),
+            )
             broken?.let { part ->
                 Pass(
                     part.name,

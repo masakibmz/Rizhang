@@ -56,7 +56,7 @@ fun Modifier.swipePeriod(key: Any, move: (Int) -> Unit) =
     }
 
 @Composable
-fun HomeScreen(calendar: Boolean, date: LocalDate) {
+fun HomeScreen(calendar: Boolean, date: LocalDate, settled: Boolean = false) {
     val s = rz
     val b = bk
     val flight = LocalFlight.current
@@ -145,7 +145,9 @@ fun HomeScreen(calendar: Boolean, date: LocalDate) {
                         }
                     } else
                         key(period, filter, b) {
-                            Reel(filtered, selected, wheel) { index ->
+                            val activePage =
+                                settled && flight?.active == false && calendar == (s.tab == 1)
+                            Reel(filtered, selected, wheel, activePage) { index ->
                                 val row = filtered[index]
                                 if (calendar) {
                                     tickets.monthId = row.id
@@ -276,7 +278,7 @@ private fun Receipt(
     val b = bk
     val art = rz.art
     val grain = remember { art.load("art/grain.png")?.asImageBitmap() }
-    val anchors = remember(r.id) { RecordAnchors(true) }
+    val anchors = remember(r.id) { RecordAnchors() }
     BoxWithConstraints(modifier.hit("账单详情") { click(anchors) }) {
         val h = maxHeight
         val paperWidth = maxWidth
@@ -404,12 +406,15 @@ private fun Receipt(
             // percentage.
             val label = b.label(r)
             val captionModifier =
-                Modifier.weight(1f).recordPart(anchors, 1, r).graphicsLayer {
-                    val f = smooth(distance())
-                    scaleX = 1 - .25f * f
-                    scaleY = scaleX
-                    translationX = f * 12.dp.toPx()
-                }
+                Modifier.weight(1f)
+                    .wrapContentWidth(Alignment.Start)
+                    .recordPart(anchors, 1, r)
+                    .graphicsLayer {
+                        val f = smooth(distance())
+                        scaleX = 1 - .25f * f
+                        scaleY = scaleX
+                        translationX = f * 12.dp.toPx()
+                    }
             if (label.length <= 4) FitLabel(label, 19, c.ink, Bold, captionModifier)
             else T(label, 19, c.ink, Bold, captionModifier)
             Space(8)
@@ -445,7 +450,13 @@ private fun Receipt(
 }
 
 @Composable
-private fun Reel(rows: List<Bill>, selection: Int, height: Dp, select: (Int) -> Unit) {
+private fun Reel(
+    rows: List<Bill>,
+    selection: Int,
+    height: Dp,
+    activePage: Boolean,
+    select: (Int) -> Unit,
+) {
     val s = rz
     val step = height.value * .407f
     val view = LocalView.current
@@ -455,6 +466,7 @@ private fun Reel(rows: List<Bill>, selection: Int, height: Dp, select: (Int) -> 
     var glide by remember { mutableStateOf<Job?>(null) }
     var moving by remember { mutableStateOf(false) }
     val last = rows.lastIndex
+    val hint = rememberSwipeHint(SwipeHint.Receipt, rows.size, activePage && !moving)
     val center by remember { derivedStateOf { pos.roundToInt().coerceIn(0, last) } }
     val choose by rememberUpdatedState(select)
     fun settle(index: Int, speed: Float = 0f) {
@@ -479,6 +491,7 @@ private fun Reel(rows: List<Bill>, selection: Int, height: Dp, select: (Int) -> 
         Modifier.fillMaxSize().clipToBounds().pointerInput(rows, step, level) {
             awaitEachGesture {
                 val down = awaitFirstDown(false)
+                hint.dismiss()
                 val caught = glide?.isActive == true
                 glide?.cancel()
                 val drag = ReelDrag(step, rows.size, pos * step, level.full)
@@ -536,8 +549,10 @@ private fun Reel(rows: List<Bill>, selection: Int, height: Dp, select: (Int) -> 
                     .zIndex(if (i == center) 2f else 1f)
                     .graphicsLayer {
                         val distance = abs(pos.coerceIn(0f, last.toFloat()) - i)
-                        translationY = (i - pos) * step.dp.toPx()
+                        val nudge = hint.nudge * (if (selection == last) 7 else -7).dp.toPx()
+                        translationY = (i - pos) * step.dp.toPx() + nudge
                         alpha = (1 - smooth(distance) * .37f) * fraction((1.27f - distance) / .27f)
+                        if (i < selection && selection != last) alpha *= 1 - hint.alpha
                     }
                     .then(if (abs(center - i) > 1) Modifier.clearAndSetSemantics {} else Modifier),
                 { abs(pos.coerceIn(0f, last.toFloat()) - i) },
@@ -545,6 +560,12 @@ private fun Reel(rows: List<Bill>, selection: Int, height: Dp, select: (Int) -> 
                 if (center == i && !moving) s.openRecord(rows[i], anchor) else settle(i)
             }
         }
+        SwipeHintLabel(
+            hint,
+            Modifier.align(if (selection == last) Alignment.BottomCenter else Alignment.TopCenter)
+                .zIndex(3f)
+                .heightIn(max = height * .14f),
+        )
     }
 }
 
@@ -553,7 +574,7 @@ fun BillRow(r: Bill, selected: Boolean = false, timeline: Boolean = false) {
     val s = rz
     val b = bk
     val c = pal
-    val anchors = remember(r.id) { RecordAnchors(false) }
+    val anchors = remember(r.id) { RecordAnchors() }
     Row(
         Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
             .fillMaxWidth()

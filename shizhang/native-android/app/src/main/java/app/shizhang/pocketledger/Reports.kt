@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
@@ -83,7 +84,8 @@ fun ReportScreen() {
     val parts = remember(rows, income) { s.groups(rows, income) }
     val selected = parts.find { it.name == focus }
     val total = parts.sumOf { maxOf(0L, it.cents) }
-    val filtered = selected?.bills ?: parts.flatMap { it.bills }
+    val allBills = remember(parts) { parts.flatMap { it.bills } }
+    val filtered = selected?.bills ?: allBills
     val o = if (income) "收入" else "支出"
     val key = if (annual) "全年" else "本月"
     val title = if (annual) "${ym.year}年" else "${ym.year}年${ym.monthValue}月"
@@ -231,92 +233,141 @@ fun ReportScreen() {
                 }
                 Gap(6)
             }
-            val level = motion
-            Section(selected?.let { it.name + "明细" } ?: "${o}分类", "收支趋势  ›") {
-                s.open(
-                    "trend",
-                    item =
-                        ListFilter(
-                            "趋势",
-                            parent = selected?.name ?: parts.firstOrNull()?.name.orEmpty(),
-                            income = income,
-                        ),
-                )
-            }
-            AnimatedVisibility(
-                selected == null,
-                enter =
-                    fadeIn(tween(level.ms(Motion.focus))) +
-                        expandVertically(tween(level.ms(Motion.focus))),
-                exit =
-                    fadeOut(tween(level.ms(Motion.focus))) +
-                        shrinkVertically(tween(level.ms(Motion.focus))),
-            ) {
-                CardBox {
-                    if (parts.isEmpty()) Placeholder("本期暂无$o", "记账后可在这里查看分类占比", "ChartPie")
-                    for (part in parts) {
-                        val percent =
-                            if (total > 0 && part.cents > 0) part.cents.toFloat() / total else 0f
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .hit { focus = if (focus == part.name) "" else part.name }
-                                .background(if (selected == part) c.soft else Color.Transparent)
-                                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Tile(part.name, 37)
-                            Space(11)
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    T(
-                                        b.categoryName(o, "", part.name),
-                                        16,
-                                        c.ink,
-                                        Semi,
-                                        Modifier.weight(1f),
-                                    )
-                                    if (!b.hidden)
+            ReportPanels(selected?.name) { name ->
+                val group = parts.firstOrNull { it.name == name }
+                val shown = group?.bills ?: allBills
+                Section(group?.let { it.name + "明细" } ?: "${o}分类", "收支趋势  ›") {
+                    s.open(
+                        "trend",
+                        item =
+                            ListFilter(
+                                "趋势",
+                                parent = group?.name ?: parts.firstOrNull()?.name.orEmpty(),
+                                income = income,
+                            ),
+                    )
+                }
+                if (group == null) {
+                    CardBox {
+                        if (parts.isEmpty()) Placeholder("本期暂无$o", "记账后可在这里查看分类占比", "ChartPie")
+                        for (part in parts) {
+                            val percent =
+                                if (total > 0 && part.cents > 0) part.cents.toFloat() / total
+                                else 0f
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .hit { focus = if (focus == part.name) "" else part.name }
+                                    .padding(
+                                        start = 14.dp,
+                                        top = 10.dp,
+                                        bottom = 10.dp,
+                                        end = 3.dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Tile(part.name, 37)
+                                Space(11)
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         T(
-                                            String.format(Locale.ROOT, "%.1f%%", percent * 100),
-                                            12,
-                                            c.muted,
+                                            b.categoryName(o, "", part.name),
+                                            16,
+                                            c.ink,
+                                            Semi,
+                                            Modifier.weight(1f),
                                         )
+                                        if (!b.hidden)
+                                            T(
+                                                String.format(Locale.ROOT, "%.1f%%", percent * 100),
+                                                12,
+                                                c.muted,
+                                            )
+                                    }
+                                    Gap(5)
+                                    if (!b.hidden) Progress(part.cents, total, part.color)
                                 }
-                                Gap(5)
-                                if (!b.hidden) Progress(part.cents, total, part.color)
-                            }
-                            Space(10)
-                            Amount(part.cents, 16, kindColor, Modifier.weight(1.1f), TextAlign.End)
-                            IconTap("ChevronRight", "查看${part.name}明细", ink = c.muted, size = 17) {
-                                s.showList(part.name, part.bills, part.name, income)
+                                Space(10)
+                                Amount(
+                                    part.cents,
+                                    16,
+                                    kindColor,
+                                    Modifier.weight(1.1f),
+                                    TextAlign.End,
+                                )
+                                IconTap(
+                                    "ChevronRight",
+                                    "查看${part.name}明细",
+                                    ink = c.muted,
+                                    size = 17,
+                                ) {
+                                    s.showList(part.name, part.bills, part.name, income)
+                                }
                             }
                         }
                     }
+                } else
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        FitLabel(
+                            "全部分类",
+                            15,
+                            pal.tint,
+                            Medium,
+                            Modifier.weight(1f).hit { focus = "" }.padding(12.dp),
+                        )
+                        RollingAmount(group.cents, 17, kindColor)
+                    }
+                Gap()
+                Section(group?.name ?: "本期明细", "全部 ${shown.size} 笔  ›") {
+                    s.showList(title, shown, group?.name.orEmpty(), income)
                 }
+                if (shown.isNotEmpty())
+                    CardBox {
+                        shown.sortedByDescending { it.date }.take(12).forEach { BillRow(it) }
+                    }
             }
-            if (selected != null)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    FitLabel(
-                        "全部分类",
-                        15,
-                        pal.tint,
-                        Medium,
-                        Modifier.weight(1f).hit { focus = "" }.padding(12.dp),
-                    )
-                    RollingAmount(selected.cents, 17, kindColor)
-                }
-            Gap()
-            Section(selected?.name ?: "本期明细", "全部 ${filtered.size} 笔  ›") {
-                s.showList(title, filtered, selected?.name.orEmpty(), income)
-            }
-            if (filtered.isNotEmpty())
-                CardBox { filtered.sortedByDescending { it.date }.take(12).forEach { BillRow(it) } }
             Spacer(
                 Modifier.height(
                     94.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 )
             )
         }
+    }
+}
+
+// Animate the rank and the filtered bills as a unit. Replacing only the rows first
+// changes the scroll range on the tap frame and kicks the last visible bill.
+@Composable
+private fun ReportPanels(selected: String?, content: @Composable (String?) -> Unit) {
+    val level = motion
+    val duration = level.ms(Motion.focus)
+    val distance = with(LocalDensity.current) { if (level.full) 12.dp.roundToPx() else 0 }
+    AnimatedContent(
+        targetState = selected,
+        contentKey = { it != null },
+        transitionSpec = {
+            val shift = if (targetState != null) distance else -distance
+            // Fade through so the two panels never draw different prices over one another.
+            val swap = duration / 3
+            (fadeIn(tween(duration - swap, delayMillis = swap, easing = LinearOutSlowInEasing)) +
+                    slideInVertically(tween(duration)) { shift })
+                .togetherWith(
+                    fadeOut(tween(swap, easing = FastOutLinearInEasing)) +
+                        slideOutVertically(tween(duration)) { -shift }
+                )
+                .using(SizeTransform { _, _ -> tween(if (level.full) duration else 0) })
+        },
+        label = "报表分类明细",
+    ) { name ->
+        val input =
+            if (name == selected) Modifier
+            else
+                Modifier.clearAndSetSemantics {}
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(false, PointerEventPass.Initial).consume()
+                        }
+                    }
+        Column(Modifier.fillMaxWidth().then(input)) { content(name) }
     }
 }
 

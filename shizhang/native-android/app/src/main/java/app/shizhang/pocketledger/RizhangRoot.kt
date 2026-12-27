@@ -196,8 +196,8 @@ fun RizhangRoot(s: RzState) {
                                                 if (level.full) under * 10.dp.toPx() else 0f
                                         alpha = if (moving) 1f else page.progress
                                         if (page.item is RecordSource && level.full) {
-                                            alpha = phase(page.progress, .04f, .65f)
-                                            translationY = (1 - page.progress) * 35.dp.toPx()
+                                            alpha = fraction(page.progress * 1.82f)
+                                            translationY = shift * shift * 26.dp.toPx()
                                             translationX = 0f
                                         }
                                         if (page.item is WalletFlight && level.full) {
@@ -225,6 +225,11 @@ fun RizhangRoot(s: RzState) {
                                     .navigationBarsPadding()
                                     .then(if (page === top) Modifier.imePadding() else Modifier)
                                     .then(panel)
+                                    .then(
+                                        if (page.item is RecordSource && level.full)
+                                            Modifier.onGloballyPositioned { page.item.panel = it }
+                                        else Modifier
+                                    )
                             ) {
                                 LayerBody(page)
                             }

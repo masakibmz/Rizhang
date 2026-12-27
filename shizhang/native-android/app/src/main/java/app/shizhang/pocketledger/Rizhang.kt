@@ -244,6 +244,13 @@ class RzState(val app: Application) {
         get() = sheets.active
 
     private val appearance = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+
+    internal fun hintSeen(hint: SwipeHint) = appearance.getBoolean(hint.key, false)
+
+    internal fun markHintSeen(hint: SwipeHint) {
+        appearance.edit { putBoolean(hint.key, true) }
+    }
+
     var preferredMotion by mutableIntStateOf(appearance.getInt("movement", -1))
         private set
 
