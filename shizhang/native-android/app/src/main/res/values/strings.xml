@@ -1,0 +1,8 @@
+<resources>
+    <string name="widget_0">日账   ·   今日支出</string>
+    <string name="widget_1">¥0.00</string>
+    <string name="widget_2">本月 ¥0.00</string>
+    <string name="widget_3">＋记账</string>
+    <string name="widget_4">截图</string>
+    <string name="widget_5">语音</string>
+</resources>

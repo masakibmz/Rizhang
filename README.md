@@ -1,8 +1,14 @@
 # 日账 · Rizhang
 
-日账是一款本地记账的 iPhone 应用，使用 Objective-C 和 UIKit 编写。支持支出、收入、转账、还款、关联退款、月历、分类报告、钱包和钱迹账单导入。
+日账是一款本地记账应用，iPhone 版使用 Objective-C 和 UIKit，安卓版使用 Kotlin 和 Jetpack Compose。支持支出、收入、转账、还款、关联退款、月历、分类报告、钱包和钱迹账单导入。
 
-当前原生版本为 **0.5.34（build 51）**，最低系统版本为 iOS 16，目标架构为 ARM64。
+当前原生版本为 **0.5.35（build 52）**。iPhone 支持 iOS 16 及以上，目标架构为 ARM64。安卓版支持 Android 8.0 及以上，使用一个包含 ARM 和 x86 的通用 APK。
+
+## Android 空白版
+
+[安卓工程和构建说明](shizhang/native-android/README.md)包含安装、迁移、测试和本机签名步骤。首次安装只有空的默认账本，账户、流水、余额、预算、待报销和存钱计划均不预填。保留分类、图标、音效和卡面素材。未指定账户也可以直接记收支。覆盖更新会保留已录入的数据。
+
+两端可通过完整 JSON 备份迁移或通过同步包交换增量。安卓使用系统文件选择器，不连接 CloudKit。界面与交互参照 iOS 原生版，语音识别依赖设备可用的中文服务，锁屏小组件取决于系统与启动器。下文有关 IPA、Sideloadly、Vision、App Groups 和 iCloud 的内容仅适用于 iPhone 版。
 
 ## 多账本与快速记账
 
@@ -108,6 +114,7 @@
 
 | 目录 | 用途 |
 | --- | --- |
+| [shizhang/native-android](shizhang/native-android) | Android 原生应用、空白 APK 打包与跨端备份测试 |
 | [shizhang/native-ios](shizhang/native-ios) | 当前原生应用。入口为 [Main.m](shizhang/native-ios/Main.m)，构建脚本为 [build.py](shizhang/native-ios/build.py) |
 | [banmei-web/dist](banmei-web/dist) | 网页交互参考，也提供打包所需的分类、图标、品牌资源和卡片素材 |
 | [shizhang/tests](shizhang/tests) | 动画与布局、账本模型、导入核对和真机演示测试 |

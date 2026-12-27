@@ -1,0 +1,325 @@
+package app.shizhang.pocketledger
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import java.time.*
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+fun RzState.budgetDialog() {
+    input =
+        Input("月度预算（元）", if (book.budget > 0) decimal(book.budget) else "", "留空取消预算", true) { text
+            ->
+            val value = parseCents(text.ifEmpty { "0" })
+            if (value == null) say("请输入有效金额") else patch("budget" to value, message = "预算已保存")
+        }
+}
+
+@Composable
+fun SettingsScreen() {
+    val s = rz
+    val b = bk
+    var openPalette by remember { mutableStateOf(false) }
+    var samples by remember { mutableStateOf(false) }
+    var volume by
+        remember(b.raw.optInt("effectVolume", 85)) {
+            mutableFloatStateOf(b.raw.optInt("effectVolume", 85).toFloat())
+        }
+    SheetPage("设置") {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                androidx.compose.ui.res.painterResource(R.drawable.app_icon),
+                null,
+                Modifier.size(54.dp).clip(round(13)),
+            )
+            Space(13)
+            Column {
+                T("日账", 22, pal.ink, Heavy)
+                T("${s.bookTitle}  ·  ${b.rows.size} 笔记录", 14, pal.muted)
+            }
+        }
+        Gap()
+        CardBox { Option("切换账本", s.bookTitle, "BookOpen") { s.open("books") } }
+        Gap(9)
+        CardBox { Option("多设备同步", "文件同步", "Cloud") { s.open("exchange", "sync") } }
+        Gap(9)
+        CardBox {
+            Option("小组件", "桌面快捷记账", "LayoutGrid") {
+                s.question =
+                    Question(
+                        "日账 · 随手记",
+                        "长按桌面空白处，找到小组件或桌面工具，搜索「日账」。支持查看今日支出和预算，拉宽后可直接打开截图和语音记账。锁屏入口由系统决定。",
+                        "知道了",
+                    ) {}
+            }
+        }
+        Gap()
+        if (b.rows.isNotEmpty()) {
+            CardBox { Option("账本概览", "${b.days.size} 天有记录", "ChartColumn") { s.open("overview") } }
+            Gap()
+        }
+        CardBox {
+            Option("导入与导出", "备份 · 恢复", "ArrowDownUp") { s.open("exchange") }
+            Line(58)
+            Option("月度预算", if (b.budget > 0) money(b.budget, b.hidden) else "未设置", "ChartPie") {
+                s.budgetDialog()
+            }
+            Line(58)
+            Option("默认账户", b.accountName(b.defaultAccount).ifEmpty { "最近使用" }, "CreditCard") {
+                s.choose(
+                    Choice(
+                        "默认账户",
+                        listOf("") + b.accounts,
+                        b.defaultAccount,
+                        show = { b.accountName(it).ifEmpty { "最近使用" } },
+                        mark = { it },
+                    ) {
+                        s.patch("account" to it, message = "默认账户已更新")
+                    }
+                )
+            }
+            Line(58)
+            Option("账单回收站", if (b.trash.isEmpty()) "保留 30 天" else "${b.trash.size} 笔", "Trash2") {
+                s.open("trash")
+            }
+        }
+        if (b.removed.isNotEmpty()) {
+            Gap()
+            CardBox {
+                Option("已删除账户", "${b.removed.size} 个", "Undo2") {
+                    s.choose(
+                        Choice("恢复账户", b.removed.toList(), show = b::accountName) { key ->
+                            s.change("已恢复账户") { setRemoved(key, false) }
+                        }
+                    )
+                }
+            }
+        }
+        Gap()
+        CardBox {
+            Row(
+                Modifier.padding(horizontal = 16.dp).height(58.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("外观", 16, pal.ink, Medium, Modifier.width(64.dp))
+                val keys = listOf("auto", "light", "dark")
+                Segments(
+                    listOf("自动", "浅色", "深色"),
+                    keys.indexOf(b.raw.str("theme")).coerceAtLeast(0),
+                    Modifier.weight(1f),
+                ) {
+                    s.patch("theme" to keys[it])
+                }
+            }
+            Line()
+            Row(
+                Modifier.padding(horizontal = 16.dp).height(58.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("动效", 16, pal.ink, Medium, Modifier.width(64.dp))
+                Segments(
+                    listOf("标准", "精简", "关闭"),
+                    b.raw.optInt("androidMotion").coerceIn(0, 2),
+                    Modifier.weight(1f),
+                ) {
+                    s.patch("androidMotion" to it)
+                }
+            }
+            Line()
+            Option("主题色与收支配色", if (openPalette) "收起" else "选择", "Palette") {
+                openPalette = !openPalette
+            }
+            if (openPalette) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    (if (pal.dark) nights else accents).forEachIndexed { i, value ->
+                        Box(
+                            Modifier.size(31.dp)
+                                .background(rgb(value), CircleShape)
+                                .clip(CircleShape)
+                                .hit("选择主题色") { s.patch("tint" to i) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (i == b.raw.optInt("tint"))
+                                Glyph("Check", 18, if (pal.dark) rgb(0x11151d) else Color.White)
+                        }
+                    }
+                }
+                Toggle("绿支出，红收入", b.raw.flag("greenOut")) { s.patch("greenOut" to it) }
+            }
+        }
+        Gap()
+        CardBox {
+            Toggle("常用分类优先", !b.raw.flag("fixedOrder")) { s.patch("fixedOrder" to !it) }
+            Line()
+            Toggle("隐藏金额", b.hidden) { s.setHidden() }
+            Line()
+            Toggle("记账成功反馈", !b.raw.flag("muteSaveFeedback"), "成功提示和触感") {
+                s.patch("muteSaveFeedback" to !it)
+            }
+            Line()
+            Toggle("金额按键轻振", !b.raw.flag("muteKeys")) { s.patch("muteKeys" to !it) }
+        }
+        Gap()
+        CardBox {
+            Toggle("操作音效", !b.muted) { s.patch("muteEffects" to !it) }
+            Line()
+            Row(
+                Modifier.height(56.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("音量", 15)
+                Space(12)
+                Slider(
+                    volume,
+                    { volume = it },
+                    Modifier.weight(1f),
+                    valueRange = 0f..100f,
+                    onValueChangeFinished = { s.patch("effectVolume" to volume.roundToInt()) },
+                )
+                T(
+                    "${volume.roundToInt()}%",
+                    14,
+                    pal.muted,
+                    modifier = Modifier.width(54.dp),
+                    align = TextAlign.End,
+                )
+            }
+            Option("试听", "仅手动播放", "Volume2") { samples = !samples }
+            if (samples)
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                    listOf("记账", "存钱", "卡片", "移除").forEachIndexed { i, label ->
+                        T(
+                            label,
+                            14,
+                            pal.tint,
+                            Semi,
+                            Modifier.weight(1f)
+                                .clip(round(14))
+                                .hit { s.sounds.play(i, b, true) }
+                                .padding(12.dp),
+                            TextAlign.Center,
+                        )
+                    }
+                }
+        }
+        Hint("账本默认保存在本机，卸载或换机前请逐本导出完整备份。")
+        Gap(22)
+        T(
+            "日账  ·  ${BuildConfig.VERSION_NAME}  ( ${BuildConfig.VERSION_CODE} )",
+            13,
+            pal.muted,
+            modifier = Modifier.fillMaxWidth(),
+            align = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+fun BooksScreen() {
+    val s = rz
+    SheetPage("我的账本") {
+        s.books.forEach { info ->
+            val current = info.id == s.active
+            CardBox {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .height(74.dp)
+                        .hit(info.name) { if (current) s.pop() else s.switchBook(info.id) }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Glyph(
+                        if (current) "CircleCheck" else "BookOpen",
+                        23,
+                        if (current) pal.tint else pal.muted,
+                    )
+                    Space(14)
+                    Column(Modifier.weight(1f)) {
+                        T(info.name, 17, pal.ink, Semi)
+                        T(
+                            if (current) "正在使用 · ${s.book.rows.size} 笔"
+                            else "创建于 " + info.created.take(10),
+                            13,
+                            pal.muted,
+                        )
+                    }
+                    IconTap("Pencil", "重命名账本", ink = pal.tint, size = 19) {
+                        s.input = Input("重命名账本", info.name) { s.switchBook(info.id, it) }
+                    }
+                }
+            }
+            Gap(9)
+        }
+        CTA("＋  新建账本", secondary = true) {
+            s.input = Input("新建账本", hint = "账本名称") { s.switchBook(null, it) }
+        }
+        Hint("各账本的流水、账户、预算、自动备份和音效设置独立保存。新账本从零开始。")
+    }
+}
+
+@Composable
+fun OverviewScreen() {
+    val b = bk
+    val s = rz
+    SheetPage("账本概览") {
+        val totals = b.rows.sumBills()
+        CardBox {
+            Option("记账天数", "${b.days.size} 天")
+            Line()
+            Option("流水", "${b.rows.size} 笔") { s.open("list", item = ListFilter("全部账单")) }
+            Line()
+            Option("总支出", money(totals.expense, b.hidden))
+            Line()
+            Option("总收入", money(totals.income, b.hidden))
+            Line()
+            Option("净收支", money(totals.net, b.hidden))
+        }
+        Gap()
+        Section("分类")
+        CardBox {
+            b.rows
+                .groupBy { it.category.ifBlank { it.type } }
+                .entries
+                .sortedByDescending { it.value.size }
+                .forEachIndexed { i, (key, list) ->
+                    if (i > 0) Line()
+                    Option(key, "${list.size} 笔") {
+                        s.open(
+                            "list",
+                            item =
+                                ListFilter(
+                                    key,
+                                    list.map { it.id }.toSet(),
+                                    parent = key,
+                                    income = list.first().kind == "收入",
+                                ),
+                        )
+                    }
+                }
+        }
+    }
+}

@@ -1,0 +1,74 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+// On Windows, Gradle's forked JUnit runner can fail to decode a non-ASCII
+// classpath. An optional external build directory also keeps generated assets isolated.
+if (providers.gradleProperty('rzBuildDir').isPresent()) {
+    layout.buildDirectory.set(file(providers.gradleProperty('rzBuildDir').get()))
+}
+
+android {
+    namespace 'app.shizhang.pocketledger'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'app.shizhang.pocketledger'
+        minSdk 26
+        targetSdk 35
+        versionCode 52
+        versionName '0.5.35'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildFeatures { compose true; buildConfig true }
+    testOptions.unitTests.all {
+        systemProperty 'rz.artwork', file("$buildDir/generated/rizhang/assets").absolutePath
+        if (project.hasProperty("interop")) {
+            systemProperty 'rz.interop', project.property("interop")
+            outputs.upToDateWhen { false }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets.main {
+        assets.srcDirs += ["$buildDir/generated/rizhang/assets"]
+        res.srcDirs += ["$buildDir/generated/rizhang/res"]
+    }
+    packaging.resources.excludes += ['META-INF/AL2.0', 'META-INF/LGPL2.1']
+    buildTypes {
+        release {
+            minifyEnabled false
+            debuggable false
+        }
+    }
+}
+
+def web = file('../../../banmei-web/dist')
+def nativeRoot = file('../../native-ios')
+tasks.register('prepareArtwork', Exec) {
+    workingDir file('../..')
+    inputs.dir(web)
+    inputs.file(file('../../package-lock.json'))
+    inputs.files(file('../prepare-assets.mjs'), fileTree(nativeRoot) { include '*.mjs','covers/*.jpg','category-icons/*.svg','sounds/*.wav' })
+    inputs.file(file('../../ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'))
+    outputs.dir(file("$buildDir/generated/rizhang"))
+    commandLine 'node', 'native-android/prepare-assets.mjs', file("$buildDir/generated/rizhang").absolutePath
+}
+preBuild.dependsOn 'prepareArtwork'
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.04.01')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-text'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

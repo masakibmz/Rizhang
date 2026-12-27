@@ -35,6 +35,16 @@ xcuserdata/
 
 # Packages, transient runs and device screenshots
 *.ipa
+*.apk
+*.aab
+*.apks
+*.idsig
+*.jks
+*.keystore
+*.dpapi
+*.rzb
+*.backup
+*.sync
 *.zip
 *.tar.gz
 *.xcarchive/
