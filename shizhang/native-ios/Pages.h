@@ -13,6 +13,8 @@
 @interface LedgerList:LedgerScreen <UISearchBarDelegate,UITableViewDataSource>{
 @public NSArray *records;
     BOOL searchOnOpen;
+    NSString *trendParent,*trendChild,*trendPeriod;
+    BOOL trendIncome;
     NSArray *filtered;
     NSOperationQueue *searchQueue;
     RZSearchIndex *index;
@@ -29,6 +31,10 @@
 @implementation LedgerList
 - (void)viewDidLoad{
     [super viewDidLoad];
+    if(trendParent.length){
+        self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"趋势" style:0 target:self action:@selector(trends)];
+        self.navigationItem.rightBarButtonItem.accessibilityLabel=@"分类收支趋势";
+    }
     searchBox=[UISearchBar new];searchBox.delegate=self;searchBox.placeholder=@"分类、备注、账户、日期、金额或 ID";searchBox.searchBarStyle=2;
     [self.view addSubview:searchBox];
     countLabel=label(self.view,box(0,0,0,0),@"",14,.12,MUTED,0);
@@ -45,6 +51,10 @@
     searchQueue=[NSOperationQueue new];searchQueue.maxConcurrentOperationCount=1;
 }
 - (void)dealloc{[searchQueue cancelAllOperations];}
+- (void)trends{
+    [searchBox resignFirstResponder];
+    openCategoryTrend(self,trendParent,trendChild,trendIncome,trendPeriod,searchBox.text);
+}
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
     if(searchOnOpen){searchOnOpen=NO;[searchBox becomeFirstResponder];}
@@ -150,6 +160,12 @@
 @end
 static void openList(UIViewController *vc,NSArray *list,NSString *title){
     LedgerList *l=[LedgerList new];l->records=list;l.title=title;showSheet(vc,l);
+}
+static void openCategoryList(UIViewController *vc,NSArray *rows,NSString *title,NSString *parent,
+                             NSString *sub,BOOL income,NSString *period){
+    LedgerList *page=[LedgerList new];page->records=rows;page.title=title;
+    page->trendParent=parent;page->trendChild=sub;page->trendIncome=income;page->trendPeriod=period;
+    showSheet(vc,page);
 }
 static void searchLedger(UIViewController *vc){
     LedgerList *l=[LedgerList new];l->records=ROWS;l.title=@"搜索账单";l->searchOnOpen=YES;showSheet(vc,l);

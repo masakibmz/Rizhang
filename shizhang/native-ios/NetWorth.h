@@ -152,6 +152,50 @@ static double worthPlotRatio(NSInteger value,NSInteger minimum,NSInteger maximum
     NSUInteger distance=(NSUInteger)maximum-(NSUInteger)value;
     return (double)distance/(double)span;
 }
+
+// Use integral cents even for a one-cent range above the precision of a
+// double. Select a 1/2/5 step with at most five intervals, including zero
+// whenever the trace crosses it. Do not stretch the underlying data range.
+enum { RZWorthTickCount=6 };
+typedef struct {NSInteger values[RZWorthTickCount],step;int count;} RZWorthAxis;
+static RZWorthAxis worthAxis(NSInteger minimum,NSInteger maximum){
+    RZWorthAxis axis={0};
+    if(minimum>=maximum){axis.values[0]=minimum;axis.count=1;return axis;}
+    NSUInteger span=(NSUInteger)maximum-(NSUInteger)minimum;
+    NSUInteger target=span/5+(span%5!=0),step=1;
+    while(step<=target/10)step*=10;
+    if(step<target)step*=target<=2*step?2:target<=5*step?5:10;
+    axis.step=(NSInteger)step;
+    NSInteger rem=minimum%axis.step;
+    NSInteger tick=minimum+(rem>0?axis.step-rem:-rem);
+    while(axis.count<RZWorthTickCount){
+        axis.values[axis.count++]=tick;
+        if((NSUInteger)maximum-(NSUInteger)tick<step)break;
+        tick+=axis.step;
+    }
+    return axis;
+}
+static NSString *worthTickLabel(NSInteger value,NSInteger step){
+    if(Hidden)return @"";
+    if(value==0)return @"¥0";
+    NSUInteger mag=value<0?0-(NSUInteger)value:(NSUInteger)value;
+    NSString *sign=value<0?@"−¥":@"¥";
+    NSUInteger unit=0;
+    if(mag>=10000000000ULL&&(!step||step>=100000000))unit=10000000000ULL;
+    else if(mag>=1000000&&(!step||step>=10000))unit=1000000;
+    if(unit){
+        NSString *suffix=unit==1000000?@"万":@"亿";
+        double amount=(double)mag/unit;
+        if(mag%unit==0)return F(@"%@%.0f%@",sign,amount,suffix);
+        if(mag%(unit/10)==0)return F(@"%@%.1f%@",sign,amount,suffix);
+        return F(@"%@%.2f%@",sign,amount,suffix);
+    }
+    unsigned long long yuan=mag/100;
+    unsigned cents=(unsigned)(mag%100);
+    if(!cents)return F(@"%@%llu",sign,yuan);
+    if(cents%10==0)return F(@"%@%llu.%u",sign,yuan,cents/10);
+    return F(@"%@%llu.%02u",sign,yuan,cents);
+}
 static RZWorthRange *worthRange(RZWorthSeries *series,NSInteger length){
     if(!series->days.count)return nil;
     RZWorthRange *range=[RZWorthRange new];

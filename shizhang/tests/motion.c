@@ -779,13 +779,16 @@ static void checkReportScrolling(void){
         }
         for(int cases=0;cases<4;cases++){
             double h=lo(300,w*.71)-94,low=cases&1?-700:0,high=cases&2?3650:0;
-            RZYearScale y=yearScale(w-40,h,low,high);
+            RZBarScale y=reportScale(w-40,h,12,low,high);
             VERIFY_MOTION(y.zero>=0&&y.zero<=h+.0001);
             for(int m=0;m<12;m++){
-                RZYearColumn bar=yearColumn(y,m,m%2?low:high);
-                VERIFY_MOTION(bar.x>=0&&bar.x+bar.width<=w-40&&bar.width>0);
+                double value=m%2?low:high,x=y.pitch*(m+.5);
+                RZBarFrame bar=reportBarFrame(y,value);
+                VERIFY_MOTION(x-y.width*.5>=0&&x+y.width*.5<=w-40&&y.width>0);
                 VERIFY_MOTION(bar.height>0&&bar.y>=0&&bar.y+bar.height<=h+.0001);
-                VERIFY_MOTION(reportColumn(w-40,bar.x+bar.width*.5,12)==m);
+                if(value>0)VERIFY_MOTION(fabs(bar.y+bar.height-y.zero)<1e-7);
+                if(value<0)VERIFY_MOTION(fabs(bar.y-y.zero)<1e-7);
+                VERIFY_MOTION(reportColumn(w-40,x,12)==m);
             }
         }
     }
@@ -900,20 +903,26 @@ static void checkChartTiming(void){
     }
     for(int j=0;j<=1000;j++){
         double t=.001*j;
-        VERIFY_MOTION(annualDial(t)+annualBars(t)>.35);
-        if(j)VERIFY_MOTION(annualDial(t)<=annualDial(t-.001)+1.e-8&&annualBars(t)>=annualBars(t-.001)-1.e-8);
+        RZChartPose filled=rzChartPose(t,0);
+        if(j)VERIFY_MOTION(filled.unroll>=rzChartPose(t-.001,0).unroll);
+        if(j==400)VERIFY_MOTION(filled.unroll>.4&&filled.unroll<.6&&!filled.dial);
         RZChartPose empty=rzChartPose(t,1);
         VERIFY_MOTION(hi(empty.dial,empty.guides)>.1);
-        double rise=rzColumnRise(.001*j,0,1,(RZRibbon){0},0,0);
-        VERIFY_MOTION(rise>=0&&rise<=1);
-        if(!j||j==1000)VERIFY_MOTION(rise==(j==1000));
+        for(int count=6;count<=12;count+=6)for(int gap=0;gap<count;gap++){
+            double rise=rzColumnRise(t,gap,count,1,(RZRibbon){0},0,0);
+            VERIFY_MOTION(rise>=0&&rise<=1);
+            if(!j||j==1000)VERIFY_MOTION(rise==(j==1000));
+        }
     }
     puts("PASS: chart round trips and interruptions at 60/90/120 Hz, empty months.");
 }
-static void checkChartGeometry(double width){
-    double w=width-40,h=lo(300,width*.71),bw=lo(34,w*.09),scale=h/280;
-    for(int c=0;c<6;c++)for(int tall=0;tall<2;tall++){
-        double x=w*(c+.5)/6,bh=tall?h-104:6,y=h-40-bh*.5,previous[6]={0};
+static void checkChartGeometry(double width,int count){
+    double w=width-40,h=lo(300,width*.71),scale=h/280;
+    RZBarScale axis=reportScale(w,h-RZPlotTop-RZPlotBottom,count,-1,3000);
+    double bw=axis.width;
+    for(int c=0;c<count;c++)for(int tall=0;tall<4;tall++){
+        double x=w*(c+.5)/count,bh=tall==1?h-104:tall==2?3:6,previous[12]={0};
+        double y=tall==3?RZPlotTop+bh*.5:h-40-bh*.5;
         for(int j=0;j<=1000;j++){
             double t=.001*j;
             RZChartPose pose=rzChartPose(t,0);
@@ -921,9 +930,9 @@ static void checkChartGeometry(double width){
             double lift=6.8*scale*(1-pose.unroll),depth=2.4*scale*(1-pose.unroll);
             VERIFY_MOTION(s.length>s.bend*(s.edge+.18*lift));
             VERIFY_MOTION(!pose.labels||pose.unroll==1);
-            for(int col=0;col<6;col++){
-                double cx=w*(col+.5)/6;
-                double rise=rzColumnRise(t,col-c,0,s,cx,bw);
+            for(int col=0;col<count;col++){
+                double cx=w*(col+.5)/count;
+                double rise=rzColumnRise(t,col-c,count,0,s,cx,bw);
                 VERIFY_MOTION(rise>=previous[col]-1e-9&&rise<=1);
                 if(rise>0&&col!=c)VERIFY_MOTION(hi(s.left-cx,cx-s.right)>=bw*.5+lift);
                 if(j==1000)VERIFY_MOTION(rise==1);
@@ -934,7 +943,7 @@ static void checkChartGeometry(double width){
                 CGPoint a=rzAt(s,i/60.,offset);
                 VERIFY_MOTION(a.x>=0&&a.x<=w&&a.y>=0&&a.y+depth<=h);
                 if(!j)VERIFY_MOTION(fabs(hypot(a.x-w*.5,a.y-h*.5)-102*scale-offset)<1e-6);
-                if(j==1000)VERIFY_MOTION(fabs(a.x-(x-side*bw*.5))<.001&&fabs(a.y-(h-40-bh*i/60.))<.001);
+                if(j==1000)VERIFY_MOTION(fabs(a.x-(x-side*bw*.5))<.001&&fabs(a.y-(y+(.5-i/60.)*bh))<.001);
             }
         }
     }
@@ -989,7 +998,7 @@ int main(void){
                 }
             }
         }
-        checkChartGeometry(width);
+        checkChartGeometry(width,6);checkChartGeometry(width,12);
     }
     for(int n=1;n<300;n++)for(int v=-5000;v<5000;v+=43){
         double step=102.45,now=step*(n-1)*.4;
@@ -999,5 +1008,5 @@ int main(void){
         VERIFY_MOTION(reelTarget((n-1)*step,100000,step,n)==(n-1)*step);
         VERIFY_MOTION(fabs(reelEdge(v))<12);
     }
-    puts("PASS: 6 phone sizes, 2-31 cards, every reorder, 72,072 graph frames, finite reel and edge damping.");
+    puts("PASS: 6 phone sizes, 2-31 cards, every reorder, 432,432 graph frames with 6/12 bars, finite reel and edge damping.");
 }

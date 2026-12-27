@@ -1,15 +1,19 @@
 #pragma once
-// Use the same baseline for every month, including net refund months.
-typedef struct {double pitch,height,zero,unit;} RZYearScale;
-typedef struct {double x,y,width,height;} RZYearColumn;
-static RZYearScale yearScale(double width,double height,double low,double high){
-    double unit=height/hi(1,high-low);
-    return (RZYearScale){width/12,height,high==low?height:high*unit,unit};
+// Both scopes share a signed baseline and the same shape. Leave room on
+// either side of zero even for a tiny refund beside a much larger expense.
+enum { RZChartMonths=12, RZRecentMonths=6, RZPlotTop=64, RZPlotBottom=40 };
+typedef struct {double pitch,width,height,zero,unit;} RZBarScale;
+typedef struct {double y,height;} RZBarFrame;
+static RZBarScale reportScale(double width,double height,int count,double low,double high){
+    double pitch=width/count,unit=height/hi(1,high-low);
+    double zero=low>=0?height:high<=0?0:lo(height-6,hi(6,high*unit));
+    double bar=count==RZRecentMonths?lo(34,pitch*.54):lo(22,pitch*.61);
+    return (RZBarScale){pitch,bar,height,zero,unit};
 }
-static RZYearColumn yearColumn(RZYearScale scale,int index,double value){
-    double width=lo(22,scale.pitch*.61),length=hi(2,fabs(value)*scale.unit);
-    double y=value<0?scale.zero:scale.zero-length;
-    return (RZYearColumn){(index+.5)*scale.pitch-width*.5,hi(0,lo(scale.height-length,y)),width,length};
+static RZBarFrame reportBarFrame(RZBarScale s,double value){
+    if(!value)return (RZBarFrame){hi(0,lo(s.height-3,s.zero-1.5)),3};
+    double length=lo(value<0?s.height-s.zero:s.zero,hi(5,fabs(value)*s.unit));
+    return (RZBarFrame){value<0?s.zero:s.zero-length,length};
 }
 static long reportColumn(double width,double x,int count){
     return (long)lo(count-1,hi(0,floor(x*count/hi(1,width))));
@@ -99,11 +103,8 @@ static RZChartPose rzChartPose(double t,int empty){
         phaseRZ(t,empty?.72:.79,1)
     };
 }
-// Cross the readout and the annual plot before the last ring disappears.
-static double annualDial(double t){return 1-phaseRZ(t,.06,.64);}
-static double annualBars(double t){return phaseRZ(t,.25,.96);}
-static double rzColumnRise(double t,long gap,int empty,RZRibbon band,double x,double width){
-    double distance=fabs((double)gap);
+static double rzColumnRise(double t,long gap,int count,int empty,RZRibbon band,double x,double width){
+    double distance=fabs((double)gap)*5/(count-1);
     if(empty)return phaseRZ(t,.24+.022*distance,.79+.02*distance);
     if(!gap)return 1;
     // Reveal distant columns first. Never let them rise through the ribbon.

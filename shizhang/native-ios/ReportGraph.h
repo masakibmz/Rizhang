@@ -1,7 +1,6 @@
 #pragma once
 #import "ReportData.h"
 #import "ReportShape.h"
-#import "YearPlot.h"
 
 static void rzArc(UIBezierPath *path,RZRibbon s,double a,double b,double edge,BOOL clockwise){
     if(!s.radius||s.bend<.002){
@@ -31,18 +30,20 @@ static UIBezierPath *rzSector(RZRibbon s,double u,double v,double expansion,doub
     [p addQuadCurveToPoint:rzAt(s,u,inner+b) controlPoint:rzAt(s,u,inner)];
     [p closePath];return p;
 }
-static NSString *shortBar(long value){
+static NSString *shortBar(NSInteger value,BOOL compact){
     if(Hidden)return @"•••";
     if(!value)return @"—";
     if(fabs((double)value)>=1.e10)return F(@"%.1f亿",value/1.e10);
     if(fabs((double)value)>=1000000)return F(@"%.1f万",value/1000000.);
-    return value%100?decimal(value):F(@"%ld",value/100);
+    if(compact&&fabs((double)value)>=10000)return F(@"%.0f",value/100.);
+    if(compact&&fabs((double)value)>=1000&&value%100)return F(@"%.1f",value/100.);
+    return value%100?decimal(value):F(@"%ld",(long)(value/100));
 }
 @interface RZSlice:NSObject{
  @public NSString *key;
  UIColor *ink;
  UIImageView *icon;
- double weight,lift,opacity,w0,w1,l0,l1,o0,o1,from,to;
+ double weight,lift,opacity,w0,w1,l0,l1,o0,o1,from,to,column;
 }
 @end
 @implementation RZSlice @end
@@ -55,17 +56,21 @@ static NSString *shortBar(long value){
  UIButton *clear;
  @private
  RZChartMotion motion;
- NSArray *pieces,*stacks,*stackSource;
+ NSArray *pieces,*rings,*stackSource,*allBars,*columns;
+ NSDictionary *barColors;
+ RZReportBar *destination;
+ NSInteger columnCount;
  RZChartPose pose;
  RZRibbon band;
- double aim,updatedAt,focusBegan,focusDuration,rise[6];
- double maxBar,heights[6],oldHeights[6],newHeights[6];
+ double aim,updatedAt,focusBegan,focusDuration,rise[RZChartMonths];
+ RZBarScale scale;
+ RZBarFrame frames[RZChartMonths],oldFrames[RZChartMonths],targets[RZChartMonths];
+ double zero,oldZero;
  CADisplayLink *timer;
  RZRollingAmount *price;
- UILabel *centerLabel,*countLabel,*months[6],*values[6],*trendTitle,*trendNote;
+ UILabel *centerLabel,*countLabel,*months[RZChartMonths],*values[RZChartMonths],*trendTitle,*trendNote;
  UIView *readout;
  UIBezierPath *track,*ticks,*guides;
- RZYearPlot *yearPlot;
  BOOL configured;
 }
 - (void)retarget:(NSString *)key duration:(double)time;
@@ -83,53 +88,64 @@ static NSString *shortBar(long value){
    centerLabel=label(readout,box(d*.07,d*.5-43,d*.86,22),@"",14,.28,MUTED,1);
    price=rollingAmount(readout,box(d*.025,d*.5-21,d*.95,42),lo(26,d*.185),INK,1);
    countLabel=label(readout,box(d*.06,d*.5+20,d*.88,22),@"",13,.12,MUTED,1);
-   if(annual){
-       yearPlot=[[RZYearPlot alloc]initWithFrame:self.bounds];[self addSubview:yearPlot];
-       return;
-   }
-   trendTitle=label(self,box(5,6,102,26),@"近六个月",16,.4,INK,0);
-   trendNote=label(self,box(110,6,w-116,26),@"",13,.19,MUTED,2);
-   for(long j=0;j<6;j++){
-       months[j]=label(self,box(0,0,w/6,24),@"",13,.32,MUTED,1);
-       values[j]=amountLabel(self,box(0,0,w/6-2,21),@"",12,.25,MUTED,1);
+   columnCount=annual?RZChartMonths:RZRecentMonths;
+   trendTitle=label(self,box(3,6,w*.32,26),@"",16,.4,INK,0);
+   trendNote=amountLabel(self,box(w*.32+9,6,w*.68-12,26),@"",14,RZMedium,MUTED,2);
+   for(long j=0;j<columnCount;j++){
+       months[j]=label(self,box(0,0,w/columnCount-2,24),@"",annual?(w<335?10:12):13,.32,MUTED,1);
+       values[j]=amountLabel(self,box(0,0,w/columnCount-2,21),@"",annual?11:12,.25,MUTED,1);
+       roundView(months[j],8);
    }
 }
-- (double)xForColumn:(long)index{return W(self)*(index+.5)/6;}
-- (double)barWidth{return lo(34,W(self)*.09);}
+- (double)xForColumn:(long)index{return scale.pitch*(index+.5);}
+- (NSInteger)cursor{return annual?yearMonth:active;}
+- (void)updateReadout{
+    NSInteger cursor=[self cursor];
+    RZReportBar *bar=columns[cursor];
+    NSString *date=annual?F(@"%ld月",(long)cursor+1):F(@"%@年%ld月",prefix(dates[cursor],4),(long)N(piece(dates[cursor],5,2)));
+    trendTitle.text=annual?F(@"%@年",dates[0]):@"近六个月";
+    NSString *name=highlight?reportTitle(highlight,income):income?@"收入":@"支出";
+    trendNote.text=F(@"%@ · %@  %@",date,name,money(bar->amount));
+    for(NSInteger i=0;i<columnCount;i++){
+        months[i].textColor=values[i].textColor=i==cursor?ORANGE:MUTED;
+        months[i].backgroundColor=i==cursor?selectionTint():CLEAR;
+    }
+    self.accessibilityLabel=aim==1?F(@"%@，%@",trendTitle.text,trendNote.text):
+        F(@"%@，%@，%@",centerLabel.text,price.accessibilityLabel,countLabel.text);
+}
 - (void)selectYearMonth:(NSInteger)month{
-    yearMonth=month;[yearPlot selectMonth:month];
-    if(aim==1)self.accessibilityLabel=yearPlot.accessibilityLabel;
+    if(!annual||month<0||month>=columnCount)return;
+    yearMonth=month;[self updateReadout];[self layoutGraph];
 }
 - (void)layoutGraph{
-    double h=H(self),scale=h/280,t=motion.position,bw=[self barWidth],bh=heights[active];
+    double h=H(self),zoom=h/280,t=motion.position;
+    NSInteger cursor=[self cursor];
+    RZBarFrame main=frames[cursor];
     BOOL empty=parts.count==0;
     pose=rzChartPose(t,empty);
-    if(annual){
-        // No single month is the annual total. Collapse the whole ring
-        // before raising the independent January-to-December columns.
-        pose=(RZChartPose){0,annualDial(t),1-phaseRZ(t,0,.36),0,0,0};
-        [yearPlot reveal:annualBars(t)];
-    }
-    band=rzProject(W(self),h,[self xForColumn:active],h-40-bh*.5,bw,bh,pose.unroll);
+    band=rzProject(W(self),h,[self xForColumn:cursor],RZPlotTop+main.y+main.height*.5,
+                   scale.width,main.height,pose.unroll);
     readout.alpha=pose.dial;readout.transform=transform(0,.90+.1*pose.dial,0,0);
     clear.alpha=highlight?pose.dial:0;
-    if(!annual){
-        trendTitle.alpha=trendNote.alpha=pose.title;
-        for(long j=0;j<6;j++){
-            double x=[self xForColumn:j];
-            rise[j]=rzColumnRise(t,j-active,empty,band,x,bw);
-            double visible=pose.labels*phaseRZ(rise[j],.55,1);
-            months[j].center=(CGPoint){x,h-18+3*(1-visible)};
-            values[j].center=(CGPoint){x,h-56-heights[j]+4*(1-visible)};
-            months[j].alpha=values[j].alpha=visible;
-        }
+    trendTitle.alpha=trendNote.alpha=pose.title;
+    for(long j=0;j<columnCount;j++){
+        double x=[self xForColumn:j];
+        rise[j]=rzColumnRise(t,j-cursor,(int)columnCount,empty,band,x,scale.width);
+        double visible=pose.labels*phaseRZ(rise[j],.55,1);
+        months[j].center=(CGPoint){x,h-18+3*(1-visible)};
+        values[j].center=(CGPoint){x,RZPlotTop+frames[j].y-16+4*(1-visible)};
+        months[j].alpha=values[j].alpha=visible;
     }
+    // Match the two partitions by stable category key. A yearly slice
+    // shrinks or grows into its actual share of the selected month as the
+    // ribbon unrolls. Reversing uses the exact same geometry.
+    double blend=parts.count&&destination->keys.count?phaseRZ(pose.unroll,.12,.98):0;
     double sumV=0,pos=0;
     for(RZSlice *p in pieces)sumV+=p->weight;
     for(RZSlice *p in pieces){
-        double span=sumV>0?p->weight/sumV:0;
+        double span=interpolate(sumV>0?p->weight/sumV:0,p->column,blend);
         p->from=pos;p->to=pos+span;pos+=span;
-        if(pose.icons>0)p->icon.center=rzAt(band,(p->from+p->to)*.5,p->lift*3.4*scale*(1-pose.unroll));
+        if(pose.icons>0)p->icon.center=rzAt(band,(p->from+p->to)*.5,p->lift*3.4*zoom*(1-pose.unroll));
         double room=span*circle*102;
         p->icon.alpha=phaseRZ(room,13,18)*p->opacity*pose.icons;
         if(p->icon.alpha>0)p->icon.transform=transform(0,lo(1,room/24)*(1+.11*p->lift),0,0);
@@ -137,45 +153,53 @@ static NSString *shortBar(long value){
     [self setNeedsDisplay];
 }
 - (void)updatePieces:(NSArray *)groups total:(double)total{
-    if(groups==parts)return;
-    parts=groups;
+    RZReportBar *bar=columns[[self cursor]];
+    if(groups==parts&&destination==bar)return;
+    parts=groups;destination=bar;
     NSMutableArray *next=pieces?[pieces mutableCopy]:[NSMutableArray new];
     NSMutableDictionary *byName=[NSMutableDictionary new];
     for(RZSlice *p in next){p->w1=0;byName[p->key]=p;}
-    for(NSDictionary *g in parts){
-        NSString *name=g[@"name"];
+    // A group may have a positive month but zero for the year after a
+    // later refund. Such a group participates only at the column end.
+    NSMutableArray *names=[NSMutableArray new];
+    for(NSDictionary *g in parts)[names addObject:g[@"name"]];
+    [names addObjectsFromArray:bar->keys];
+    for(NSString *name in names){
         RZSlice *p=byName[name];
         if(!p){
-            p=[RZSlice new];p->key=name;p->ink=rgb(dialInk(name));
+            p=[RZSlice new];p->key=name;p->ink=barColors[name];
             NSString *mark=RZLibrary[@"marks"][standardLabel(name)];
             UIImage *im=mark?[UIImage imageNamed:F(@"rz-%@",mark)]:nil;
             if(!im)im=symbol(iconName(name),17);
             double side=H(self)*.07;
             p->icon=picture(self,box(0,0,side,side),[im imageWithTintColor:WHITE renderingMode:1],0);
-            [next addObject:p];
+            [next addObject:p];byName[name]=p;
         }
-        p->w1=N(g[@"v"])/hi(1,total);
     }
+    for(NSDictionary *g in parts){
+        RZSlice *p=byName[g[@"name"]];p->w1=N(g[@"v"])/hi(1,total);
+    }
+    for(RZSlice *p in next)p->column=barShare(bar,p->key);
     pieces=[next sortedArrayUsingComparator:^NSComparisonResult(RZSlice *a,RZSlice *b){
-        long x=dialOrder(a->key),y=dialOrder(b->key);
-        return x==y?[a->key compare:b->key]:x<y?-1:1;
+        return compareDialKeys(a->key,b->key);
     }];
 }
 - (void)retarget:(NSString *)key duration:(double)time{
     if(!readout)[self prepare];
     highlight=key;
-    // All rings and bars share the same immutable per-period partitions.
     if(stackSource!=data){
-        NSMutableArray *base=[NSMutableArray new];maxBar=1;
+        NSMutableArray *base=[NSMutableArray new];NSMutableDictionary *colors=[NSMutableDictionary new];
         for(NSDictionary *summary in data){
             [base addObject:reportSlices(summary)];
-            maxBar=hi(maxBar,N(summary[@"net"]));
+            for(NSString *name in summary[@"ranking"])if(!colors[name])colors[name]=rgb(dialInk(name));
         }
-        stacks=base;stackSource=data;
+        barColors=colors;
+        rings=base;allBars=reportBars(data,annual,nil);stackSource=data;
     }
+    columns=key?reportBars(data,annual,key):allBars;
     NSDictionary *current=data[active];
     double total=N(current[@"total"]);
-    [self updatePieces:stacks[active] total:total];
+    [self updatePieces:rings[active] total:total];
     selection=reportSection(current,key);
     NSDictionary *pick=selection;
     for(RZSlice *p in pieces){
@@ -193,44 +217,41 @@ static NSString *shortBar(long value){
     centerLabel.text=title;centerLabel.textColor=pick?INK:MUTED;
     price.textColor=receiptTint(income);
     countLabel.text=pick&&read1>0?F(@"%.1f%% · %lu 笔",100*read1/hi(1,total),n):n?F(@"共 %lu 笔",n):@"暂无记录";
-    self.accessibilityLabel=F(@"%@，%@，%@",title,money((long)read1),countLabel.text);
-    if(annual){
-        [yearPlot show:(pick?:current)[@"series"] title:title month:yearMonth tint:pick?rgb(dialInk(key)):receiptTint(income) animated:configured&&aim==1];
-        if(aim==1)self.accessibilityLabel=yearPlot.accessibilityLabel;
-    }else{
-      trendNote.text=F(@"%@年 · %@",prefix(dates[active],4),pick?F(@"%@ %@",title,money((long)read1)):income?@"收入":@"支出");
-      for(long j=0;j<6;j++){
-        long value=N(data[j][@"net"]);
-        newHeights[j]=value>0?hi(6,value/maxBar*(H(self)-104)):3;
-        oldHeights[j]=configured?heights[j]:newHeights[j];
-        months[j].text=F(@"%ld月",N(piece(dates[j],5,2)));
-        months[j].textColor=values[j].textColor=j==active?ORANGE:MUTED;
-        rollAmount(values[j],shortBar(value),newHeights[j]>=oldHeights[j]);
-      }
+    double high=0,low=0;
+    for(RZReportBar *bar in columns){high=hi(high,bar->amount);low=lo(low,bar->amount);}
+    scale=reportScale(W(self),H(self)-RZPlotTop-RZPlotBottom,(int)columnCount,low,high);
+    oldZero=configured?zero:scale.zero;
+    for(long j=0;j<columnCount;j++){
+        RZReportBar *bar=columns[j];
+        targets[j]=reportBarFrame(scale,bar->amount);
+        oldFrames[j]=configured?frames[j]:targets[j];
+        months[j].text=F(@"%ld月",annual?j+1:(long)N(piece(dates[j],5,2)));
+        rollAmount(values[j],shortBar(bar->amount,annual),targets[j].y<=oldFrames[j].y);
     }
+    [self updateReadout];
     configured=YES;focusDuration=easeOn()?time:0;focusBegan=CACurrentMediaTime();
     [self runAnimation];
 }
 - (void)drawRect:(CGRect)rect{
-    double w=W(self),h=H(self),scale=h/280;
+    double w=W(self),h=H(self),zoom=h/280;
     double u=pose.unroll,dial=pose.dial,bars=pose.guides;
-    double bw=[self barWidth],floorY=h-40;
+    double bw=scale.width,floorY=h-RZPlotBottom;
     // The chart is recreated when the viewport width changes. Keep the
     // invariant paths for its entire lifetime, including a reversed morph.
     if(!track){
-        double r=102*scale;
+        double r=102*zoom;
         track=[UIBezierPath bezierPathWithOvalInRect:box(w*.5-r,h*.5-r,r*2,r*2)];
-        track.lineWidth=44*scale;
+        track.lineWidth=44*zoom;
         ticks=[UIBezierPath bezierPath];
         for(int i=0;i<96;i++){
             double a=i*circle/96;
-            [ticks moveToPoint:(CGPoint){w*.5+130*scale*sin(a),h*.5-130*scale*cos(a)}];
-            [ticks addLineToPoint:(CGPoint){w*.5+133*scale*sin(a),h*.5-133*scale*cos(a)}];
+            [ticks moveToPoint:(CGPoint){w*.5+130*zoom*sin(a),h*.5-130*zoom*cos(a)}];
+            [ticks addLineToPoint:(CGPoint){w*.5+133*zoom*sin(a),h*.5-133*zoom*cos(a)}];
         }
-        ticks.lineWidth=1.45*scale;
+        ticks.lineWidth=1.45*zoom;
         guides=[UIBezierPath bezierPath];guides.lineWidth=.65;
         for(long i=0;i<=4;i++){
-            double y=floorY-i*(h-104)*.25;
+            double y=floorY-i*scale.height*.25;
             [guides moveToPoint:(CGPoint){3,y}];[guides addLineToPoint:(CGPoint){w-3,y}];
         }
     }
@@ -240,41 +261,49 @@ static NSString *shortBar(long value){
     }
     if(bars>0){
         [alpha(MUTED,.18*bars) setStroke];[guides stroke];
-    }
-    for(long j=0;!annual&&j<6;j++){
-        BOOL main=j==active;
-        if(main&&parts.count)continue;
-        double a=rise[j];
-        if(a<=0||heights[j]*a<.1)continue;
-        double x=[self xForColumn:j],bh=heights[j]*a;
-        RZRibbon bar=rzFlat(x,floorY-bh*.5,bw,bh);
-        double pos=0,total=hi(1,N(data[j][@"total"]));
-        NSArray *stack=stacks[j];
-        if(!stack.count){
-            [alpha(ORANGE,a*(main?.92:.32)) setFill];
-            [[UIBezierPath bezierPathWithRoundedRect:box(x-bw*.5,floorY-bh,bw,bh) cornerRadius:lo(7,bh*.5)] fill];
+        if(zero<scale.height-.5){
+            UIBezierPath *line=[UIBezierPath bezierPath];
+            [line moveToPoint:(CGPoint){3,RZPlotTop+zero}];[line addLineToPoint:(CGPoint){w-3,RZPlotTop+zero}];
+            [alpha(MUTED,.45*bars) setStroke];line.lineWidth=1;[line stroke];
         }
-        for(NSDictionary *part in stack){
-            double end=pos+N(part[@"v"])/total;
-            UIBezierPath *p=rzSector(bar,pos,end,0,scale);
-            NSString *key=part[@"name"];
-            double opacity=!highlight?.53:EQ(highlight,key)?.97:.22;
-            [alpha(rgb(dialInk(key)),opacity*a) setFill];[p fill];
+    }
+    NSInteger cursor=[self cursor];
+    for(long j=0;j<columnCount;j++){
+        BOOL main=j==cursor;
+        RZReportBar *column=columns[j];
+        if(main&&parts.count&&u<1&&column->keys.count)continue;
+        double a=rise[j];
+        if(main&&parts.count&&!column->keys.count)a*=phaseRZ(u,.90,1);
+        double bh=frames[j].height*a;
+        if(a<=0||bh<.1)continue;
+        double x=[self xForColumn:j],y=RZPlotTop+frames[j].y;
+        if(column->amount>=0)y+=frames[j].height-bh;
+        RZRibbon bar=rzFlat(x,y+bh*.5,bw,bh);
+        double pos=0;
+        if(!column->keys.count){
+            [alpha(MUTED,a*(main?.65:.24)) setFill];
+            [[UIBezierPath bezierPathWithRoundedRect:box(x-bw*.5,y,bw,bh) cornerRadius:lo(7,bh*.5)] fill];
+        }
+        for(NSString *key in column->keys){
+            double end=pos+barShare(column,key);
+            UIBezierPath *p=rzSector(bar,pos,end,0,zoom);
+            [alpha(barColors[key],a*(main?1:.53)) setFill];[p fill];
             double seam=rzSeamScale(bar,end-pos);
-            if(seam>0){[alpha(WHITE,.24*a*seam) setStroke];p.lineWidth=.45;[p stroke];}
+            if(seam>0){[alpha(WHITE,.32*a*seam) setStroke];p.lineWidth=.35;[p stroke];}
             pos=end;
         }
     }
+    if(u>=1||(!parts.count&&u>0))return;
+    double blend=phaseRZ(u,.12,.98);
     for(RZSlice *p in pieces){
-        if(p->to<=p->from||p->opacity<=0)continue;
-        double opacity=p->opacity*(annual?dial:1);
+        if(p->to<=p->from)continue;
+        double opacity=interpolate(p->opacity,p->column>0?1:0,blend);
+        if(!destination->keys.count)opacity=p->opacity*(1-phaseRZ(u,.90,1));
         if(opacity<=0)continue;
-        if(u<1){
-            RZRibbon depth=band;depth.y+=2.4*(1-u)*scale;
-            [alpha(p->ink,.72*(1-u)*opacity) setFill];
-            [rzSector(depth,p->from,p->to,p->lift,scale) fill];
-        }
-        UIBezierPath *path=rzSector(band,p->from,p->to,p->lift,scale);
+        RZRibbon depth=band;depth.y+=2.4*(1-u)*zoom;
+        [alpha(p->ink,.72*(1-u)*opacity) setFill];
+        [rzSector(depth,p->from,p->to,p->lift,zoom) fill];
+        UIBezierPath *path=rzSector(band,p->from,p->to,p->lift,zoom);
         [alpha(p->ink,opacity) setFill];[path fill];
         double seam=rzSeamScale(band,p->to-p->from);
         if(seam>0){
@@ -294,15 +323,19 @@ static NSString *shortBar(long value){
         p->lift=interpolate(p->l0,p->l1,f);
         p->opacity=interpolate(p->o0,p->o1,f);
     }
-    if(!annual)for(int j=0;j<6;j++)heights[j]=interpolate(oldHeights[j],newHeights[j],f);
+    zero=interpolate(oldZero,scale.zero,f);
+    for(int j=0;j<columnCount;j++){
+        frames[j].height=interpolate(oldFrames[j].height,targets[j].height,f);
+        frames[j].y=interpolate(oldFrames[j].y,targets[j].y,f);
+    }
     [price paint:f];
     for(RZRollingAmount *item in summaryLabels)[item paint:f];
     if(k>=1){
         focusDuration=0;
-        if(pieces.count!=parts.count){
+        if(pieces.count>parts.count){
             NSMutableArray *visible=[NSMutableArray new];
             for(RZSlice *p in pieces){
-                if(p->w1>0)[visible addObject:p];else [p->icon removeFromSuperview];
+                if(p->w1>0||p->column>0)[visible addObject:p];else [p->icon removeFromSuperview];
             }
             pieces=visible;
         }
@@ -335,7 +368,8 @@ static NSString *shortBar(long value){
     if(configured&&[self switching])[self paintAt:hi(updatedAt,CACurrentMediaTime())];
     aim=bars?1:0;
     if(!configured){motion=(RZChartMotion){aim,0};return;}
-    if(annual)self.accessibilityLabel=bars?yearPlot.accessibilityLabel:F(@"%@，%@，%@",centerLabel.text,price.accessibilityLabel,countLabel.text);
+    [self updatePieces:parts total:N(data[active][@"total"])];
+    [self updateReadout];
     if(![self switching])motion.velocity=0;
     updatedAt=hi(updatedAt,CACurrentMediaTime());
     [self runAnimation];
@@ -347,15 +381,14 @@ static NSString *shortBar(long value){
     for(RZSlice *s in pieces)if(f>=s->from&&f<s->to&&s->w1>0)return s->key;
     return nil;
 }
-- (long)columnAt:(CGPoint)p{return reportColumn(W(self),p.x,annual?12:6);}
+- (long)columnAt:(CGPoint)p{return reportColumn(W(self),p.x,(int)columnCount);}
 - (NSString *)barPartAt:(CGPoint)p{
-    if(annual)return nil;
     long j=[self columnAt:p];
-    if(fabs(p.x-[self xForColumn:j])>[self barWidth]*.5)return nil;
-    double u=(H(self)-40-p.y)/hi(1,heights[j]);
+    if(fabs(p.x-[self xForColumn:j])>scale.width*.5)return nil;
+    double u=(RZPlotTop+frames[j].y+frames[j].height-p.y)/hi(1,frames[j].height);
     if(u<0||u>1)return nil;
-    double pos=0,total=hi(1,N(data[j][@"total"]));
-    for(NSDictionary *g in stacks[j]){pos+=N(g[@"v"]);if(u<=pos/total)return g[@"name"];}
+    RZReportBar *bar=columns[j];double pos=0;
+    for(NSString *key in bar->keys){pos+=barShare(bar,key);if(u<=pos)return key;}
     return nil;
 }
 @end

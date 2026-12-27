@@ -29,14 +29,24 @@ static unsigned dialInk(NSString *key){
     NSArray *palette=RZLibrary[@"dialPalette"];
     return palette.count?(unsigned)N(palette[dialOrder(key)%palette.count]):0x4269f5;
 }
+static NSComparisonResult compareDialKeys(NSString *a,NSString *b){
+    long x=dialOrder(a),y=dialOrder(b);
+    return x==y?[a compare:b]:x<y?-1:1;
+}
+static NSInteger reportValue(NSDictionary *r,BOOL income){
+    return income?(EQ(r[@"type"],@"收入")&&![r[@"flag"] containsString:@"收支"]?CENTS(r):0):spending(r,NO);
+}
+static NSString *reportCategory(NSDictionary *r){
+    return text(r[@"category"]).length?r[@"category"]:r[@"type"];
+}
 static NSDictionary *buildReportData(NSArray *rows,BOOL income,BOOL annual){
     NSMutableDictionary *groups=[NSMutableDictionary new];
     NSMutableDictionary *series=annual?[NSMutableDictionary new]:nil;
     NSMutableArray *included=[NSMutableArray new];
     for(NSDictionary *r in rows){
-        long value=income?(EQ(r[@"type"],@"收入")&&![r[@"flag"] containsString:@"收支"]?CENTS(r):0):spending(r,NO);
+        NSInteger value=reportValue(r,income);
         if(!value)continue;
-        NSString *name=text(r[@"category"]).length?r[@"category"]:r[@"type"];
+        NSString *name=reportCategory(r);
         NSMutableDictionary *g=bucket(groups,name);
         if(!g[@"rows"]){g[@"name"]=name;g[@"rows"]=[NSMutableArray new];}
         addCount(g,@"v",value);[g[@"rows"] addObject:r];[included addObject:r];
@@ -46,9 +56,9 @@ static NSDictionary *buildReportData(NSArray *rows,BOOL income,BOOL annual){
         }
     }
     NSArray *rank=[groups.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){
-        long x=N(groups[a][@"v"]),y=N(groups[b][@"v"]);return x==y?[a compare:b]:x>y?-1:1;
+        NSInteger x=N(groups[a][@"v"]),y=N(groups[b][@"v"]);return x==y?[a compare:b]:x>y?-1:1;
     }];
-    long total=0;
+    NSInteger total=0;
     for(NSString *key in rank)if(N(groups[key][@"v"])>0)total+=N(groups[key][@"v"]);
     Totals t=sum(rows,nil);
     return @{@"ranking":rank,@"groups":groups,@"rows":rows,@"included":included,@"income":@(t.in),@"expense":@(t.out),
@@ -68,8 +78,7 @@ static NSArray *reportSlices(NSDictionary *data){
         if(N(group[@"v"])>0)[parts addObject:group];
     }
     return [parts sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
-        long x=dialOrder(a[@"name"]),y=dialOrder(b[@"name"]);
-        return x==y?[a[@"name"] compare:b[@"name"]]:x<y?-1:1;
+        return compareDialKeys(a[@"name"],b[@"name"]);
     }];
 }
 // The ring, detail heading, full list and trend all use this one group.
@@ -95,3 +104,5 @@ static NSArray *monthWindow(NSArray *months,BOOL income){
     source=rows;priorIncome=income;prior=next;
     return window;
 }
+#import "ReportBars.h"
+#import "CategoryTrendData.h"

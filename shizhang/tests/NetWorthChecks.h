@@ -19,6 +19,30 @@ static int checkWorthSampling(void){
     TEST(worthPlotRatio(0,-75,25)==.25&&worthPlotRatio(0,0,0)==.5);
     TEST(worthPlotRatio(0,NSIntegerMin,NSIntegerMax)==.5);
     TEST(worthPlotRatio(100,-1,1)==0&&worthPlotRatio(-100,-1,1)==1);
+    NSInteger bounds[][2]={{0,0},{-100,-100},{0,1},{-1,1},{-1234567,9876543},{-6000,-1000},
+        {large,large+1},{-large-2,-large},{NSIntegerMin,NSIntegerMax},{NSIntegerMax-4,NSIntegerMax}};
+    for(int j=0;j<sizeof(bounds)/sizeof(*bounds);j++){
+        NSInteger low=bounds[j][0],high=bounds[j][1];
+        RZWorthAxis axis=worthAxis(low,high);
+        TEST(axis.count>=1&&axis.count<=RZWorthTickCount);
+        TEST(low==high?(axis.count==1&&axis.values[0]==low):(axis.count>=2&&axis.step>0));
+        BOOL foundZero=NO;
+        for(int i=0;i<axis.count;i++){
+            NSInteger amount=axis.values[i];
+            TEST(amount>=low&&amount<=high&&worthTickLabel(amount,axis.step).length);
+            if(!amount)foundZero=YES;
+            if(i){
+                TEST(amount>axis.values[i-1]&&amount-axis.values[i-1]==axis.step);
+                TEST(!EQ(worthTickLabel(amount,axis.step),worthTickLabel(axis.values[i-1],axis.step)));
+                TEST(worthPlotRatio(amount,low,high)<worthPlotRatio(axis.values[i-1],low,high));
+            }
+        }
+        if(low<=0&&high>=0)TEST(foundZero);
+    }
+    TEST(EQ(worthTickLabel(-1500000,100000),@"−¥1.5万")&&EQ(worthTickLabel(25000000000LL,1000000000),@"¥2.5亿"));
+    TEST(EQ(worthTickLabel(0,1),@"¥0")&&EQ(worthTickLabel(-1,1),@"−¥0.01"));
+    Hidden=YES;TEST(!worthTickLabel(12345,100).length);Hidden=NO;
+    puts("PASS: adaptive net-worth labels, one-cent separation, signed range, zero line, large units and masking.");
     puts("PASS: one-cent changes above 2^53, signed extremes, flat ranges and cursor bounds.");
     NSInteger first=civilDay(@"1999-01-01"),last=first+9999,sum=0,low=0,high=0;
     NSMutableArray *rows=[NSMutableArray new],*expected=[NSMutableArray new];

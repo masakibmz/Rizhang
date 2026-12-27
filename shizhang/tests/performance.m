@@ -54,6 +54,15 @@ int main(void){
             for(NSDictionary *month in monthWindow(months,NO))result+=N(month[@"net"]);
             return result;
         });
+        measure("Category trend index",1,^long(int i){
+            RZTrendIndex *trends=[[RZTrendIndex alloc]initWithRows:ROWS income:NO];
+            return trends->years.count;
+        });
+        NSArray *annual=@[annualReport(@"2025-12",NO)];
+        measure("Annual bars (120)",120,^long(int i){
+            RZReportBar *bar=reportBars(annual,YES,nil)[i%12];
+            return bar->amount;
+        });
         RZSearchIndex *index=[[RZSearchIndex alloc]initWithRows:ROWS book:Book];
         measure("Search index + first hit",1,^long(int i){
             RZSearchSummary summary;

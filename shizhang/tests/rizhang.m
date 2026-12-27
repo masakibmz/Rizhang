@@ -26,6 +26,7 @@
 #import "NetWorthChecks.h"
 #import "CreditCycleChecks.h"
 #import "WalletPreferenceChecks.h"
+#import "CategoryTrendChecks.h"
 static int checkSearchSnapshot(void){
     NSMutableDictionary *row=newRow();
     [row addEntriesFromDictionary:@{@"id":@"claim-a",@"localID":@"draft-a",@"note":@"Lunch",@"amount":@1215,
@@ -1051,6 +1052,7 @@ int main(int argc,char **argv){
   TEST(checkRepayment()==0);
   TEST(checkLookupIndexes()==0);
   TEST(checkAnnualReports()==0);
+  TEST(checkCategoryTrends()==0);
   TEST(checkDueDay()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);

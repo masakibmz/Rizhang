@@ -87,6 +87,8 @@ for required in (b'_OBJC_CLASS_$_AVAudioEngine',b'_OBJC_CLASS_$_AVAudioPlayerNod
 for selector in (b'constraintLessThanOrEqualToAnchor:constant:',b'setTranslatesAutoresizingMaskIntoConstraints:',
                  b'searchBarTextDidBeginEditing:',b'searchBarTextDidEndEditing:'):
     assert selector+b'\0' in binary, 'Missing search layout selector '+selector.decode()
+for item in (b'RZCategoryTrend',b'RZTrendIndex',b'RZReportBar',b'layoutAxis',b'selectYearMonth:'):
+    assert item+b'\0' in binary, 'Missing trend binding '+item.decode()
 # Inspect the emitted protocol metadata, not just the delegate class name in Info.plist.
 for required in (b'UISceneDelegate', b'UIWindowSceneDelegate', b'UIApplicationDelegate'):
     assert b'\x00'+required+b'\x00' in binary, 'Missing UIKit protocol '+required.decode()
@@ -114,7 +116,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.29',CFBundleVersion='46',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.30',CFBundleVersion='47',
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={

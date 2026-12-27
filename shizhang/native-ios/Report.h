@@ -1,5 +1,6 @@
 #pragma once
 #import "ReportGraph.h"
+#import "CategoryTrend.h"
 
 @interface LedgerReport:LedgerScreen<UIGestureRecognizerDelegate,UIScrollViewDelegate>{
     NSDictionary *grouped;
@@ -226,12 +227,16 @@
 }
 - (void)column:(long)index key:(NSString *)key{
     if(annual){
-       if(index<0||index>=12||index==graph->yearMonth)return;
+       if(index<0||index>=RZChartMonths)return;
+       if(index==graph->yearMonth){
+           if(key)[self chooseFocus:EQ(key,focus)?nil:key];
+           return;
+       }
        period=F(@"%@-%02ld",prefix(period,4),index+1);
        [graph selectYearMonth:index];feedback();return;
     }
     if(!EQ(period,months[index])){
-       period=months[index];focus=key;[self updatePeriod];feedback();
+       period=months[index];if(!focus)focus=key;[self updatePeriod];feedback();
     }else if(key)[self chooseFocus:EQ(key,focus)?nil:key];
 }
 - (void)trackChart:(UIPanGestureRecognizer *)g{
@@ -261,10 +266,13 @@
 }
 - (void)reset{[self chooseFocus:nil];}
 - (void)periodDetails{openList(self,records,annual?F(@"%@年明细",prefix(period,4)):F(@"%@ 明细",period));}
+- (void)trends{
+    openCategoryTrend(self,focus?:ranking.firstObject,nil,income,period,nil);
+}
 - (void)full{
     if(!focus)return;
     NSString *scope=annual?F(@"%@年",prefix(period,4)):period;
-    openList(self,graph->selection[@"rows"],F(@"%@ · %@",scope,reportTitle(focus,income)));
+    openCategoryList(self,graph->selection[@"rows"],F(@"%@ · %@",scope,reportTitle(focus,income)),focus,nil,income,period);
 }
 - (void)categoryHeading:(NSDictionary *)section{
     NSString *name=F(@"%@明细",reportTitle(focus,income));
@@ -284,6 +292,13 @@
    if(focus){
      NSDictionary *section=graph->selection;
      [self categoryHeading:section];
+     UIButton *trend=tap(details,box(RZInset,y,width-2*RZInset,RZAction),@"收支趋势，按月或按年查看此分类和二级分类",
+                         self,@selector(trends),0);
+     trend.backgroundColor=selectionTint();roundView(trend,RZRadiusItem);
+     glyph(trend,box(12,0,22,RZAction),@"chart.bar.fill",16,ORANGE);
+     label(trend,box(42,0,W(trend)-176,RZAction),@"收支趋势",RZTypeValue,RZSemibold,ORANGE,0);
+     trailingValue(trend,box(W(trend)-125,0,109,RZAction),@"按月 · 按年",RZTypeNote,RZMedium,MUTED);
+     y+=RZAction+RZSpaceXS;
      NSArray *rs=section[@"rows"];
      if(!rs.count){
         emptyState(details,box(0,y,width,RZEmptyHeight),@"square.grid.2x2",annual?@"该年此分类暂无记录":@"该月此分类暂无记录",
@@ -296,7 +311,8 @@
      }
      if(rs.count>12){button(details,box(18,y,width-36,48),F(@"全部 %lu 笔",rs.count),ORANGE,15,self,@selector(full),0);y+=48;}
    }else{
-     sectionTitle(details,RZPageInset,4,width-2*RZPageInset-56,income?@"收入分类":@"支出分类");
+     sectionTitle(details,RZPageInset,4,width-2*RZPageInset-146,income?@"收入分类":@"支出分类");
+     button(details,box(width-RZPageInset-140,4,88,RZAction),@"收支趋势",ORANGE,RZTypeValue,self,@selector(trends),0);
      sectionIcon(details,width-RZPageInset-RZAction,4,@"list.bullet.rectangle",annual?@"全年明细":@"本月明细",self,@selector(periodDetails),0);
      if(!ranking.count){
         NSString *title=F(@"%@还没有%@",annual?@"该年":@"本月",income?@"收入":@"支出");

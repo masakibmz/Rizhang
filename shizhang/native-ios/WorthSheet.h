@@ -5,12 +5,16 @@
     RZWorthRange *range;
     UIBezierPath *trace,*fill,*guides,*baseline;
     UIView *rule,*point;
+    UILabel *ticks[RZWorthTickCount];
+    double leftEdge;
 }
+@property(readonly) double leftEdge;
 - (void)show:(RZWorthRange *)window series:(RZWorthSeries *)series;
 - (void)positionDay:(NSInteger)day amount:(NSInteger)cents;
 - (NSInteger)dayAt:(double)x;
 @end
 @implementation RZWorthPlot
+@synthesize leftEdge=leftEdge;
 - (instancetype)initWithFrame:(CGRect)frame{
     self=[super initWithFrame:frame];if(!self)return nil;
     self.tag=RZHorizontalSurface;self.backgroundColor=CLEAR;self.opaque=NO;
@@ -18,24 +22,42 @@
     point=block(self,box(0,0,RZSpaceM,RZSpaceM),ORANGE,RZSpaceM*.5);
     point.layer.borderColor=PAPER.CGColor;point.layer.borderWidth=2;
     point.userInteractionEnabled=rule.userInteractionEnabled=NO;
-    guides=[UIBezierPath bezierPath];guides.lineWidth=RZStroke;
-    for(int i=0;i<=4;i++){
-        double y=RZSpaceS+i*(H(self)-2*RZSpaceS)/4;
-        [guides moveToPoint:(CGPoint){RZSpaceS,y}];[guides addLineToPoint:(CGPoint){W(self)-RZSpaceS,y}];
-    }
+    for(int i=0;i<RZWorthTickCount;i++)
+        ticks[i]=amountLabel(self,box(0,0,0,0),@"",RZTypeMicro,RZMedium,MUTED,2);
     return self;
 }
 - (double)x:(NSInteger)day{
-    if(range->last<=range->first)return W(self)*.5;
-    return RZSpaceS+(W(self)-2*RZSpaceS)*(day-range->first)/(range->last-range->first);
+    double span=W(self)-leftEdge-RZSpaceS;
+    if(range->last<=range->first)return leftEdge+span*.5;
+    return leftEdge+span*(day-range->first)/(range->last-range->first);
 }
 - (double)y:(NSInteger)value{
     double ratio=worthPlotRatio(value,range->minimum,range->maximum);
     return RZSpaceS+(H(self)-2*RZSpaceS)*ratio;
 }
 - (NSInteger)dayAt:(double)x{
-    double ratio=hi(0,lo(1,(x-RZSpaceS)/hi(1,W(self)-2*RZSpaceS)));
+    double ratio=hi(0,lo(1,(x-leftEdge)/hi(1,W(self)-leftEdge-RZSpaceS)));
     return range->first+(NSInteger)round(ratio*(range->last-range->first));
+}
+- (void)layoutAxis{
+    RZWorthAxis axis=worthAxis(range->minimum,range->maximum);
+    double labelWidth=0;
+    for(int i=0;i<RZWorthTickCount;i++){
+        UILabel *tick=ticks[i];tick.hidden=i>=axis.count;
+        tick.text=tick.hidden?nil:worthTickLabel(axis.values[i],axis.step);
+        if(!tick.hidden)labelWidth=hi(labelWidth,[tick sizeThatFits:(CGSize){500,16}].width+2);
+    }
+    labelWidth=lo(labelWidth,lo(94,W(self)*.34));
+    leftEdge=labelWidth+RZSpaceM;
+    guides=[UIBezierPath bezierPath];guides.lineWidth=RZStroke;baseline=nil;
+    for(int i=0;i<axis.count;i++){
+        double y=[self y:axis.values[i]];
+        ticks[i].frame=box(0,y-8,labelWidth,16);
+        BOOL zero=!axis.values[i]&&range->minimum<0&&range->maximum>0;
+        if(zero){baseline=[UIBezierPath bezierPath];baseline.lineWidth=1;}
+        UIBezierPath *line=zero?baseline:guides;
+        [line moveToPoint:(CGPoint){leftEdge,y}];[line addLineToPoint:(CGPoint){W(self)-RZSpaceS,y}];
+    }
 }
 - (void)show:(RZWorthRange *)window series:(RZWorthSeries *)series{
     BOOL animate=range&&self.window&&motionLevel()!=RZMotionOff;
@@ -45,6 +67,7 @@
         CATransition *fade=[CATransition animation];fade.type=kCATransitionFade;fade.duration=fadeTime();
         [self.layer addAnimation:fade forKey:@"rz.worth"];
     }
+    [self layoutAxis];
     trace=[UIBezierPath bezierPath];trace.lineWidth=2;
     double lastY=0;BOOL leading=YES;
     for(NSNumber *index in range->indices){
@@ -59,13 +82,7 @@
     }
     fill=[UIBezierPath bezierPath];[fill appendPath:trace];
     [fill addLineToPoint:(CGPoint){W(self)-RZSpaceS,H(self)}];
-    [fill addLineToPoint:(CGPoint){RZSpaceS,H(self)}];[fill closePath];
-    baseline=nil;
-    if(range->minimum<0&&range->maximum>0){
-        baseline=[UIBezierPath bezierPath];baseline.lineWidth=1;
-        [baseline moveToPoint:(CGPoint){RZSpaceS,[self y:0]}];
-        [baseline addLineToPoint:(CGPoint){W(self)-RZSpaceS,[self y:0]}];
-    }
+    [fill addLineToPoint:(CGPoint){leftEdge,H(self)}];[fill closePath];
     [self setNeedsDisplay];
 }
 - (void)positionDay:(NSInteger)day amount:(NSInteger)cents{
@@ -147,6 +164,9 @@
         selection=index;feedback();
     }
     range=ranges[selection];[plot show:range series:series];
+    double x=plot.frame.origin.x+plot.leftEdge,y=left.frame.origin.y;
+    double half=(W(plot)-RZSpaceS-plot.leftEdge)*.5;
+    left.frame=box(x,y,half-2,26);right.frame=box(x+half+2,y,half-2,26);
     left.text=worthDate(range->first);right.text=worthDate(range->last);
     low.text=money(range->minimum);high.text=money(range->maximum);
     NSInteger day=selectedDay>=range->first&&selectedDay<=range->last?selectedDay:range->last;

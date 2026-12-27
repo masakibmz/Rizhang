@@ -152,13 +152,17 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
     NSArray *list=matchingRecords(matchingRecords(ROWS,@"type",type),@"category",key);
     NSArray *nested=subcategoriesFor(type,key);
     NSString *name=categoryTitle(type,nil,key),*title=F(@"%@ · %@",type,name);
-    if(!nested.count){openList(self,list,title);return;}
+    BOOL income=EQ(type,@"收入");
+    if(!nested.count){openCategoryList(self,list,title,key,nil,income,nil);return;}
     NSMutableArray *options=[NSMutableArray new];
     for(NSString *sub in nested)[options addObject:categoryTitle(type,key,sub)];
     [options insertObject:@"全部明细" atIndex:0];[options addObject:@"无二级分类"];
     choose(self,title,options,^(NSString *choice){
-        if(EQ(choice,@"全部明细"))openList(self,list,title);
-        else openList(self,matchingRecords(list,@"sub",EQ(choice,@"无二级分类")?@"":nested[[options indexOfObject:choice]-1]),F(@"%@ / %@",name,choice));
+        if(EQ(choice,@"全部明细"))openCategoryList(self,list,title,key,nil,income,nil);
+        else{
+            NSString *child=EQ(choice,@"无二级分类")?@"":nested[[options indexOfObject:choice]-1];
+            openCategoryList(self,matchingRecords(list,@"sub",child),F(@"%@ / %@",name,choice),key,child,income,nil);
+        }
     });
 }
 - (void)month:(UIButton *)sender{openList(self,rowsFor(sender.accessibilityLabel),sender.accessibilityLabel);}
