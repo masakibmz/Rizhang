@@ -55,7 +55,7 @@ static __weak RZBackupSheet *backupPage;
                     }
                     resetBackupStatusAfterRestore();
                     expireTrash(stamp([NSDate date]));
-                    Hidden=N(Book[@"maskAmounts"])!=0;refreshWidgetSnapshot();
+                    if(!effectsEnabled())stopCues();
                     NSString *marked=matchPersonalClaims(YES);
                     Day=today();applyMode();[HapticsManager send:RZSuccess];
                     [Tabs dismissViewControllerAnimated:easeOn() completion:^{

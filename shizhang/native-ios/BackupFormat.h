@@ -46,7 +46,7 @@ static BOOL validBackupBook(NSDictionary *snapshot){
         if(snapshot[field]&&![snapshot[field] isKindOfClass:[NSArray class]])return NO;
         for(id value in snapshot[field])if(![value isKindOfClass:[NSString class]])return NO;
     }
-    for(NSString *field in @[@"tint",@"hue",@"greenOut",@"fixedOrder",@"maskAmounts",@"muteKeys",@"muteSaveFeedback",@"muteEffects",@"effectVolume"])
+    for(NSString *field in @[@"tint",@"hue",@"greenOut",@"fixedOrder",@"displaySoundVersion",@"maskAmounts",@"muteKeys",@"muteSaveFeedback",@"muteEffects",@"effectVolume"])
         if(snapshot[field]&&![snapshot[field] isKindOfClass:[NSNumber class]])return NO;
     for(NSString *name in snapshot[@"wallet"]){
         NSDictionary *spec=snapshot[@"wallet"][name];

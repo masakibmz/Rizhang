@@ -176,8 +176,21 @@ static NSString *differenceText(NSInteger change){
     NSString *value=money(change<0?-change:change);
     return change%100?value:prefix(value,value.length-3);
 }
+// Before b51 the eye button only changed RAM. A stored hidden flag could
+// therefore disagree with what the user saw. Adopt visible/silent defaults
+// once per legacy book, leaving the original slots untouched until a save.
+// An absent mask means visible. Only an explicit muteEffects=false opts in.
+static BOOL amountsHidden(NSDictionary *snapshot){
+    return [snapshot[@"maskAmounts"] isEqual:@YES];
+}
+static void applyDisplaySoundDefaults(NSMutableDictionary *snapshot){
+    if([snapshot[@"displaySoundVersion"] isEqual:@1])return;
+    [snapshot removeObjectForKey:@"maskAmounts"];
+    [snapshot removeObjectForKey:@"muteEffects"];
+    snapshot[@"displaySoundVersion"]=@1;
+}
 static NSDictionary *blankBook(void){
-    return @{@"format":@"shizhang-v1",@"baseCurrency":@"CNY",@"fxRates":[NSDictionary new],@"revision":@0,@"budget":@0,@"rows":[NSArray array],@"history":[NSArray array],@"theme":@"auto",@"account":@"",@"balances":[NSDictionary new]};
+    return @{@"format":@"shizhang-v1",@"displaySoundVersion":@1,@"baseCurrency":@"CNY",@"fxRates":[NSDictionary new],@"revision":@0,@"budget":@0,@"rows":[NSArray array],@"history":[NSArray array],@"theme":@"auto",@"account":@"",@"balances":[NSDictionary new]};
 }
 static NSMutableDictionary *newRow(void){
     return [@{@"id":[[NSUUID UUID] UUIDString],@"origin":@"local",@"type":@"支出",@"date":stamp([NSDate date]),@"amount":@0,@"category":@"餐饮",@"sub":@"",@"from":@"",@"to":@"",@"note":@"",@"flag":@"",@"fee":@0,@"coupon":@0,@"tags":@"",@"image":@"",@"ref":@""} mutableCopy];
@@ -299,7 +312,7 @@ static NSDictionary *demoBook(void){
     return b;
 }
 static void loadLedger(void){
-    Day=today();BookIndex=nil;ActiveBookID=nil;ReadError=nil;LedgerDirectory=nil;
+    Day=today();Hidden=NO;BookIndex=nil;ActiveBookID=nil;ReadError=nil;LedgerDirectory=nil;
     Review=[NSProcessInfo processInfo].environment[@"SHIZHANG_REVIEW"]?:@"";
     Demo=[Review hasPrefix:@"light-"]||[Review hasPrefix:@"dark-"];
     if(Demo){Book=demoBook();return;}
@@ -319,6 +332,7 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
     long rev;
     if(__builtin_add_overflow(N(Book[@"revision"]),1,&rev)||rev<1)return NO;
     next[@"revision"]=@(rev);
+    if(replace)applyDisplaySoundDefaults(next);
     if(!next[@"baseCurrency"])next[@"baseCurrency"]=@"CNY";
     if(!next[@"fxRates"])next[@"fxRates"]=[NSDictionary new];
     // Validate payloads before indexing them. Check row/clock consistency
@@ -355,11 +369,17 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
         }
     }
     Book=next;Generation++;
+    // Update the UI only after durable publication, before widget export.
+    if(replace||patch[@"maskAmounts"])Hidden=amountsHidden(Book);
     if(!Demo&&ledgerPublished)ledgerPublished(replace);
     if(!Demo&&creditScheduleChanged&&(patch[@"wallet"]||patch[@"rows"]||patch[@"removedAccounts"]))creditScheduleChanged();
     return YES;
 }
 static BOOL commit(NSDictionary *patch){return publishLedger(patch,NO);}
+static BOOL setAmountsHidden(BOOL hidden){
+    if(Hidden==hidden&&amountsHidden(Book)==hidden)return YES;
+    return commit(@{@"maskAmounts":@(hidden)});
+}
 // A restore replaces the whole snapshot. Never carry optional fields from
 // the initial device setup into an older backup that did not contain them.
 static BOOL replaceLedger(NSDictionary *snapshot){return publishLedger(snapshot,YES);}

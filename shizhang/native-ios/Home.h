@@ -293,7 +293,10 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  [self settlePage:n speed:0];
 }
 - (void)day:(UIButton *)sender{openLedgerDay(sender.accessibilityLabel);}
-- (void)privacy{Hidden=!Hidden;Generation++;refreshWidgetSnapshot();[self reload];}
+- (void)privacy{
+    if(!setAmountsHidden(!Hidden)){notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;}
+    [self reload];
+}
 - (void)add{openEntry(self,nil);}
 - (void)allHere{openList(self,page.displayed,month?@"本月明细":dayName(Day));}
 - (void)selectFilter:(NSInteger)index{

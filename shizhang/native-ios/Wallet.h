@@ -282,7 +282,11 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         [self stopInsertion];[self queueCards:.1];
     }
 }
-- (void)hide{scrollY=scroll.contentOffset.y;Hidden=!Hidden;Generation++;refreshWidgetSnapshot();[self reload];}
+- (void)hide{
+    scrollY=scroll.contentOffset.y;
+    if(!setAmountsHidden(!Hidden)){notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;}
+    [self reload];
+}
 - (void)newAccount{
     if(held||settling||opened||self.presentedViewController)return;
     feedback();

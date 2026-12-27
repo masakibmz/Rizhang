@@ -28,6 +28,7 @@
 #import "WalletPreferenceChecks.h"
 #import "CategoryTrendChecks.h"
 #import "BookChecks.h"
+#import "DisplaySoundChecks.h"
 #import "ExchangeChecks.h"
 #import "OCRChecks.h"
 #import "VoiceChecks.h"
@@ -1020,6 +1021,7 @@ int main(int argc,char **argv){
   puts("Report PASS: individual slices, palette, excluded entries, income and empty report");
   Demo=YES;Day=today();
   TEST(checkBooks()==0);
+  TEST(checkDisplaySoundDefaults()==0);
   TEST(checkExchangeRates()==0);
   TEST(checkOCR()==0);
   TEST(checkVoice()==0);

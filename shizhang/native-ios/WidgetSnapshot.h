@@ -78,7 +78,7 @@ static void refreshWidgetSnapshot(void){
     @try{
         NSFileManager *files=[NSFileManager defaultManager];
         NSURL *url=[shared URLByAppendingPathComponent:@"widget-snapshot.json"];
-        NSDictionary *data=widgetSnapshot(Book,widgetDay,ReadError||Hidden||N(Book[@"maskAmounts"]));
+        NSDictionary *data=widgetSnapshot(Book,widgetDay,ReadError||Hidden||amountsHidden(Book));
         if([readBookJSON(url) isEqual:data])return;
         if(!writeBookJSON(data,url))[files removeItemAtURL:url error:0];
         Class bridge=NSClassFromString(@"RZWidgetBridge");

@@ -75,7 +75,7 @@ static void didPublishLedger(BOOL replaced){
     queueCloudSync(NO);
 }
 static void didChangeBook(void){
-    cancelCloudJobs();refreshWidgetSnapshot();
+    stopCues();cancelCloudJobs();refreshWidgetSnapshot();
     [displayQueue cancelAllOperations];scheduled=nil;excluded=nil;
     [saveConfirmation expire];lastSavedRecord=nil;pinchDate=nil;
     restoreEpoch++;clearLedgerCaches();resetLedgerImages();
@@ -317,7 +317,7 @@ static __weak LedgerSceneDelegate *activeScene;
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
     activeScene=self;ledgerPublished=didPublishLedger;
     ledgerDidSwitch=didChangeBook;ledgerCanSwitch=canChangeBook;
-    loadLibrary();loadLedger();loadMotion();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
+    loadLibrary();loadLedger();loadMotion();if(Demo)seedInteractions();
     BOOL personalized=loadPersonalBalances();warmDisplayIndexes();
     if(!Demo&&!ReadError&&activeLedgerDirectory()){
         NSURL *directory=activeLedgerDirectory();NSDate *start=[NSDate date];

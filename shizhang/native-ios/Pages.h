@@ -208,7 +208,7 @@ static char volumeObservation;
 @implementation LedgerSettings
 - (void)viewDidLoad{[super viewDidLoad];self.title=@"设置";}
 - (void)viewWillAppear:(BOOL)animated{
-    preparePreviewCues();
+    if(effectsEnabled())prepareCues();
     [super viewWillAppear:animated];
 }
 - (void)warmSample{preparePreviewCues();}
@@ -279,7 +279,7 @@ static char volumeObservation;
     double y=lo(scrollLimit(scroll),hi(scroll.contentOffset.y,end-height));
     [scroll setContentOffset:(CGPoint){0,y} animated:easeOn()];
 }
-- (void)beginVolume{draggingVolume=YES;preparePreviewCues();}
+- (void)beginVolume{draggingVolume=YES;if(showCues||effectsEnabled())preparePreviewCues();}
 - (void)resetVolume{
     draggingVolume=NO;
     volumeSlider.value=soundPercent()/100.f;
@@ -293,7 +293,8 @@ static char volumeObservation;
     }
     generation=Generation;[self resetVolume];
     if(!value)stopCues();
-    [self previewSound];
+    if(showCues||effectsEnabled())[self previewSound];
+    else{hasPreview=NO;[self refreshAudioInfo];}
 }
 - (void)readVolume:(UISlider *)slider{
     long value=(long)round(slider.value*100);
@@ -470,7 +471,12 @@ static char volumeObservation;
             [self refreshAudioInfo];
         }
     }
-    else if(b.tag==1){Hidden=b.on;[self update:@{@"maskAmounts":@(Hidden)}];}
+    else if(b.tag==1){
+        if(!setAmountsHidden(b.on)){
+            b.on=Hidden;notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;
+        }
+        [self reload];refreshPage();feedback();
+    }
     else [self update:@{@"fixedOrder":@(!b.on)}];
 }
 - (void)showWidgets{

@@ -67,8 +67,9 @@ static NSDictionary *readLedgerSlots(NSURL *directory){
         if(validBook(candidate)&&N(candidate[@"revision"])>=0&&
            (!best||N(candidate[@"revision"])>N(best[@"revision"])))best=candidate;
     }
-    if(best&&(!best[@"baseCurrency"]||!best[@"fxRates"])){
+    if(best&&(!best[@"baseCurrency"]||!best[@"fxRates"]||![best[@"displaySoundVersion"] isEqual:@1])){
         NSMutableDictionary *defaults=[best mutableCopy];
+        applyDisplaySoundDefaults(defaults);
         if(!best[@"baseCurrency"])defaults[@"baseCurrency"]=@"CNY";
         if(!best[@"fxRates"])defaults[@"fxRates"]=[NSDictionary new];
         return [defaults copy];
@@ -141,7 +142,7 @@ static BOOL openBookDirectory(void){
     BookIndex=index;ActiveBookID=index[@"activeBookId"];
     NSDictionary *loaded=readLedgerSlots(directoryForBook(ActiveBookID));
     if(!loaded)return NO;
-    Book=loaded;ReadError=nil;BookEpoch++;
+    Book=loaded;ReadError=nil;BookEpoch++;Hidden=amountsHidden(Book);
     return YES;
 }
 static BOOL activateBook(NSString *uid,NSArray *books){
@@ -150,7 +151,7 @@ static BOOL activateBook(NSString *uid,NSArray *books){
     if(!validBookIndex(index))return NO;
     NSDictionary *loaded=readLedgerSlots(directoryForBook(uid));
     if(!loaded||!publishBookIndex(index))return NO;
-    ActiveBookID=uid;Book=loaded;ReadError=nil;Generation++;BookEpoch++;Day=today();Hidden=N(Book[@"maskAmounts"])!=0;
+    ActiveBookID=uid;Book=loaded;ReadError=nil;Generation++;BookEpoch++;Day=today();Hidden=amountsHidden(Book);
     if(ledgerDidSwitch)ledgerDidSwitch();
     return YES;
 }
