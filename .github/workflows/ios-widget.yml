@@ -1,0 +1,42 @@
+name: Build iOS app and widget
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check project and prepare public assets
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          node --version
+          npm ci --prefix shizhang --ignore-scripts --no-audit --no-fund
+          python3 shizhang/tests/native_project_checks.py
+      - name: Compile the native host and embedded WidgetKit extension
+        run: |
+          set -o pipefail
+          xcodebuild -project shizhang/ios/App/App.xcodeproj -scheme RizhangNative \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/rz-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            -quiet build
+      - name: Inspect iPhone products and collect only the native binaries
+        run: |
+          python3 shizhang/native-ios/widget_kit.py \
+            "$RUNNER_TEMP/rz-build/Build/Products/Release-iphoneos/RizhangNative.app" \
+            "$RUNNER_TEMP/rz-widget"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Rizhang-WidgetKit-${{ github.sha }}
+          path: ${{ runner.temp }}/rz-widget/
+          if-no-files-found: error
+          retention-days: 3

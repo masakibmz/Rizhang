@@ -44,7 +44,7 @@ private struct LedgerFace: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Label("今日支出", systemImage: "sun.max.fill")
+                Label(entry.snapshot == nil ? "日账" : "今日支出", systemImage: entry.snapshot == nil ? "book.closed.fill" : "sun.max.fill")
                     .foregroundStyle(accent)
                 Spacer()
                 Image(systemName: "plus.circle.fill").foregroundStyle(accent).font(.title3)
@@ -63,9 +63,14 @@ private struct LedgerFace: View {
                 }
             } else {
                 Spacer()
+                if entry.snapshot == nil {
+                    Text(entry.date, format: .dateTime.month().day())
+                        .font(.system(size: 23, weight: .bold, design: .rounded))
+                    Text(entry.date, format: .dateTime.weekday(.wide))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 3)
                 Text(entry.placeholder).font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("日账").font(.caption).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -94,6 +99,13 @@ private struct LedgerFace: View {
                 } else {
                     Text(entry.snapshot?.masked == true ? "流水已隐藏" : "快速记账")
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Link(destination: Destination.entry) {
+                        Label("手动记账", systemImage: "square.and.pencil")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .foregroundStyle(accent)
+                            .background(accent.opacity(0.13), in: Capsule())
+                    }
                 }
                 Spacer(minLength: 2)
                 HStack(spacing: 6) {
@@ -142,7 +154,7 @@ private struct LedgerFace: View {
                 Text("今日支出 \(LedgerEntry.amount(daily))").font(.headline)
                 Text("本月 \(LedgerEntry.amount(monthly))").font(.caption)
             } else {
-                Text(entry.placeholder).font(.subheadline)
+                Text(entry.snapshot == nil ? "轻点打开，按住说话" : entry.placeholder).font(.subheadline)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

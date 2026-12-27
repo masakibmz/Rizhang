@@ -136,7 +136,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.32',CFBundleVersion='49',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.33',CFBundleVersion='50',
     NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
     NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
     CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],
@@ -150,6 +150,17 @@ info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFB
     CFBundleIcons={'CFBundlePrimaryIcon':{'CFBundleIconFiles':icons,'UIPrerenderedIcon':True}})
 (app/'Info.plist').write_bytes(plistlib.dumps(info))
 if '--compile-only' in sys.argv:sys.exit(0)
+from widget_kit import EXTENSION, load_kit
+version=info['CFBundleShortVersionString']+'-b'+info['CFBundleVersion']
+cached_kit=root/'reports'/'widget-kit'/('Rizhang-WidgetKit-'+version+'.zip')
+kit={}
+if '--widget-kit' in sys.argv:
+    cached_kit=Path(sys.argv[sys.argv.index('--widget-kit')+1])
+if '--app-only' not in sys.argv and ('--widget-kit' in sys.argv or cached_kit.is_file()):
+    kit,info['RZAppGroup']=load_kit(cached_kit,info)
+    print('Packaging native host and embedded WidgetKit extension')
+else:
+    print('App-only package. No WidgetKit extension included.')
 personal=None
 if '--personal' in sys.argv:
     # Read only from the pipe, never from the repository or the asset cache.
@@ -173,6 +184,14 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     dst.mkdir(parents=True)
     for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
         shutil.copyfile(app/f,dst/f)
+    if kit:
+        # Preserve the existing bundle identifier, executable name and local
+        # resource set. Only the Apple-built host contains the Swift bridge.
+        (dst/'Info.plist').write_bytes(plistlib.dumps(info))
+        for name,blob in kit.items():
+            target=dst/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(blob)
     covers=copy_native_resources(root,art,dst,cue_files)
     output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
     output_dir.mkdir(parents=True,exist_ok=True)
@@ -184,12 +203,18 @@ with tempfile.TemporaryDirectory(dir=work) as build:
             assert f.suffix in ('.plist','.xcprivacy','.png','.json','.txt','') or f.name in cue_files or f.name in covers or (f.name.startswith('rzbank-') and f.suffix=='.jpg')
             entry=zipfile.ZipInfo(f.relative_to(build).as_posix(),(2026,1,1,0,0,0))
             entry.create_system=3
-            entry.external_attr=(stat.S_IFREG | (0o755 if f.name=='Shizhang' else 0o644))<<16
+            entry.external_attr=(stat.S_IFREG | (0o755 if f.relative_to(dst).as_posix() in ('Shizhang',EXTENSION) else 0o644))<<16
             z.writestr(entry,f.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
         if personal:
             entry=zipfile.ZipInfo('Payload/Shizhang.app/RZPersonal.json',(2026,1,1,0,0,0))
             entry.create_system=3
             entry.external_attr=(stat.S_IFREG | 0o600)<<16
             z.writestr(entry,personal,compress_type=zipfile.ZIP_DEFLATED)
-    with zipfile.ZipFile(package) as z:assert z.testzip()==None
+    with zipfile.ZipFile(package) as z:
+        assert z.testzip() is None
+        if kit:
+            for name,blob in kit.items():
+                assert z.read('Payload/Shizhang.app/'+name)==blob
+            assert z.getinfo('Payload/Shizhang.app/'+EXTENSION).external_attr>>16 & 0o111
+            assert 'RZAppGroup' in plistlib.loads(z.read('Payload/Shizhang.app/Info.plist'))
     print(package.name,package.stat().st_size)

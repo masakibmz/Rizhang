@@ -40,21 +40,43 @@ static NSString *ledgerURLAction(NSString *url){
     return nil;
 }
 #ifndef GNUSTEP
-// The paid host contains a tiny Swift bridge. The standalone zig build
-// has no WidgetKit/Swift dependency and no App Group in its Info.plist.
+// The native Xcode host contains the Swift refresh bridge. The standalone
+// app-only build can also report whether the extension survived re-signing.
 @interface NSObject (RZWidgetReload)
 + (void)reloadLedgerWidgets;
 @end
+static BOOL widgetInstalled(void){
+    NSURL *plugins=[NSBundle mainBundle].builtInPlugInsURL;
+    if(!plugins)return NO;
+    NSURL *bundle=[plugins URLByAppendingPathComponent:@"RizhangWidget.appex"];
+    NSFileManager *fs=[NSFileManager defaultManager];
+    return [fs fileExistsAtPath:[bundle URLByAppendingPathComponent:@"RizhangWidget"].path]&&
+           [fs fileExistsAtPath:[bundle URLByAppendingPathComponent:@"Info.plist"].path];
+}
+static NSURL *widgetGroupURL(void){
+    NSString *group=text([[NSBundle mainBundle] objectForInfoDictionaryKey:@"RZAppGroup"]);
+    if(![group hasPrefix:@"group."])return nil;
+    @try{return [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:group];}
+    @catch(...){return nil;}
+}
+static NSString *widgetInstallStatus(void){
+    if(!widgetInstalled())return @"未安装扩展";
+    return widgetGroupURL()?@"已安装 · 可共享":@"已安装 · 快捷记账";
+}
+static NSString *widgetInstructions(void){
+    if(!widgetInstalled())return @"当前安装中没有日账小组件。请使用含扩展的 IPA 重新签名，保留 RizhangWidget.appex，覆盖安装后先打开一次日账。";
+    NSString *detail=widgetGroupURL()?@"共享目录可用，组件将显示支出与预算。隐藏金额时不会共享金额或最近流水。":
+        @"当前签名未提供共享目录，组件提供快捷记账。显示金额需要主应用和扩展拥有相同的 App Group 权限。";
+    return F(@"长按桌面空白处，进入编辑并添加小组件，搜索「日账」。锁屏可在自定界面中添加。\n\n%@",detail);
+}
 static NSString *widgetDay;
 static void refreshWidgetSnapshot(void){
     if(Demo)return;
     widgetDay=today();
-    NSString *group=text([[NSBundle mainBundle] objectForInfoDictionaryKey:@"RZAppGroup"]);
-    if(![group hasPrefix:@"group."])return;
+    NSURL *shared=widgetGroupURL();
+    if(!shared)return;
     @try{
         NSFileManager *files=[NSFileManager defaultManager];
-        NSURL *shared=[files containerURLForSecurityApplicationGroupIdentifier:group];
-        if(!shared)return;
         NSURL *url=[shared URLByAppendingPathComponent:@"widget-snapshot.json"];
         NSDictionary *data=widgetSnapshot(Book,widgetDay,ReadError||Hidden||N(Book[@"maskAmounts"]));
         if([readBookJSON(url) isEqual:data])return;

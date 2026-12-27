@@ -217,6 +217,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSData *,NSURLResponse *,NSError *))handler;
 @end
 @interface NSBundle : NSObject
+@property(readonly) NSURL *builtInPlugInsURL;
 + (instancetype)mainBundle;
 - (id)objectForInfoDictionaryKey:(NSString *)key;
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)dir;

@@ -356,6 +356,10 @@ static char volumeObservation;
         UIButton *cloud=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"多设备同步",@"iCloud · 文件",59,self,@selector(showCloud),0);
         surfaceStyle(cloud,RZRadiusCard);
         glyph(cloud,box(14,0,34,RZFormRow),@"icloud",RZTypeAmount,ORANGE);
+        y+=RZFormRow+RZSpaceS;
+        UIButton *widgets=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"小组件",widgetInstallStatus(),59,self,@selector(showWidgets),0);
+        surfaceStyle(widgets,RZRadiusCard);
+        glyph(widgets,box(14,0,34,RZFormRow),@"square.grid.2x2",RZTypeAmount,ORANGE);
         y+=RZFormRow+RZSpaceM;
     }
     if(ROWS.count){
@@ -468,6 +472,10 @@ static char volumeObservation;
     }
     else if(b.tag==1){Hidden=b.on;[self update:@{@"maskAmounts":@(Hidden)}];}
     else [self update:@{@"fixedOrder":@(!b.on)}];
+}
+- (void)showWidgets{
+    refreshWidgetSnapshot();
+    notice(self,@"桌面与锁屏小组件",widgetInstructions());
 }
 - (void)showCloud{openCloudPanel(self);}
 - (void)books{

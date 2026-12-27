@@ -19,7 +19,7 @@
 	<key>RZAppGroup</key>
 	<string>$(RZ_APP_GROUP)</string>
 	<key>CFBundleDisplayName</key>
-	<string>日账小组件</string>
+	<string>日账</string>
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>NSExtension</key>

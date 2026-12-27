@@ -55,7 +55,7 @@ struct LedgerEntry: TimelineEntry {
 
     var placeholder: String {
         if snapshot?.masked == true { return "金额已隐藏" }
-        return snapshot == nil ? "打开日账开始记账" : "打开日账更新"
+        return snapshot == nil ? "轻点记一笔" : "打开日账更新"
     }
 
     var progress: Double? {
@@ -77,7 +77,9 @@ struct LedgerProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (LedgerEntry) -> Void) {
-        completion(LedgerEntry(date: Date(), snapshot: context.isPreview ? LedgerSnapshot.example : LedgerSnapshot.read()))
+        let snapshot = LedgerSnapshot.read()
+        let preview = context.isPreview && snapshot != nil ? LedgerSnapshot.example : snapshot
+        completion(LedgerEntry(date: Date(), snapshot: preview))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<LedgerEntry>) -> Void) {
