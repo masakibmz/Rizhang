@@ -98,7 +98,11 @@ fun RizhangRoot(s: RzState) {
                                 drawRect(scrim, alpha = .30f * s.sheets.coverage)
                             }
                             .graphicsLayer {
-                                val sheetAmount = s.sheets.coverage
+                                val coverage = s.sheets.coverage
+                                val wallet = top?.item as? WalletFlight
+                                val sheetAmount =
+                                    if (wallet != null) deckRetreat(wallet.source, coverage)
+                                    else coverage
                                 scaleX = if (level.full) 1f - .041f * sheetAmount else 1f
                                 translationX =
                                     if (level.full)
@@ -554,15 +558,13 @@ fun SheetPage(
     title: String,
     action: String = "",
     onAction: (() -> Unit)? = null,
+    scroll: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         SheetHeader(title, action, onAction)
         Column(
-            Modifier.fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp)
         ) {
             Gap(8)
             content()

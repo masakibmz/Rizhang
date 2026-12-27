@@ -148,7 +148,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
         fun open(i: Int) {
             if (i !in names.indices || s.stack.isNotEmpty() || held >= 0) return
             val p = pose(i)
-            s.open("accountInfo", names[i], WalletFlight(p.copy(y = p.y + top), grid))
+            s.open("accountInfo", names[i], WalletFlight(p, w, top, room, grid))
         }
         fun settle(goal: Int, speed: Float, origin: Int) {
             job?.cancel()
@@ -367,6 +367,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
         ) {
             for (i in visible) key(names[i]) {
                 val name = names[i]
+                val turn = sourcePage?.takeIf { level.full && it.key == name }
                 val dragging = held == i
                 val slot =
                     when {
@@ -412,13 +413,14 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                             .width(cardWidth.dp)
                             .aspectRatio(PassRatio)
                             .graphicsLayer {
-                                val p = frame.value
+                                val p =
+                                    if (turn == null) frame.value
+                                    else (turn.item as WalletFlight).inDeck(turn, density)
                                 applyPose(p.copy(scale = p.scale * w / max(1f, cardWidth)))
                                 if (i == front) {
                                     val direction = if (names.size == 2 && front == 1) 1 else -1
                                     translationX += direction * hint.nudge * 9.dp.toPx()
                                 }
-                                if (sourcePage?.key == name && level.full) alpha = 0f
                                 shadowElevation = (4 + 4 * p.face + 8 * p.lift).dp.toPx()
                                 shape = round(if (isMini) 16 else 22)
                                 clip = true
@@ -439,7 +441,12 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (I
                             outerShadow = true,
                             peekHeight = layout.headingHeight,
                         )
-                        Box(Modifier.fillMaxSize().glint { frame.value })
+                        Box(
+                            Modifier.fillMaxSize().glint {
+                                if (turn == null) frame.value
+                                else (turn.item as WalletFlight).inDeck(turn, density)
+                            }
+                        )
                     }
                 }
             }

@@ -216,6 +216,18 @@ internal class CardGlide(val start: Float, val target: Int, speed: Float, stride
     fun landed(t: Float) = (1 - t) * duration <= 10 && abs(at(t) - target) <= .01f
 }
 
+// The first quarter revolution is edge-on. Keep rear cards at their actual
+// stack depth up to that point, in both directions and on interrupted turns.
+internal fun turnSpin(progress: Float) = phase(progress, .125f, .86f)
+
+internal fun turnAboveDeck(source: StackPose, progress: Float) =
+    source.depth == 0f || turnSpin(progress) >= .25f
+
+// Keep deck and overlay coordinates identical at the first edge-on frame,
+// even when a horizontal dismissal would normally shift the underlying page.
+internal fun deckRetreat(source: StackPose, progress: Float): Float =
+    if (source.depth > 0f) phase(turnSpin(progress), .25f, 1f) else progress
+
 internal fun turnPose(source: StackPose, dest: Float, p: Float): StackPose {
     val t = fraction(p)
     val a = sin(PI.toFloat() * t)
@@ -228,7 +240,7 @@ internal fun turnPose(source: StackPose, dest: Float, p: Float): StackPose {
                 (1 - .014f * sin(PI.toFloat() * fraction(t / .135f)) + .025f * a),
         roll = source.roll * (1 - phase(t, .05f, .68f)),
         pitch = -.085f * sin(2 * PI.toFloat() * t),
-        yaw = (if (source.dx < 0) -1 else 1) * 2 * PI.toFloat() * phase(t, .125f, .86f),
+        yaw = (if (source.dx < 0) -1 else 1) * 2 * PI.toFloat() * turnSpin(t),
         lift = a,
         face = mix(source.face, 1f, phase(t, .34f, .46f)),
     )

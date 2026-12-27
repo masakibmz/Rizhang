@@ -569,9 +569,15 @@ fun AccountDetail(key: String) {
     fun calibrate() {
         s.open("reconcile", key)
     }
-    SheetPage(b.accountName(key), "编辑", { s.open("account", key) }) {
-        val page = LocalRoute.current
-        val flying = page.item is WalletFlight && motion.full
+    val page = LocalRoute.current
+    val flight = page.item as? WalletFlight
+    SheetPage(
+        b.accountName(key),
+        "编辑",
+        { s.open("account", key) },
+        scroll = flight?.scroll ?: rememberScrollState(),
+    ) {
+        val flying = flight != null && motion.full
         Pass(
             key,
             Modifier.fillMaxWidth()
