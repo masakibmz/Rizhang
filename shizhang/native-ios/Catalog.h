@@ -154,21 +154,21 @@ static NSArray *orderedAccountKeys(void){
     }
     return names;
 }
+static __weak NSDictionary *accountListBook;
+static NSArray *allKeysCache,*visibleKeysCache;
 static NSArray *accountList(BOOL includeRemoved){
     // Unlike the row index, account order and visibility can change on a
     // preferences-only write. Key the two lists to the entire book.
-    static __weak NSDictionary *source;
-    static NSArray *all,*active;
-    if(!all||source!=Book||!Book){
-        all=[orderedAccountKeys() copy];active=all;
+    if(!allKeysCache||accountListBook!=Book||!Book){
+        allKeysCache=[orderedAccountKeys() copy];visibleKeysCache=allKeysCache;
         if(removedAccounts().count){
             NSMutableArray *kept=[NSMutableArray new];
-            for(NSString *key in all)if(!accountRemoved(key))[kept addObject:key];
-            active=[kept copy];
+            for(NSString *key in allKeysCache)if(!accountRemoved(key))[kept addObject:key];
+            visibleKeysCache=[kept copy];
         }
-        source=Book;
+        accountListBook=Book;
     }
-    return includeRemoved?all:active;
+    return includeRemoved?allKeysCache:visibleKeysCache;
 }
 static NSArray *allAccountKeys(void){return accountList(YES);}
 static NSArray *accounts(void){return accountList(NO);}
@@ -180,6 +180,8 @@ static NSArray *subcategoriesFor(NSString *kind,NSString *parent){
     return rankedNames(catalog()[@"nested"][kind][parent]?:[NSDictionary new]);
 }
 static NSString *bookTitle(void){
+    NSString *name=bookMetadata(BookIndex,ActiveBookID)[@"name"];
+    if(name.length)return name;
     NSDictionary *names=catalog()[@"books"];
     return names.count==1?names.allKeys.firstObject:@"本机账本";
 }

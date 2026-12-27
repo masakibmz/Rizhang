@@ -841,12 +841,15 @@ static void renameCategory(UIViewController *vc,NSString *kind,NSString *parent,
  [self dismissViewControllerAnimated:easeOn() completion:^{f(s);}];
 }
 @end
-static void chooseCardCurrency(UIViewController *vc,NSString *current,Choice apply){
-    RZChooser *picker=[RZChooser new];picker.title=@"卡片币种";picker->currencyList=YES;
+static void chooseCurrency(UIViewController *vc,NSString *title,NSString *current,Choice apply){
+    RZChooser *picker=[RZChooser new];picker.title=title;picker->currencyList=YES;
     NSMutableArray *codes=[cardCurrencies() mutableCopy];
     [codes removeObject:current];[codes insertObject:current atIndex:0];
     picker->names=codes;picker->chosen=current;picker->chooseBlock=[apply copy];
     showSheet(vc,picker);
+}
+static void chooseCardCurrency(UIViewController *vc,NSString *current,Choice apply){
+    chooseCurrency(vc,@"卡片币种",current,apply);
 }
 static void choices(UIViewController *vc,NSString *title,NSArray *names,NSString *current,BOOL account,Choice block){
  RZChooser *picker=[RZChooser new];picker.title=title;picker->names=names;picker->chosen=current;picker->account=account;picker->chooseBlock=[block copy];showSheet(vc,picker);

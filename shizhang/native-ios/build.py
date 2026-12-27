@@ -2,6 +2,7 @@
 from pathlib import Path
 import os, tempfile, subprocess, zipfile, struct, stat, shutil, plistlib, json, sys
 from sounds.levels import check_cues
+from native_resources import copy_native_resources
 root=Path(__file__).resolve().parent.parent
 cue_files=check_cues()
 work=Path(tempfile.gettempdir())/'shizhang-build-tools'
@@ -25,13 +26,18 @@ syslibs={
     'System':('/usr/lib/libSystem.B.dylib','__Block_object_assign __Block_object_dispose __NSConcreteStackBlock __NSConcreteGlobalBlock ___stack_chk_guard ___stack_chk_fail _memcpy _memset _sin _cos _atan2 _round _floor _fabs _exp ___sincos_stret _bzero _memmove _memcmp _unlink dyld_stub_binder',''),
     'objc':('/usr/lib/libobjc.A.dylib','__objc_empty_cache _objc_alloc _objc_alloc_init _objc_autoreleasePoolPop _objc_autoreleasePoolPush _objc_autoreleaseReturnValue _objc_getProperty _objc_msgSend _objc_msgSendSuper2 _objc_release _objc_retain _objc_retainAutoreleasedReturnValue _objc_retainBlock _objc_setProperty_atomic _objc_storeStrong _objc_unsafeClaimAutoreleasedReturnValue _objc_retainAutoreleaseReturnValue _objc_retainAutorelease _objc_autorelease _objc_retainAutoreleaseReturnValue _objc_enumerationMutation _objc_copyWeak _objc_storeWeak _objc_loadWeakRetained _objc_initWeak _objc_destroyWeak _objc_opt_class _objc_opt_isKindOfClass _objc_opt_new _objc_opt_respondsToSelector _objc_opt_self _objc_opt_respondsToSelector _objc_setProperty_nonatomic _objc_setProperty_nonatomic_copy _objc_setProperty_atomic_copy','NSObject'),
     'CoreFoundation':('', '___CFConstantStringClassReference', ''),
-    'Foundation':('', '_NSLog _NSClassFromString _NSTemporaryDirectory _NSURLIsExcludedFromBackupKey','NSArray NSBundle NSFileManager NSNumber NSString NSURL NSDictionary NSProcessInfo NSMutableArray NSMutableDictionary NSMutableString NSRunLoop NSJSONSerialization NSData NSDate NSDateFormatter NSLocale NSUUID NSCalendar NSXMLParser NSMutableData NSSet NSMutableSet NSCharacterSet NSThread NSOperationQueue'),
-    'UIKit':('', '_UIApplicationMain _UIAccessibilityIsReduceMotionEnabled','UIActivityViewController UIButton UIColor UIFont UIImage UIImageSymbolConfiguration UIImageView UILabel UIResponder UIScreen UIView UIViewController UIVisualEffectView UIWindow UIScrollView UIControl UIGestureRecognizer UIPanGestureRecognizer UIPinchGestureRecognizer UITapGestureRecognizer UILongPressGestureRecognizer UISwitch UISlider UITab UITabBarController UITabBarItem UIBarButtonItem UINavigationController UIButtonConfiguration UIDatePicker UITextField UISegmentedControl UISearchBar UIAlertController UIAlertAction UISelectionFeedbackGenerator UIImpactFeedbackGenerator UINotificationFeedbackGenerator UIBezierPath UIDocumentPickerViewController UIActivityIndicatorView UITableView UITableViewCell'),
+    'Foundation':('', '_NSLog _NSClassFromString _NSTemporaryDirectory _NSURLIsExcludedFromBackupKey','NSArray NSBundle NSFileManager NSNumber NSString NSURL NSDictionary NSProcessInfo NSMutableArray NSMutableDictionary NSMutableString NSRunLoop NSJSONSerialization NSData NSDate NSDateFormatter NSLocale NSUUID NSCalendar NSKeyedArchiver NSKeyedUnarchiver NSRegularExpression NSTextCheckingResult NSURLSession NSURLRequest NSHTTPURLResponse NSXMLParser NSMutableData NSSet NSMutableSet NSCharacterSet NSThread NSOperationQueue'),
+    'UIKit':('', '_UIApplicationMain _UIAccessibilityIsReduceMotionEnabled','UIActivityViewController UIPasteboard UIButton UIColor UIFont UIImage UIImageSymbolConfiguration UIImageView UILabel UIResponder UIScreen UIView UIViewController UIVisualEffectView UIWindow UIScrollView UIControl UIGestureRecognizer UIPanGestureRecognizer UIPinchGestureRecognizer UITapGestureRecognizer UILongPressGestureRecognizer UISwitch UISlider UITab UITabBarController UITabBarItem UIBarButtonItem UINavigationController UIButtonConfiguration UIDatePicker UITextField UISegmentedControl UISearchBar UIAlertController UIAlertAction UISelectionFeedbackGenerator UIImpactFeedbackGenerator UINotificationFeedbackGenerator UIBezierPath UIDocumentPickerViewController UIActivityIndicatorView UITableView UITableViewCell'),
     'z':('/usr/lib/libz.1.dylib','_inflate _inflateEnd _inflateInit2_ _zlibVersion _crc32 _compressBound _compress2 _uncompress',''),
     'QuartzCore':('', '_CACurrentMediaTime _kCATransitionPush _kCATransitionFade _kCATransitionFromTop _kCATransitionFromBottom', 'CATransition CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
     'UniformTypeIdentifiers':('', '', 'UTType'),
+    'CloudKit':('', '', 'CKContainer CKDatabase CKRecord CKRecordID CKRecordZone CKRecordZoneID CKServerChangeToken '
+        'CKFetchRecordZoneChangesConfiguration CKFetchRecordZoneChangesOperation CKModifyRecordsOperation'),
+    'Speech':('', '', 'SFSpeechRecognizer SFSpeechAudioBufferRecognitionRequest SFSpeechRecognitionTask SFSpeechRecognitionResult SFTranscription'),
+    'Vision':('', '', 'VNRecognizeTextRequest VNImageRequestHandler VNRecognizedTextObservation VNRecognizedText'),
+    'CoreGraphics':('', '_CGImageGetWidth _CGImageGetHeight', ''),
     'PhotosUI':('', '', 'PHPickerFilter PHPickerViewController PHPickerConfiguration'),
-    'AVFAudio':('', '_AVAudioSessionCategoryAmbient _AVAudioSessionRouteChangeNotification '
+    'AVFAudio':('', '_AVAudioSessionCategoryAmbient _AVAudioSessionCategoryRecord _AVAudioSessionRouteChangeNotification '
         '_AVAudioSessionInterruptionNotification _AVAudioSessionInterruptionTypeKey '
         '_AVAudioSessionInterruptionReasonKey _AVAudioSessionMediaServicesWereResetNotification '
         '_AVAudioEngineConfigurationChangeNotification',
@@ -42,7 +48,7 @@ syslibs['Foundation']=('',syslibs['Foundation'][1]+' _NSRunLoopCommonModes',sysl
 # ARC cleanup, audio FIFO and the Objective-C exception boundary on route loss.
 for library,symbol in [('System','__Unwind_Resume _dispatch_queue_create _dispatch_queue_attr_make_with_qos_class '
                          '_dispatch_async _dispatch_time _dispatch_after'),
-                       ('objc','___objc_personality_v0 _objc_begin_catch _objc_end_catch')]:
+                       ('objc','___objc_personality_v0 _objc_begin_catch _objc_end_catch _objc_terminate')]:
     path,functions,classes=syslibs[library]
     syslibs[library]=(path,functions+' '+symbol,classes)
 syslibs['UIKit']=('',syslibs['UIKit'][1]+' _UIImageJPEGRepresentation _UIApplicationDidBecomeActiveNotification _NSFontAttributeName _NSForegroundColorAttributeName',syslibs['UIKit'][2]+' UISheetPresentationControllerDetent UIAccessibilityCustomAction UIGraphicsImageRenderer UIAction UIMenu')
@@ -63,7 +69,7 @@ exports:
 """,encoding='ascii')
 def run(*args):
     subprocess.run([zig,'cc','-target','aarch64-ios.16.0',*args],cwd=root,check=True)
-run('-Oz','-g0','-fobjc-arc','-fblocks','-Werror','-c','native-ios/Main.m','-o',work/'App.o')
+run('-Oz','-g0','-DRZ_STANDALONE_ABI=1','-fobjc-arc','-fblocks','-Werror','-c','native-ios/Main.m','-o',work/'App.o')
 # Use LLVM's Mach-O linker. Leave room for load commands and supply a
 # replaceable ad hoc signature. Pass only the output name so Darwin LLD
 # cannot store a Windows user profile path as its CodeDirectory identifier.
@@ -89,6 +95,18 @@ for selector in (b'constraintLessThanOrEqualToAnchor:constant:',b'setTranslatesA
     assert selector+b'\0' in binary, 'Missing search layout selector '+selector.decode()
 for item in (b'RZCategoryTrend',b'RZTrendIndex',b'RZReportBar',b'layoutAxis',b'selectYearMonth:'):
     assert item+b'\0' in binary, 'Missing trend binding '+item.decode()
+# Lock the SDK-free declarations to the selectors actually emitted by Clang.
+for required in (b'_OBJC_CLASS_$_VNRecognizeTextRequest', b'_OBJC_CLASS_$_VNImageRequestHandler',
+                 b'_OBJC_CLASS_$_SFSpeechRecognizer', b'_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest',
+                 b'_OBJC_CLASS_$_CKContainer', b'_OBJC_CLASS_$_CKFetchRecordZoneChangesOperation',
+                 b'_OBJC_CLASS_$_CKModifyRecordsOperation', b'_OBJC_CLASS_$_NSURLSession',
+                 b'initWithCGImage:options:', b'performRequests:error:', b'setRecognitionLanguages:',
+                 b'setRequiresOnDeviceRecognition:', b'installTapOnBus:bufferSize:format:block:',
+                 b'appendAudioPCMBuffer:', b'isFinal', b'isAvailable', b'privateCloudDatabase',
+                 b'initWithRecordZoneIDs:configurationsByRecordZoneID:', b'setRecordWasChangedBlock:',
+                 b'initForExportingURLs:asCopy:', b'scene:openURLContexts:', b'URLContexts',
+                 b'containerURLForSecurityApplicationGroupIdentifier:', b'reloadLedgerWidgets'):
+    assert required+b'\0' in binary, 'Missing native binding '+required.decode()
 # Inspect the emitted protocol metadata, not just the delegate class name in Info.plist.
 for required in (b'UISceneDelegate', b'UIWindowSceneDelegate', b'UIApplicationDelegate'):
     assert b'\x00'+required+b'\x00' in binary, 'Missing UIKit protocol '+required.decode()
@@ -106,6 +124,8 @@ for _ in range(count):
     if cmd==0xc:linked.append(binary[pos+24:pos+size].split(b'\0')[0].decode())
     pos+=size
 assert platform==2 and len(linked)>=5 and not any('WebKit' in n or 'JavaScript' in n for n in linked),(platform,linked)
+for framework in ('CoreGraphics','Vision','Speech','AVFAudio','CloudKit','PhotosUI'):
+    assert any(path.endswith('/'+framework+'.framework/'+framework) for path in linked), framework
 assert text_start and text_start-pos>=4096, 'Insufficient header padding'
 assert signature and sum(signature)==len(binary), 'Missing code signature at end of binary'
 offset,length=signature
@@ -116,7 +136,10 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.30',CFBundleVersion='47',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.31',CFBundleVersion='48',
+    NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
+    NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
+    CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],
     LSRequiresIPhoneOS=True,MinimumOSVersion='16.0',UIDeviceFamily=[1],CFBundleSupportedPlatforms=['iPhoneOS'],
     UIRequiredDeviceCapabilities=['arm64'],UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait'],
     UIDesignRequiresCompatibility=False,CADisableMinimumFrameDurationOnPhone=True,UIApplicationSceneManifest={
@@ -150,27 +173,7 @@ with tempfile.TemporaryDirectory(dir=work) as build:
     dst.mkdir(parents=True)
     for f in ['Info.plist','Shizhang',*icon_files,'PrivacyInfo.xcprivacy']:
         shutil.copyfile(app/f,dst/f)
-    for fname in cue_files:
-        shutil.copyfile(root/'native-ios'/'sounds'/fname,dst/fname)
-    library=json.loads((art/'RZLibrary.json').read_bytes())
-    covers=set()
-    for design in library['cardDesigns']:
-        for field,folder,prefix in [('file',root/'native-ios'/'covers','rzcover-'),('thumb',art,'rzthumb-')]:
-            name=design[field]
-            assert name==prefix+design['id']+'.jpg' and Path(name).name==name and name not in covers
-            covers.add(name)
-            shutil.copyfile(folder/name,dst/name)
-    assert {p.name for p in (root/'native-ios'/'covers').glob('*.jpg')}=={c['file'] for c in library['cardDesigns']}
-    tiles={name+'.png' for name in library['tiles'].values()}
-    assert tiles and all((art/name).is_file() for name in tiles), 'Missing category artwork'
-    for variants in library['bankCards'].values():
-        for design in variants:
-            fname=design['file']
-            assert Path(fname).name==fname and fname.startswith('rzbank-') and fname.endswith('.jpg')
-            shutil.copyfile(art/fname,dst/fname)
-    for resource in art.iterdir():
-        if resource.name.startswith('rztile-') and resource.name not in tiles:continue
-        if resource.suffix in ('.png','.json','.txt') and resource.name!='RZPersonal.json':shutil.copyfile(resource,dst/resource.name)
+    covers=copy_native_resources(root,art,dst,cue_files)
     output_dir = root.parent if '--release' in sys.argv else root/'reports'/'candidate'
     output_dir.mkdir(parents=True,exist_ok=True)
     suffix='-Personal.ipa' if personal else '.ipa'

@@ -15,9 +15,9 @@ static NSString *const RZExportTimeKey=@"rz.backup.exported";
 static BOOL writingArchive,archiveReading,backupForeground;
 static NSInteger restoreEpoch;
 static void refreshBackupPanels(void);
-static NSInteger backupSetting(NSString *key){return Demo?0:[[NSUserDefaults standardUserDefaults] integerForKey:key];}
+static NSInteger backupSetting(NSString *key){return Demo?0:[[NSUserDefaults standardUserDefaults] integerForKey:bookPreference(key)];}
 static void setBackupSetting(NSString *key,NSInteger value){
-    if(!Demo)[[NSUserDefaults standardUserDefaults] setInteger:value forKey:key];
+    if(!Demo)[[NSUserDefaults standardUserDefaults] setInteger:value forKey:bookPreference(key)];
 }
 static void resetBackupStatusAfterRestore(void){
     restoreEpoch++;
@@ -60,11 +60,11 @@ static void reportArchiveFailure(void){
     notice(Tabs,@"本机备份未完成",F(@"%@\n可在「设置 → 导入与导出 → 本机自动备份」中重试。",backupFailureMessage()));
 }
 static void startArchive(BOOL force){
-    if(writingArchive||archiveReading||Demo||ReadError||!LedgerDirectory||!hasBackupContent(Book))return;
+    if(writingArchive||archiveReading||Demo||ReadError||!activeLedgerDirectory()||!hasBackupContent(Book))return;
     double time=[[NSDate date] timeIntervalSince1970];
     if(!force&&!backupDue(automaticDays(),time,backupSetting(RZAutoTimeKey),backupSetting(RZBackupFailureKey)))return;
     NSDictionary *snapshot=Book;NSInteger epoch=restoreEpoch;
-    NSURL *directory=LedgerDirectory;
+    NSURL *directory=activeLedgerDirectory();
     writingArchive=YES;refreshBackupPanels();
     runLocal(^{
         @autoreleasepool{

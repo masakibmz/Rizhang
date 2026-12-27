@@ -193,6 +193,8 @@ static void budgetPrompt(UIViewController *vc){
     });
 }
 #import "TrashSheet.h"
+#import "BookSwitcher.h"
+static void openCloudPanel(UIViewController *owner);
 static char volumeObservation;
 @interface LedgerSettings:LedgerScreen {
     BOOL colorsExpanded,showCues,observingVolume,draggingVolume,hasPreview;
@@ -346,6 +348,16 @@ static char volumeObservation;
     label(scroll,box(88,y+1,width-109,28),appDisplayName(),22,.52,INK,0);
     label(scroll,box(88,y+28,width-109,22),F(@"%@  ·  %lu 笔记录",Demo?@"演示账本":bookTitle(),ROWS.count),14,.08,MUTED,0);
     y+=77;
+    if(!Demo){
+        UIButton *books=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"切换账本",bookTitle(),59,self,@selector(books),0);
+        surfaceStyle(books,RZRadiusCard);
+        glyph(books,box(14,0,34,RZFormRow),@"books.vertical.fill",RZTypeAmount,ORANGE);
+        y+=RZFormRow+RZSpaceS;
+        UIButton *cloud=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"多设备同步",@"iCloud · 文件",59,self,@selector(showCloud),0);
+        surfaceStyle(cloud,RZRadiusCard);
+        glyph(cloud,box(14,0,34,RZFormRow),@"icloud",RZTypeAmount,ORANGE);
+        y+=RZFormRow+RZSpaceM;
+    }
     if(ROWS.count){
         UIView *summary=block(scroll,box(18,y,w,82),PAPER,RZRadiusCard);
         label(summary,box(16,11,w-50,25),F(@"账本概览 · %ld 天有记录",N(catalog()[@"days"])),17,.42,INK,0);
@@ -428,7 +440,7 @@ static char volumeObservation;
        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
     y=[self soundPanel:y+H(toggles)+14];
-    label(scroll,box(24,y,width-48,26),@"账单只保存在本机。换机或卸载前请先备份。",13,.09,MUTED,0);
+    label(scroll,box(24,y,width-48,26),@"默认保存在本机。换机或卸载前请先完整备份。",13,.09,MUTED,0);
     NSString *version=[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     label(scroll,box(20,y+53,width-40,24),F(@"%@  ·  %@",appDisplayName(),version),13,.14,MUTED,1);[self finish:y+95];
 }
@@ -456,6 +468,11 @@ static char volumeObservation;
     }
     else if(b.tag==1){Hidden=b.on;[self update:@{@"maskAmounts":@(Hidden)}];}
     else [self update:@{@"fixedOrder":@(!b.on)}];
+}
+- (void)showCloud{openCloudPanel(self);}
+- (void)books{
+    if(!BookIndex){notice(self,@"账本暂不可用",ReadError);return;}
+    showSheet(self,[RZBookSwitcher new]);
 }
 - (void)profile{openProfile(self);}
 - (void)recoverAccounts{

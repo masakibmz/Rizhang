@@ -20,7 +20,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
     if(!Demo&&EQ(day,today())&&due.count)
-        [[NSUserDefaults standardUserDefaults] setInteger:civilDay(day) forKey:duePromptPreference];
+        [[NSUserDefaults standardUserDefaults] setInteger:civilDay(day) forKey:bookPreference(duePromptPreference)];
 }
 - (NSString *)figure:(long)n{
     return Hidden&&reveal?F(@"¥%@",decimal(n)):money(n);

@@ -6,6 +6,7 @@
 #import "PersonalBalances.h"
 #import "CreditDueSheet.h"
 #import "PhotoCleanup.h"
+#import "CloudPanel.h"
 
 // UIKit owns selection, the liquid indicator, tab gestures and accessibility.
 // No overlay is placed on the system tab bar.
@@ -21,23 +22,24 @@ static NSArray *screens;
 // A quick edit may supersede an in-flight warm-up. Never install results
 // into a newer ledger, or replace a cache already needed by the foreground.
 enum { RZWarmRowThreshold=512 };
+static NSOperationQueue *displayQueue;
+static __weak NSArray *scheduled;
+static NSArray *excluded;
 static void warmDisplayIndexes(void){
-    static NSOperationQueue *queue;
-    static __weak NSArray *scheduled;
-    static NSArray *excluded;
+    long epoch=BookEpoch;
     NSArray *list=ROWS,*removed=Book[@"removedAccounts"];
     if(Demo||list.count<RZWarmRowThreshold||(scheduled==list&&excluded==removed))return;
-    if(!queue){queue=[NSOperationQueue new];queue.maxConcurrentOperationCount=1;}
+    if(!displayQueue){displayQueue=[NSOperationQueue new];displayQueue.maxConcurrentOperationCount=1;}
     scheduled=list;excluded=removed;
     BOOL needAccounts=accountRows!=list,needCatalog=catalogRows!=list,needSavings=savingsRows!=list;
-    [queue cancelAllOperations];
-    [queue addOperationWithBlock:^{
+    [displayQueue cancelAllOperations];
+    [displayQueue addOperationWithBlock:^{
         @autoreleasepool{
             NSDictionary *accounts=needAccounts?buildAccountIndex(list):nil;
             NSDictionary *reserves=needSavings?buildSavingsIndex(list):nil;
             NSDictionary *picks=buildEntryHistory(list,arrayOrEmpty(removed));
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
-                if(ROWS!=list)return;
+                if(epoch!=BookEpoch||ROWS!=list)return;
                 if(accounts&&accountRows!=list){cachedAccounts=accounts;accountRows=list;}
                 if(reserves&&savingsRows!=list){cachedSavings=reserves;savingsRows=list;}
                 if(removed==Book[@"removedAccounts"]){
@@ -47,7 +49,7 @@ static void warmDisplayIndexes(void){
             if(!needCatalog)return;
             NSDictionary *summary=profileRows(list);
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
-                if(ROWS==list&&catalogRows!=list){cachedCatalog=summary;catalogRows=list;}
+                if(epoch==BookEpoch&&ROWS==list&&catalogRows!=list){cachedCatalog=summary;catalogRows=list;}
             }];
         }
     }];
@@ -57,6 +59,35 @@ static void refreshPage(void){
     if(Tabs.selectedIndex<screens.count&&Tabs.selectedIndex!=RZAddTab){
         LedgerScreen *page=screens[Tabs.selectedIndex];[page reload];
     }
+}
+#import "BookCaches.h"
+static LedgerTabs *makeTabs(void);
+static void resetBookActivity(void);
+static BOOL switchingBook;
+static BOOL canChangeBook(void){return !switchingBook&&!archiveReading&&!writingArchive&&!dayFlight;}
+static void didPublishLedger(BOOL replaced){
+    refreshWidgetSnapshot();
+    if(replaced){
+        resetCloudProgress();
+        // A restored backup may belong to a different sync scope.
+        setBackupSetting(@"rz.cloud.enabled",0);
+    }
+    queueCloudSync(NO);
+}
+static void didChangeBook(void){
+    cancelCloudJobs();refreshWidgetSnapshot();
+    [displayQueue cancelAllOperations];scheduled=nil;excluded=nil;
+    [saveConfirmation expire];lastSavedRecord=nil;pinchDate=nil;
+    restoreEpoch++;clearLedgerCaches();resetLedgerImages();
+    BOOL loaded=loadPersonalBalances();
+    switchingBook=YES;refreshCreditReminders();
+    [Tabs dismissViewControllerAnimated:easeOn() completion:^{
+        // Inactive screens may still own a wallet detail, a search result,
+        // an animated report or a day filter. Release the whole old UI.
+        Tabs=makeTabs();AppWindow.rootViewController=Tabs;
+        switchingBook=NO;applyMode();refreshPage();resetBookActivity();queueCloudSync(NO);
+        if(!loaded||claimNotice)notice(Tabs,@"请核对账本",claimNotice?:@"请在钱包核对初始账户。");
+    }];
 }
 static UIColor *barTint(void){return ORANGE;}
 @implementation LedgerTabs
@@ -181,15 +212,21 @@ static LedgerTabs *makeTabs(void){
 @implementation LedgerDelegate @end
 @interface LedgerSceneDelegate : UIResponder <UIWindowSceneDelegate>{
     long activity;
-    NSString *checkedDay,*billingDay;
+    NSString *checkedDay,*billingDay,*pendingAction;
+    NSInteger linkAttempt;
 }
 @property(strong) UIWindow *window;
 @end
+static __weak LedgerSceneDelegate *activeScene;
 @implementation LedgerSceneDelegate
+- (void)bookOpened{
+    checkedDay=nil;billingDay=today();pendingAction=nil;
+    if(cloudForeground)[self runPlans:@(++activity)];
+}
 - (void)checkCredit:(NSNumber *)token{
     if(N(token)!=activity||Demo||ReadError)return;
     NSString *day=today();
-    NSInteger seen=[[NSUserDefaults standardUserDefaults] integerForKey:duePromptPreference];
+    NSInteger seen=[[NSUserDefaults standardUserDefaults] integerForKey:bookPreference(duePromptPreference)];
     if(!shouldPresentCredit(day,seen))return;
     // Do not displace launch warnings, an existing editor, an interactive
     // transition, or the opportunity to undo a transaction.
@@ -218,6 +255,7 @@ static LedgerTabs *makeTabs(void){
 - (void)runPlans:(NSNumber *)token{
     if(N(token)!=activity||Demo)return;
     NSString *now=stamp([NSDate date]);
+    if(!EQ(widgetDay,prefix(now,10)))refreshWidgetSnapshot();
     if(!EQ(checkedDay,prefix(now,10))){
         checkedDay=prefix(now,10);
         if(!EQ(billingDay,checkedDay)){
@@ -253,29 +291,54 @@ static LedgerTabs *makeTabs(void){
     if(!dayFlight)checkScheduledBackup();
     [self performSelector:@selector(runPlans:) withObject:token afterDelay:delay];
 }
+- (void)openPendingLink{
+    if(!pendingAction||Demo||ReadError||!cloudForeground)return;
+    if(!Tabs.view.window||dayFlight||Tabs.presentedViewController){
+        // A deep link must never dismiss a draft or a consent prompt.
+        if(++linkAttempt<=12)[self performSelector:@selector(openPendingLink) withObject:nil afterDelay:.35];
+        else pendingAction=nil;
+        return;
+    }
+    NSString *action=pendingAction;pendingAction=nil;
+    [saveConfirmation expire];
+    if(EQ(action,@"voice")){openVoice(Tabs);return;}
+    Entry *entry=[Entry new];entry->initialAction=action;showSheet(Tabs,entry);
+}
+- (void)scene:(id)scene openURLContexts:(NSSet *)contexts{
+    UIOpenURLContext *context=contexts.anyObject;
+    pendingAction=ledgerURLAction(context.URL.absoluteString);linkAttempt=0;
+    [self openPendingLink];
+}
 - (void)sceneDidBecomeActive:(id)scene{
+    cloudForeground=YES;refreshWidgetSnapshot();[self openPendingLink];queueCloudSync(NO);
     activity++;backupForeground=YES;checkedDay=nil;[self runPlans:@(activity)];setCueForeground(YES);
 }
-- (void)sceneWillResignActive:(id)scene{activity++;backupForeground=NO;setCueForeground(NO);}
+- (void)sceneWillResignActive:(id)scene{cloudForeground=NO;[activeVoice cancelCapture];activity++;backupForeground=NO;setCueForeground(NO);}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
+    activeScene=self;ledgerPublished=didPublishLedger;
+    ledgerDidSwitch=didChangeBook;ledgerCanSwitch=canChangeBook;
     loadLibrary();loadLedger();loadMotion();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
     BOOL personalized=loadPersonalBalances();warmDisplayIndexes();
-    if(!Demo&&!ReadError&&LedgerDirectory){
-        NSURL *directory=LedgerDirectory;NSDate *start=[NSDate date];
+    if(!Demo&&!ReadError&&activeLedgerDirectory()){
+        NSURL *directory=activeLedgerDirectory();NSDate *start=[NSDate date];
         runLocal(^{@autoreleasepool{collectUnusedPhotos(directory,start);}});
     }
     self.window=[[UIWindow alloc]initWithWindowScene:scene];AppWindow=self.window;
     applyMode();Tabs=makeTabs();
     self.window.rootViewController=Tabs;
     [self.window makeKeyAndVisible];
+    UIOpenURLContext *context=((UISceneConnectionOptions *)options).URLContexts.anyObject;
+    pendingAction=ledgerURLAction(context.URL.absoluteString);linkAttempt=0;
     if(!Demo){billingDay=today();creditScheduleChanged=refreshCreditReminders;refreshCreditReminders();}
-    if(!personalized){
+    if(ReadError)notice(Tabs,@"已暂停写入",ReadError);
+    else if(!personalized){
         NSString *warning=@"部分初始待还金额未能安全匹配或写入。请在钱包中核对账户名称和实际待还。";
         notice(Tabs,@"请核对账户",claimNotice?F(@"%@\n%@",warning,claimNotice):warning);
     }
     else if(claimNotice)notice(Tabs,@"待报销标记",claimNotice);
 }
 @end
+static void resetBookActivity(void){[activeScene bookOpened];}
 int main(int argc,char **argv){
     @autoreleasepool{return UIApplicationMain(argc,argv,nil,@"LedgerDelegate");}
 }

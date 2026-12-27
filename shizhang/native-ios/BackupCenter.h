@@ -55,7 +55,7 @@ static __weak RZBackupSheet *backupPage;
                     }
                     resetBackupStatusAfterRestore();
                     expireTrash(stamp([NSDate date]));
-                    Hidden=N(Book[@"maskAmounts"])!=0;
+                    Hidden=N(Book[@"maskAmounts"])!=0;refreshWidgetSnapshot();
                     NSString *marked=matchPersonalClaims(YES);
                     Day=today();applyMode();[HapticsManager send:RZSuccess];
                     [Tabs dismissViewControllerAnimated:easeOn() completion:^{
@@ -94,7 +94,7 @@ static __weak RZBackupSheet *backupPage;
     if(!archive&&ReadError){notice(self,@"账本不可读取",ReadError);return;}
     if(restore&&!canRestorePortableBackup()){notice(self,@"恢复需要空账本",restoreWarning);return;}
     if(Demo){notice(self,@"演示模式",@"演示账本不导出或恢复备份。");return;}
-    NSDictionary *snapshot=Book;NSURL *directory=LedgerDirectory;
+    NSDictionary *snapshot=Book;NSURL *directory=activeLedgerDirectory();
     NSInteger captured=[[NSDate date] timeIntervalSince1970];
     NSString *fileDate=archive?prefix(backupTimeText(archiveSeconds(archive)),10):today();
     NSString *filename=F(@"%@备份-%@-%@.json",appDisplayName(),fileDate,prefix([[NSUUID UUID] UUIDString],8));
@@ -140,7 +140,7 @@ static __weak RZBackupSheet *backupPage;
 - (void)loadArchives{
     if(Demo){archives=[NSArray array];return;}
     NSInteger ticket=++loadID;
-    NSURL *directory=LedgerDirectory;
+    NSURL *directory=activeLedgerDirectory();
     __weak RZBackupSheet *weak=self;
     runLocal(^{
         NSArray *items=archiveList(directory);

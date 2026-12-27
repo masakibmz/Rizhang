@@ -26,8 +26,8 @@ static void applyCardCover(NSMutableDictionary *spec,id choice){
     else if([choice isKindOfClass:[NSString class]]&&validPhotoKey(choice))spec[@"cardArtwork"]=choice;
 }
 static NSURL *cardFile(NSString *key){
-    if(!validPhotoKey(key)||Demo||!LedgerDirectory)return nil;
-    return [LedgerDirectory URLByAppendingPathComponent:F(@"pass-%@.jpg",key)];
+    if(!validPhotoKey(key)||Demo||!activeLedgerDirectory())return nil;
+    return [activeLedgerDirectory() URLByAppendingPathComponent:F(@"pass-%@.jpg",key)];
 }
 static NSData *readCardImage(NSString *key){
     if(!validPhotoKey(key))return nil;

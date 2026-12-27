@@ -7,6 +7,12 @@ static UIImage *ledgerPhoto(id item){
     NSData *data=readCardImage(text(item));
     return validPhotoBytes(data)?[UIImage imageWithData:data]:nil;
 }
+static NSData *boundedPhotoJPEG(UIImage *source,NSInteger side){
+    UIImage *thumb=[source imageByPreparingThumbnailOfSize:(CGSize){side,side}];
+    NSData *bytes=thumb?UIImageJPEGRepresentation(thumb,.85):nil;
+    if(bytes.length>RZMaxCardImage)bytes=UIImageJPEGRepresentation(thumb,.65);
+    return validPhotoBytes(bytes)?bytes:nil;
+}
 typedef void (^RZPicturesChosen)(NSArray *);
 @interface RZPhotoRequest:NSObject<PHPickerViewControllerDelegate>{
     __weak UIViewController *owner;
@@ -16,15 +22,22 @@ typedef void (^RZPicturesChosen)(NSArray *);
     NSInteger side;
 }
 @property(readonly) BOOL busy;
+- (void)pickScreenshot:(UIViewController *)page done:(RZPicturesChosen)done;
 - (void)pick:(UIViewController *)page card:(BOOL)card done:(RZPicturesChosen)done;
 @end
 @implementation RZPhotoRequest
 - (BOOL)busy{return finish!=nil;}
 - (void)pick:(UIViewController *)page card:(BOOL)card done:(RZPicturesChosen)done{
+    [self pickImages:page pixels:card?RZCardPixels:1680 limit:card?1:9 done:done];
+}
+- (void)pickScreenshot:(UIViewController *)page done:(RZPicturesChosen)done{
+    [self pickImages:page pixels:3000 limit:1 done:done];
+}
+- (void)pickImages:(UIViewController *)page pixels:(NSInteger)pixels limit:(NSInteger)limit done:(RZPicturesChosen)done{
     if(self.busy||page.presentedViewController)return;
-    owner=page;finish=[done copy];side=card?RZCardPixels:1680;
+    owner=page;finish=[done copy];side=pixels;
     PHPickerConfiguration *config=[PHPickerConfiguration new];
-    config.filter=[PHPickerFilter imagesFilter];config.selectionLimit=card?1:9;
+    config.filter=[PHPickerFilter imagesFilter];config.selectionLimit=limit;
     PHPickerViewController *picker=[[PHPickerViewController alloc]initWithConfiguration:config];picker.delegate=self;
     [page presentViewController:picker animated:easeOn() completion:nil];
 }
@@ -39,9 +52,7 @@ typedef void (^RZPicturesChosen)(NSArray *);
     [r.itemProvider loadObjectOfClass:[UIImage class] completionHandler:^(id<NSItemProviderReading> object,NSError *error){
         @autoreleasepool{
             UIImage *source=[(id)object isKindOfClass:[UIImage class]]?(UIImage *)object:nil;
-            UIImage *thumb=[source imageByPreparingThumbnailOfSize:(CGSize){self->side,self->side}];
-            NSData *bytes=thumb?UIImageJPEGRepresentation(thumb,.85):nil;
-            if(bytes.length>RZMaxCardImage)bytes=UIImageJPEGRepresentation(thumb,.65);
+            NSData *bytes=boundedPhotoJPEG(source,self->side);
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
                 if(!validPhotoBytes(bytes)){
                     self->finish=nil;self->results=nil;self->ready=nil;

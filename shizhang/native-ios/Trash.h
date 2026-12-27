@@ -116,14 +116,14 @@ static BOOL emptyTrash(NSString **reason){
     if(reason)*reason=nil;
     return !trashRows().count||purgeTrash(trashRows(),[NSArray array],reason);
 }
+static __weak NSArray *checkedTrash;
+static NSString *oldestTrash;
 static BOOL expireTrash(NSString *now){
-    static __weak NSArray *checked;
-    static NSString *oldest;
     trashExpiryError=nil;
     NSArray *trash=trashRows();
     if(!trash.count)return NO;
     if(!validLedgerStamp(now)){trashExpiryError=@"清理时间无效。";return NO;}
-    if(checked==trash&&oldest&&!trashDue(oldest,now))return NO;
+    if(checkedTrash==trash&&oldestTrash&&!trashDue(oldestTrash,now))return NO;
     NSMutableArray *expired=[NSMutableArray new],*keep=[NSMutableArray new];
     NSString *first=nil;
     for(NSDictionary *row in trash){
@@ -137,6 +137,6 @@ static BOOL expireTrash(NSString *now){
         NSString *failure=nil;
         if(!purgeTrash(expired,keep,&failure)){trashExpiryError=failure;return NO;}
     }
-    checked=trashRows();oldest=first;
+    checkedTrash=trashRows();oldestTrash=first;
     return expired.count>0;
 }

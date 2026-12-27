@@ -8,11 +8,11 @@ static NSDictionary *savingItem(NSArray *list,NSString *uid){
     for(NSDictionary *obj in list)if(EQ(obj[@"id"],uid))return obj;
     return nil;
 }
+static NSArray *goalEvents;
+static NSDictionary *goalCache;
 static NSDictionary *goalIndex(void){
-    static NSArray *source;
-    static NSDictionary *cached;
     NSArray *events=savingJournal();
-    if(source==events&&cached)return cached;
+    if(goalEvents==events&&goalCache)return goalCache;
     NSMutableDictionary *goals=[NSMutableDictionary new],*at=[NSMutableDictionary new],*pairs=[NSMutableDictionary new];
     NSInteger total=0;
     for(NSDictionary *e in events){
@@ -21,8 +21,8 @@ static NSDictionary *goalIndex(void){
         addCount(at,key,n);addCount(goals,goal,n);addCount(bucket(pairs,goal),key,n);
         total+=n;
     }
-    source=events;cached=@{@"total":@(total),@"goals":goals,@"accounts":at,@"pairs":pairs};
-    return cached;
+    goalEvents=events;goalCache=@{@"total":@(total),@"goals":goals,@"accounts":at,@"pairs":pairs};
+    return goalCache;
 }
 static NSInteger goalSaved(NSString *uid){return uid.length?N(goalIndex()[@"goals"][uid]):0;}
 static NSInteger goalHeld(NSString *key){return key.length?N(goalIndex()[@"accounts"][key]):0;}

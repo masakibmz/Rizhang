@@ -10,6 +10,13 @@ static NSMutableDictionary *freshEntry(NSString *category){
     entry[@"from"]=defaultEntryAccount()?:accounts().firstObject?:@"";
     return entry;
 }
+// In the editor all editable monetary fields use the same original unit.
+static NSInteger entryOriginalAmount(NSMutableDictionary *draft){
+    if(!draft[@"originalAmount"])return CENTS(draft);
+    draft[@"fee"]=draft[@"originalFee"]?:@0;
+    draft[@"coupon"]=draft[@"originalCoupon"]?:@0;
+    return N(draft[@"originalAmount"]);
+}
 static NSString *entryAccount(NSString *kind,NSString *category,NSString *child){
     return defaultEntryAccount()?:recentAccount(kind,category,child);
 }

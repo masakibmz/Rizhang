@@ -87,21 +87,21 @@ static NSDictionary *reportSection(NSDictionary *data,NSString *key){
     if(!key)return nil;
     return data[@"groups"][key]?:@{@"name":key,@"v":@0,@"rows":[NSArray array]};
 }
+static __weak NSArray *windowRows;
+static BOOL windowIncome;
+static NSDictionary *windowData;
 static NSArray *monthWindow(NSArray *months,BOOL income){
     // Retain only the last window. Moving one month commonly reuses five
     // aggregates, and a new row snapshot or income mode invalidates them.
-    static __weak NSArray *source;
-    static BOOL priorIncome;
-    static NSDictionary *prior;
     NSArray *rows=ROWS;
-    if(!rows||source!=rows||income!=priorIncome)prior=nil;
+    if(!rows||windowRows!=rows||income!=windowIncome)windowData=nil;
     NSMutableDictionary *next=[NSMutableDictionary new];
     NSMutableArray *window=[NSMutableArray new];
     for(NSString *m in months){
-        NSDictionary *month=prior[m]?:reportData(rowsFor(m),income);
+        NSDictionary *month=windowData[m]?:reportData(rowsFor(m),income);
         next[m]=month;[window addObject:month];
     }
-    source=rows;priorIncome=income;prior=next;
+    windowRows=rows;windowIncome=income;windowData=next;
     return window;
 }
 #import "ReportBars.h"

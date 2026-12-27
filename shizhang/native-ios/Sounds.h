@@ -1,5 +1,5 @@
 #pragma once
-#if __has_include(<AVFAudio/AVFAudio.h>)
+#if __has_include(<AVFAudio/AVFAudio.h>) && !defined(RZ_STANDALONE_ABI)
 #import <AVFAudio/AVFAudio.h>
 #import <dispatch/dispatch.h>
 #elif !defined(GNUSTEP)
@@ -21,6 +21,7 @@ extern void dispatch_after(dispatch_time_t,dispatch_queue_t,void (^)(void));
 @property(readonly) id object;
 @end
 extern NSString * const AVAudioSessionCategoryAmbient;
+extern NSString * const AVAudioSessionCategoryRecord;
 extern NSString * const AVAudioSessionRouteChangeNotification;
 extern NSString * const AVAudioSessionInterruptionNotification;
 extern NSString * const AVAudioSessionInterruptionTypeKey;
@@ -35,6 +36,7 @@ enum { AVAudioSessionInterruptionTypeEnded=0,AVAudioSessionInterruptionReasonDef
 @property(readonly) NSArray *outputs;
 @end
 @interface AVAudioSession:NSObject
+- (void)requestRecordPermission:(void (^)(BOOL))done;
 + (instancetype)sharedInstance;
 @property(readonly) float outputVolume;
 @property(readonly) AVAudioSessionRouteDescription *currentRoute;
@@ -59,7 +61,10 @@ enum { AVAudioSessionInterruptionTypeEnded=0,AVAudioSessionInterruptionReasonDef
 @end
 typedef NSInteger AVAudioPlayerNodeCompletionCallbackType;
 enum { AVAudioPlayerNodeCompletionDataRendered=1 };
+@class AVAudioTime;
 @interface AVAudioNode:NSObject
+- (void)installTapOnBus:(NSUInteger)bus bufferSize:(unsigned)frames format:(AVAudioFormat *)format block:(void (^)(AVAudioPCMBuffer *,AVAudioTime *))block;
+- (void)removeTapOnBus:(NSUInteger)bus;
 - (AVAudioFormat *)outputFormatForBus:(NSUInteger)bus;
 @end
 @interface AVAudioPlayerNode:AVAudioNode
@@ -71,7 +76,7 @@ enum { AVAudioPlayerNodeCompletionDataRendered=1 };
 @end
 @interface AVAudioEngine:NSObject
 @property(readonly,getter=isRunning) BOOL running;
-@property(readonly) AVAudioNode *mainMixerNode,*outputNode;
+@property(readonly) AVAudioNode *mainMixerNode,*outputNode,*inputNode;
 - (void)attachNode:(AVAudioNode *)node;
 - (void)connect:(AVAudioNode *)from to:(AVAudioNode *)to format:(AVAudioFormat *)format;
 - (void)prepare;
@@ -103,7 +108,7 @@ static BOOL effectsEnabled(void){
     // New and older books without a saved choice stay silent until enabled.
     return [Book[@"muteEffects"] isEqual:@NO];
 }
-static BOOL cueForeground,cueInterrupted;
+static BOOL cueForeground,cueInterrupted,cueRecording;
 static BOOL automaticSounds(void){
     return cueForeground&&!cueInterrupted&&!Demo&&effectsEnabled()&&soundPercent()>0;
 }
@@ -269,7 +274,7 @@ static RZPlayResult runCue(AVAudioPCMBuffer *pcm,NSInteger volume,unsigned ticke
     return RZPlayFailed;
 }
 static void prepareCuePlayback(BOOL preview){
-    if(!cueForeground||Demo||cueInterrupted||(!preview&&!effectsEnabled()))return;
+    if(!cueForeground||cueRecording||Demo||cueInterrupted||(!preview&&!effectsEnabled()))return;
     NSInteger volume=soundPercent();
     if(!volume)return;
     unsigned ticket=__atomic_load_n(&cueTicket,__ATOMIC_ACQUIRE);
@@ -330,7 +335,7 @@ static void setCueForeground(BOOL active){
     prepareCues();
 }
 static void requestCue(RZCue which,RZPreviewResult preview){
-    if(!cueForeground||Demo||(unsigned)which>=RZCueCount||(!preview&&!automaticSounds()))return;
+    if(!cueForeground||cueRecording||Demo||(unsigned)which>=RZCueCount||(!preview&&!automaticSounds()))return;
     NSInteger volume=soundPercent();
     BOOL interrupted=cueInterrupted;
     unsigned ticket=nextCueTicket();

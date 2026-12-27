@@ -36,7 +36,7 @@ static BOOL checkExchange(void){
         y+=i==2?99:85;
     }
     label(scroll,box(20,y,width-40,25),@"回导请在钱迹选「模板导入」，时间保留至分钟。",13,.05,MUTED,0);
-    y=noteLine(scroll,y+25,width,@"照片、回收站和校准历史仅随完整备份保存。请妥善保管明文文件。",NO)+RZSpaceS;
+    y=noteLine(scroll,y+25,width,@"CSV 使用人民币折算额。原币、锁定汇率、照片、回收站和校准历史请使用完整备份。请妥善保管明文文件。",NO)+RZSpaceS;
     NSArray *history=Book[@"history"];
     if(history.count){
         y=captionLine(scroll,y,width,@"导入记录");
@@ -107,7 +107,25 @@ static BOOL checkExchange(void){
     NSURL *url=urls.firstObject;if(!url)return;
     [self performSelector:@selector(parseFile:) withObject:url afterDelay:.38];
 }
-- (void)parseFile:(NSURL *)url{
+- (void)resolveRate:(NSString *)code file:(NSURL *)url{
+    choose(self,F(@"%@ 缺少折算汇率\n可在原表填写「汇率」列，或为本账本缓存一份参考价。",code),
+        @[@"获取最新参考汇率",@"手动输入汇率",@"先看异常行"],^(NSString *choice){
+        if([choice hasPrefix:@"先看"]){[self reviewFile:url rates:NO];return;}
+        void (^accept)(NSDictionary *)=^(NSDictionary *quote){
+            if(!quote||!cacheFXRate(code,quote)){
+                notice(self,@"汇率未保存",@"请重新导入并手动填写有效汇率，最多 8 位小数。");return;
+            }
+            [self parseFile:url];
+        };
+        if([choice hasPrefix:@"手动"]){
+            inputText(self,F(@"1 %@ 可换多少人民币？",code),@"",YES,^(NSString *v){accept(fxParse(v,stamp([NSDate date])));});
+        }else{
+            [self loading:YES];fetchFXRate(code,^(NSDictionary *q){[self loading:NO];accept(q);});
+        }
+    });
+}
+- (void)parseFile:(NSURL *)url{[self reviewFile:url rates:YES];}
+- (void)reviewFile:(NSURL *)url rates:(BOOL)resolve{
     if(busy)return;
     if(ReadError){notice(self,@"账本不可写",ReadError);return;}
     [self loading:YES];
@@ -131,6 +149,8 @@ static BOOL checkExchange(void){
                 [self loading:NO];
                 if(!plan){notice(self,@"没有识别到账单",@"请选择钱迹原始 XLSX 的第一张表，或保留原始表头的 UTF-8 CSV。");return;}
                 if(snapshot!=Book){notice(self,@"账本已更新",@"请重新选择文件。");return;}
+                NSString *missing=[plan[@"missingFX"] firstObject];
+                if(resolve&&missing){[self resolveRate:missing file:url];return;}
                 SyncReview *vc=[SyncReview new];vc->plan=plan;vc->snapshot=snapshot;
                 vc->stats=stats;vc->file=url.path.lastPathComponent;
                 showSheet(self,vc);

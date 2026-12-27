@@ -45,6 +45,8 @@ static NSString *upcomingDueDate(NSString *date,long day){
     return civilDay(due)<civilDay(date)?monthDate(date,1,day):due;
 }
 #import "CreditCycle.h"
+static __weak NSArray *paymentRows;
+static NSMutableDictionary *paymentTotals;
 static NSInteger outstandingCredit(NSString *key,NSDictionary *bill){
     if(automaticCredit(bill)){
         if(!bill[@"remaining"])bill=creditStatement(key);
@@ -53,11 +55,9 @@ static NSInteger outstandingCredit(NSString *key,NSDictionary *bill){
     NSInteger value=N(bill[@"amount"]);NSString *cycle=text(bill[@"id"]);
     if(!cycle.length||!value||!key.length)return value;
     // A manual bill only accepts explicitly linked payments. Reuse the
-    // posted totals while browsing cards and preflighting a repayment.
-    static __weak NSArray *source;
-    static NSMutableDictionary *totals;
-    if(!totals||source!=ROWS){source=ROWS;totals=[NSMutableDictionary new];}
-    if(!totals[key]){
+    // posted paymentTotals while browsing cards and preflighting a repayment.
+    if(!paymentTotals||paymentRows!=ROWS){paymentRows=ROWS;paymentTotals=[NSMutableDictionary new];}
+    if(!paymentTotals[key]){
         NSMutableDictionary *byID=[NSMutableDictionary new];
         for(NSDictionary *r in rowsForAccount(key)){
             NSString *uid=text(r[@"statementID"]);
@@ -65,9 +65,9 @@ static NSInteger outstandingCredit(NSString *key,NSDictionary *bill){
             NSInteger arrived=balanceChange(r,key);
             if(arrived>0)addCount(byID,uid,arrived);
         }
-        totals[key]=byID;
+        paymentTotals[key]=byID;
     }
-    NSInteger paid=N(totals[key][cycle]);
+    NSInteger paid=N(paymentTotals[key][cycle]);
     return paid<value?value-paid:0;
 }
 static void linkPayment(NSMutableDictionary *row,NSDictionary *previous){

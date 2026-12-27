@@ -1,14 +1,18 @@
 #pragma once
-#if __has_include(<UIKit/UIKit.h>)
+#if __has_include(<UIKit/UIKit.h>) && !defined(RZ_STANDALONE_ABI)
 #import <UIKit/UIKit.h>
 #import <PhotosUI/PhotosUI.h>
+#import <Vision/Vision.h>
+#import <Speech/Speech.h>
+#import <CloudKit/CloudKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
 #import <math.h>
 static inline CGRect box(double x,double y,double w,double h){ return CGRectMake(x,y,w,h); }
 #else
-// Minimal forward declarations used by the Windows preview build.
+// Shared public ABI for the Windows preview and the native Xcode host.
 // The runtime classes and functions come from Apple's public system frameworks on iPhone.
 typedef signed long NSInteger;
 typedef unsigned long NSUInteger;
@@ -132,12 +136,100 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (NSString *)path;
 - (BOOL)isFileURL;
 @end
+@interface NSError:NSObject
+@property(readonly) NSInteger code;
+@end
+@interface NSKeyedArchiver:NSObject
++ (NSData *)archivedDataWithRootObject:(id)object requiringSecureCoding:(BOOL)secure error:(NSError **)error;
+- (instancetype)initRequiringSecureCoding:(BOOL)secure;
+- (void)finishEncoding;
+@property(readonly) NSData *encodedData;
+@end
+@interface NSKeyedUnarchiver:NSObject
++ (id)unarchivedObjectOfClass:(Class)cls fromData:(NSData *)data error:(NSError **)error;
+- (instancetype)initForReadingFromData:(NSData *)data error:(NSError **)error;
+@property BOOL requiresSecureCoding;
+- (void)finishDecoding;
+@end
+@interface CKServerChangeToken:NSObject @end
+@interface CKRecordZoneID:NSObject @end
+@interface CKRecordZone:NSObject
+- (instancetype)initWithZoneName:(NSString *)name;
+@property(readonly) CKRecordZoneID *zoneID;
+@end
+@interface CKRecordID:NSObject
+- (instancetype)initWithRecordName:(NSString *)name zoneID:(CKRecordZoneID *)zoneID;
+@property(readonly) NSString *recordName;
+@property(readonly) CKRecordZoneID *zoneID;
+@end
+@interface CKRecord:NSObject
+- (instancetype)initWithRecordType:(NSString *)name recordID:(CKRecordID *)uid;
+- (instancetype)initWithCoder:(id)coder;
+- (void)encodeSystemFieldsWithCoder:(id)coder;
+@property(readonly) CKRecordID *recordID;
+@property(readonly) NSString *recordType;
+- (id)objectForKey:(NSString *)key;
+- (void)setObject:(id)value forKey:(NSString *)key;
+@end
+@interface CKDatabase:NSObject
+- (void)saveRecordZone:(CKRecordZone *)zone completionHandler:(void (^)(CKRecordZone *,NSError *))callback;
+- (void)addOperation:(id)operation;
+@end
+@interface CKContainer:NSObject
++ (instancetype)containerWithIdentifier:(NSString *)name;
+@property(readonly) CKDatabase *privateCloudDatabase;
+- (void)fetchUserRecordIDWithCompletionHandler:(void (^)(CKRecordID *,NSError *))callback;
+@end
+@interface CKFetchRecordZoneChangesConfiguration:NSObject
+@property(strong) CKServerChangeToken *previousServerChangeToken;
+@end
+@interface CKFetchRecordZoneChangesOperation:NSObject
+- (instancetype)initWithRecordZoneIDs:(NSArray *)ids configurationsByRecordZoneID:(NSDictionary *)configs;
+@property BOOL fetchAllChanges;
+@property(copy) void (^recordWasChangedBlock)(CKRecordID *,CKRecord *,NSError *);
+@property(copy) void (^recordWithIDWasDeletedBlock)(CKRecordID *,NSString *);
+@property(copy) void (^recordZoneFetchCompletionBlock)(CKRecordZoneID *,CKServerChangeToken *,NSData *,BOOL,NSError *);
+@property(copy) void (^fetchRecordZoneChangesCompletionBlock)(NSError *);
+@end
+@interface CKModifyRecordsOperation:NSObject
+- (instancetype)initWithRecordsToSave:(NSArray *)records recordIDsToDelete:(NSArray *)ids;
+@property NSInteger savePolicy;
+@property(getter=isAtomic) BOOL atomic;
+@property(copy) void (^modifyRecordsCompletionBlock)(NSArray *,NSArray *,NSError *);
+@end
+@interface NSURL (LedgerNetwork)
++ (instancetype)URLWithString:(NSString *)value;
+@property(readonly) NSString *scheme,*host,*absoluteString;
+@end
+@interface NSURLRequest:NSObject
++ (instancetype)requestWithURL:(NSURL *)url cachePolicy:(NSUInteger)policy timeoutInterval:(double)seconds;
+@end
+@interface NSURLResponse:NSObject @end
+@interface NSHTTPURLResponse:NSURLResponse
+@property(readonly) NSInteger statusCode;
+@end
+@interface NSURLSessionDataTask:NSObject
+- (void)resume;
+- (void)cancel;
+@end
+@interface NSURLSession:NSObject
++ (instancetype)sharedSession;
+- (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSData *,NSURLResponse *,NSError *))handler;
+@end
 @interface NSBundle : NSObject
 + (instancetype)mainBundle;
 - (id)objectForInfoDictionaryKey:(NSString *)key;
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)dir;
 @end
+@interface UIOpenURLContext:NSObject
+@property(readonly) NSURL *URL;
+@end
+@class NSSet;
+@interface UISceneConnectionOptions:NSObject
+@property(readonly) NSSet *URLContexts;
+@end
 @interface NSFileManager : NSObject
+- (NSURL *)containerURLForSecurityApplicationGroupIdentifier:(NSString *)group;
 - (NSArray *)contentsOfDirectoryAtPath:(NSString *)path error:(NSError **)error;
 - (NSDictionary *)attributesOfItemAtPath:(NSString *)path error:(NSError **)error;
 - (BOOL)moveItemAtURL:(NSURL *)old toURL:(NSURL *)target error:(NSError **)error;
@@ -159,6 +251,62 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @property(readonly) CGFloat pointSize;
 + (instancetype)systemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
 + (instancetype)monospacedDigitSystemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
+@end
+extern NSUInteger CGImageGetWidth(CGImageRef);
+extern NSUInteger CGImageGetHeight(CGImageRef);
+@interface NSTextCheckingResult:NSObject
+@property(readonly) NSUInteger numberOfRanges;
+- (NSRange)rangeAtIndex:(NSUInteger)index;
+@end
+@interface NSRegularExpression:NSObject
++ (instancetype)regularExpressionWithPattern:(NSString *)pattern options:(NSUInteger)options error:(NSError **)error;
+- (NSTextCheckingResult *)firstMatchInString:(NSString *)s options:(NSUInteger)options range:(NSRange)range;
+@end
+@class AVAudioPCMBuffer;
+@interface SFTranscription:NSObject
+@property(readonly) NSString *formattedString;
+@end
+@interface SFSpeechRecognitionResult:NSObject
+@property(readonly) SFTranscription *bestTranscription;
+@property(readonly,getter=isFinal) BOOL final;
+@end
+@interface SFSpeechRecognitionTask:NSObject
+- (void)cancel;
+- (void)finish;
+@end
+@interface SFSpeechAudioBufferRecognitionRequest:NSObject
+@property BOOL requiresOnDeviceRecognition,shouldReportPartialResults;
+- (void)appendAudioPCMBuffer:(AVAudioPCMBuffer *)buffer;
+- (void)endAudio;
+@end
+@interface SFSpeechRecognizer:NSObject
++ (void)requestAuthorization:(void (^)(NSInteger))completion;
+- (instancetype)initWithLocale:(NSLocale *)locale;
+@property(readonly,getter=isAvailable) BOOL available;
+@property(readonly) BOOL supportsOnDeviceRecognition;
+- (SFSpeechRecognitionTask *)recognitionTaskWithRequest:(SFSpeechAudioBufferRecognitionRequest *)request
+        resultHandler:(void (^)(SFSpeechRecognitionResult *,NSError *))handler;
+@end
+@interface VNRecognizedText:NSObject
+@property(readonly) NSString *string;
+@end
+@interface VNRecognizedTextObservation:NSObject
+@property(readonly) CGRect boundingBox;
+- (NSArray *)topCandidates:(NSUInteger)count;
+@end
+@interface VNRecognizeTextRequest:NSObject
+@property(copy) NSArray *recognitionLanguages;
+@property NSInteger recognitionLevel;
+@property BOOL usesLanguageCorrection;
+@property(readonly) NSArray *results;
+@end
+@interface VNImageRequestHandler:NSObject
+- (instancetype)initWithCGImage:(CGImageRef)cg options:(NSDictionary *)options;
+- (BOOL)performRequests:(NSArray *)requests error:(NSError **)error;
+@end
+@interface UIPasteboard:NSObject
++ (instancetype)generalPasteboard;
+@property(readonly) UIImage *image;
 @end
 @interface UIImageSymbolConfiguration : NSObject
 + (instancetype)configurationWithPointSize:(CGFloat)size weight:(NSInteger)weight;
@@ -331,6 +479,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (NSInteger)integerValue;
 - (NSComparisonResult)compare:(NSString *)v;
 - (NSString *)lowercaseString;
+- (NSString *)uppercaseString;
 - (NSString *)pathExtension;
 - (NSString *)stringByTrimmingCharactersInSet:(id)set;
 - (double)doubleValue;
@@ -513,6 +662,10 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property(readonly) NSUInteger count;
 - (id)anyObject;
 - (BOOL)containsObject:(id)other;
+@end
+@interface NSMutableSet:NSSet
+- (void)addObject:(id)obj;
+- (void)removeObject:(id)obj;
 @end
 @interface UIView (RZInput)
 @property(getter=isMultipleTouchEnabled) BOOL multipleTouchEnabled;
@@ -773,6 +926,7 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 @end
 @protocol UIDocumentPickerDelegate @end
 @interface UIDocumentPickerViewController:UIViewController
+- (instancetype)initForExportingURLs:(NSArray *)urls asCopy:(BOOL)copy;
 - (instancetype)initForOpeningContentTypes:(NSArray *)types asCopy:(BOOL)copy;
 @property(weak) id delegate;
 @end

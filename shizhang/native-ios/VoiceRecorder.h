@@ -1,0 +1,207 @@
+#pragma once
+#import "VoiceEntry.h"
+
+// Microphone capture is bounded by a press, a foreground session and the
+// lifetime of this sheet. No audio file is created. Permission prompts
+// never start a recording automatically after the user's finger has lifted.
+@interface RZVoiceRecorder:LedgerScreen {
+    SFSpeechRecognizer *recognizer;
+    SFSpeechAudioBufferRecognitionRequest *request;
+    SFSpeechRecognitionTask *task;
+    AVAudioEngine *engine;
+    UIButton *hold;
+    UILabel *transcript,*hint;
+    NSString *spoken,*message;
+    BOOL authorized,requested,holding,tapped,network,finishing,sessionOwned;
+    NSInteger serial;
+    long ledgerEpoch;
+}
+- (void)cancelCapture;
+@end
+static __weak RZVoiceRecorder *activeVoice;
+@implementation RZVoiceRecorder
+- (void)status:(NSString *)value{message=value;hint.text=value;}
+- (void)viewDidLoad{
+    [super viewDidLoad];self.title=@"语音记账";
+    recognizer=[[SFSpeechRecognizer alloc]initWithLocale:[NSLocale localeWithLocaleIdentifier:@"zh-CN"]];
+    ledgerEpoch=BookEpoch;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
+    [self status:@"首次使用请允许语音识别与麦克风。也可以直接输入文字。"];
+}
+- (void)interruption:(NSNotification *)note{
+    if(activeVoice==self&&N(note.userInfo[AVAudioSessionInterruptionTypeKey])!=AVAudioSessionInterruptionTypeEnded)
+        [self cancelCapture];
+}
+- (void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if(requested||Demo||!recognizer)return;
+    requested=YES;
+    __weak RZVoiceRecorder *weak=self;
+    [SFSpeechRecognizer requestAuthorization:^(NSInteger status){
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            RZVoiceRecorder *page=weak;
+            if(!page||!page.view.window)return;
+            if(status!=3){[page status:@"未获得语音识别权限。可在系统设置中允许，或改用文字输入。"];return;}
+            [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL granted){
+                [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+                    RZVoiceRecorder *current=weak;
+                    if(!current||!current.view.window)return;
+                    current->authorized=granted;
+                    [current status:!granted?@"未获得麦克风权限。可在系统设置中允许，或改用文字输入。":
+                        current->recognizer.supportsOnDeviceRecognition?@"本机识别 · 松开结束，滑出取消":
+                        @"此设备暂不支持离线中文。按下后可选择联网识别或输入文字。"];
+                }];
+            }];
+        }];
+    }];
+}
+- (void)draw{
+    double y=top+20,w=width-2*RZInset;
+    UIView *panel=block(scroll,box(RZInset,y,w,180),PAPER,RZRadiusCard);
+    glyph(panel,box(12,11,38,34),@"waveform",20,ORANGE);
+    label(panel,box(54,10,w-69,36),@"实时转写",RZTypeBody,RZSemibold,INK,0);
+    transcript=label(panel,box(18,52,w-36,110),spoken.length?spoken:@"试试说「昨晚吃火锅花了 128 块 5，用微信」",19,RZMedium,spoken.length?INK:MUTED,0);
+    transcript.numberOfLines=4;y+=192;
+    hint=label(scroll,box(RZInset+4,y,w-8,62),message,14,RZRegular,MUTED,1);hint.numberOfLines=3;y+=74;
+    hold=button(scroll,box(RZInset,y,w,64),holding?@"松开结束":@"按住说话",onAccent(),19,self,@selector(releaseVoice),0);
+    hold.backgroundColor=ORANGE;roundView(hold,RZRadiusCard);
+    [hold addTarget:self action:@selector(pressVoice) forControlEvents:1<<0];
+    [hold addTarget:self action:@selector(cancelCapture) forControlEvents:(1<<5)|(1<<7)|(1<<8)];
+    y+=76;
+    button(scroll,box(RZInset,y,w,48),@"输入或修正文字",ORANGE,RZTypeBody,self,@selector(typeInstead),0);
+    y+=58;
+    UILabel *info=label(scroll,box(RZInset+4,y,w-8,55),@"每次最多 30 秒。识别后请核对金额、账户和时间，点「完成」才会入账。",RZTypeCaption,RZRegular,MUTED,1);
+    info.numberOfLines=3;[self finish:y+70];
+}
+- (void)stopAudio{
+    @try{
+        [engine stop];
+        if(tapped)[engine.inputNode removeTapOnBus:0];
+    }@catch(...){}
+    tapped=NO;engine=nil;
+    if(sessionOwned){
+        AVAudioSession *session=[AVAudioSession sharedInstance];
+        [session setActive:NO error:0];[session setCategory:AVAudioSessionCategoryAmbient error:0];
+        sessionOwned=NO;
+    }
+    if(activeVoice==self){if(!finishing)activeVoice=nil;cueRecording=NO;}
+    [hold setTitle:@"按住说话" forState:0];
+}
+- (void)cancelCapture{
+    serial++;holding=NO;finishing=NO;network=NO;
+    [self stopAudio];
+    [task cancel];task=nil;
+    if(request){[request endAudio];request=nil;}
+    [self status:@"录音已停止。按住重试，或输入文字。"];
+}
+- (void)viewWillDisappear:(BOOL)animated{
+    if(holding||finishing||task||sessionOwned)[self cancelCapture];
+    [super viewWillDisappear:animated];
+}
+- (void)usePhrase:(NSString *)phrase{
+    if(ledgerEpoch!=BookEpoch||!self.view.window||self.presentedViewController)return;
+    spoken=captureTrim(phrase);transcript.text=spoken;transcript.textColor=INK;
+    NSDictionary *draft=parseVoiceText(spoken,stamp([NSDate date]));
+    if(!draft){
+        [self status:@"没有识别出有效的人民币金额。可说「打车二十元」，也可以修改文字。"];return;
+    }
+    [self status:@"请在下一页核对并保存。"];
+    showCapturedEntry(self,draft,@"语音识别");
+}
+- (void)typeInstead{
+    if(holding||finishing)[self cancelCapture];
+    inputText(self,@"输入一句话记账",spoken?:@"",NO,^(NSString *phrase){
+        [self performSelector:@selector(usePhrase:) withObject:phrase afterDelay:.32];
+    });
+}
+- (void)finishText:(NSNumber *)token{
+    if(N(token)!=serial||!finishing)return;
+    NSString *phrase=spoken;
+    [self cancelCapture];[self usePhrase:phrase];
+}
+- (void)releaseVoice{
+    if(!holding)return;
+    holding=NO;finishing=YES;
+    [self stopAudio];
+    if(!request){[self cancelCapture];return;}
+    [request endAudio];request=nil;
+    [self status:@"正在整理文字…"];
+    [self performSelector:@selector(finishText:) withObject:@(serial) afterDelay:2.0];
+}
+- (void)limitVoice:(NSNumber *)token{if(N(token)==serial&&holding)[self releaseVoice];}
+- (void)beginListening:(NSInteger)token{
+    if(token!=serial||!holding||!self.view.window||!cueForeground||ledgerEpoch!=BookEpoch){
+        if(token==serial)[self cancelCapture];return;
+    }
+    AVAudioSession *session=[AVAudioSession sharedInstance];
+    sessionOwned=YES;
+    if(![session setCategory:AVAudioSessionCategoryRecord error:0]||![session setActive:YES error:0]){
+        [self cancelCapture];[self status:@"麦克风暂时不可用。请结束通话后重试，或输入文字。"];return;
+    }
+    request=[SFSpeechAudioBufferRecognitionRequest new];
+    request.requiresOnDeviceRecognition=!network;
+    request.shouldReportPartialResults=YES;
+    __weak RZVoiceRecorder *weak=self;
+    task=[recognizer recognitionTaskWithRequest:request resultHandler:^(SFSpeechRecognitionResult *result,NSError *error){
+        NSString *words=result.bestTranscription.formattedString;
+        BOOL final=[result isFinal];
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            RZVoiceRecorder *page=weak;
+            if(!page||token!=page->serial)return;
+            if(words.length){
+                page->spoken=words;page->transcript.text=words;page->transcript.textColor=INK;
+            }
+            if(error&&!final){
+                [page cancelCapture];
+                [page status:@"识别被中断。可检查系统语言和听写设置，或点下方修正文字。"];return;
+            }
+            if(final){
+                // A final transcription may arrive before touch-up.
+                // Never finish or end a speech request twice.
+                page->task=nil;page->request=nil;
+                page->holding=NO;page->finishing=YES;
+                [page finishText:@(token)];
+            }
+        }];
+    }];
+    engine=[AVAudioEngine new];BOOL started=NO;
+    @try{
+        AVAudioNode *input=engine.inputNode;
+        AVAudioFormat *format=[input outputFormatForBus:0];
+        if(task&&format.channelCount&&format.sampleRate>0){
+            SFSpeechAudioBufferRecognitionRequest *live=request;
+            [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer,AVAudioTime *when){
+                [live appendAudioPCMBuffer:buffer];
+            }];
+            tapped=YES;[engine prepare];started=[engine startAndReturnError:0];
+        }
+    }@catch(...){started=NO;}
+    if(!started){[self cancelCapture];[self status:@"录音启动失败。请检查麦克风或改用文字输入。"];return;}
+    [self status:network?@"本次使用联网识别 · 松开结束":@"本机识别中 · 松开结束"];
+    [self performSelector:@selector(limitVoice:) withObject:@(token) afterDelay:30];
+}
+- (void)pressVoice{
+    if(holding||finishing||self.presentedViewController)return;
+    if(!authorized||(!recognizer.available&&!recognizer.supportsOnDeviceRecognition)||!cueQueue||!cueForeground){
+        [self status:@"语音暂不可用。请检查语音识别与麦克风权限，或输入文字。"];return;
+    }
+    if(!recognizer.supportsOnDeviceRecognition&&!network){
+        choose(self,@"未提供本机中文识别。联网识别会将本次语音发送给 Apple。",@[@"允许下一次联网识别",@"改用文字输入"],^(NSString *value){
+            if([value hasPrefix:@"允许"]){self->network=YES;[self status:@"已同意下次联网识别，请重新按住说话。"];}
+            else [self performSelector:@selector(typeInstead) withObject:nil afterDelay:.32];
+        });
+        return;
+    }
+    activeVoice=self;holding=YES;spoken=@"";transcript.text=@"请说话…";
+    [hold setTitle:@"松开结束" forState:0];
+    NSInteger token=++serial;
+    // Drain the existing audio FIFO before taking over the shared session.
+    cueRecording=YES;stopCues();
+    dispatch_async(cueQueue,^{
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{[self beginListening:token];}];
+    });
+}
+@end
+static void openVoice(UIViewController *owner){
+    if(!owner.presentedViewController)showSheet(owner,[RZVoiceRecorder new]);
+}

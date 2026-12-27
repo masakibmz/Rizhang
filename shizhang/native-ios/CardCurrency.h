@@ -1,7 +1,7 @@
 #pragma once
 
-// Currency is a card presentation preference. It never reinterprets the
-// transaction currency, changes the stored minor units or moves money.
+// displayCurrency remains a presentation preference on existing cards.
+// The same ISO picker supplies transaction currencies to ExchangeRate.h.
 static NSArray *cardCurrencies(void){
     static NSArray *codes;
     if(!codes){

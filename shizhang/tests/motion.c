@@ -261,6 +261,17 @@ static void checkEntry(void){
     const int widths[]={320,375,390,393,402,414,430,440};
     for(int i=0;i<8;i++){
         for(int height=468;height<=855;height++){
+            RZEntryLayout normal=entryLayoutWithTools(widths[i],height,0);
+            RZEntryLayout transfer=entryLayoutWithTools(widths[i],height,1);
+            VERIFY_MOTION(normal.end<=height+.001&&normal.grid>=116&&transfer.grid>=160);
+            VERIFY_MOTION(transfer.end<=hi(height,512)+.001&&normal.keyH>=42);
+            VERIFY_MOTION(normal.keysY-normal.grid-normal.head-2*(normal.meta+normal.gap)==RZEntryToolbar);
+            VERIFY_MOTION((normal.w-85)/2>=100);
+            for(int n=0;n<75;n++){
+                RZCategoryGrid compact=entryGrid(normal,n);
+                VERIFY_MOTION(compact.visible>=lo(9,n)&&compact.cellH>=49&&compact.cellW>=53);
+                VERIFY_MOTION(compact.icon+compact.caption+compact.gutter+5<=compact.cellH);
+            }
             RZEntryLayout s=entryLayout(widths[i],height);
             VERIFY_MOTION(s.end<=height+.001&&s.keysY>s.head+s.grid+2*s.meta);
             VERIFY_MOTION(s.keyH>=42&&s.keyH+s.keyGap>=46&&s.w>=290);
@@ -297,7 +308,7 @@ static void checkEntry(void){
     RZCategoryGrid g=entryGrid(tall,13);
     VERIFY_MOTION(g.rows==4&&g.visible==13&&entryCellX(g,12)==g.inset);
     VERIFY_MOTION(entryCellX(g,13)==entryCellX(g,1)&&entryCellX(g,13)+g.cellW<tall.w-g.inset);
-    puts("PASS: one-slot All, left aligned last row, entry headers and keypad, 8 widths x 388 heights.");
+    puts("PASS: one-slot All, left aligned last row, currency and capture toolbar, entry headers and keypad, 8 widths x 388 heights.");
 }
 static void checkReelWindow(void){
     for(long n=1;n<=305;n++){

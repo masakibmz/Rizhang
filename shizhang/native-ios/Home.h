@@ -293,7 +293,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  [self settlePage:n speed:0];
 }
 - (void)day:(UIButton *)sender{openLedgerDay(sender.accessibilityLabel);}
-- (void)privacy{Hidden=!Hidden;Generation++;[self reload];}
+- (void)privacy{Hidden=!Hidden;Generation++;refreshWidgetSnapshot();[self reload];}
 - (void)add{openEntry(self,nil);}
 - (void)allHere{openList(self,page.displayed,month?@"本月明细":dayName(Day));}
 - (void)selectFilter:(NSInteger)index{

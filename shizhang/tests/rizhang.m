@@ -27,6 +27,13 @@
 #import "CreditCycleChecks.h"
 #import "WalletPreferenceChecks.h"
 #import "CategoryTrendChecks.h"
+#import "BookChecks.h"
+#import "ExchangeChecks.h"
+#import "OCRChecks.h"
+#import "VoiceChecks.h"
+#import "CloudChecks.h"
+#import "WidgetChecks.h"
+#import "CloudTransportChecks.h"
 static int checkSearchSnapshot(void){
     NSMutableDictionary *row=newRow();
     [row addEntriesFromDictionary:@{@"id":@"claim-a",@"localID":@"draft-a",@"note":@"Lunch",@"amount":@1215,
@@ -1012,6 +1019,13 @@ int main(int argc,char **argv){
   TEST(reportSlices(reportData(@[],NO)).count==0);
   puts("Report PASS: individual slices, palette, excluded entries, income and empty report");
   Demo=YES;Day=today();
+  TEST(checkBooks()==0);
+  TEST(checkExchangeRates()==0);
+  TEST(checkOCR()==0);
+  TEST(checkVoice()==0);
+  TEST(checkCloud()==0);
+  TEST(checkWidget()==0);
+  TEST(checkCloudTransport()==0);
   NSMutableData *raw=[NSMutableData new];unsigned char buf[65536];size_t n;
   while((n=fread(buf,1,sizeof buf,stdin))) [raw appendBytes:buf length:n];
   if(raw.length){

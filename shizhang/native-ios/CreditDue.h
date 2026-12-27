@@ -1,18 +1,18 @@
 #pragma once
 // A payment can span several periods. History still contains its original
 // transaction just once, with fee, coupon, import identity and photo links.
+static __weak NSArray *cardPaymentRows;
+static NSMutableDictionary *cardPaymentCache;
 static NSArray *cardPayments(NSString *key){
-    static __weak NSArray *source;
-    static NSMutableDictionary *cache;
     if(!key.length)return [NSArray array];
-    if(!cache||source!=ROWS){source=ROWS;cache=[NSMutableDictionary new];}
-    if(!cache[key]){
+    if(!cardPaymentCache||cardPaymentRows!=ROWS){cardPaymentRows=ROWS;cardPaymentCache=[NSMutableDictionary new];}
+    if(!cardPaymentCache[key]){
         NSMutableArray *list=[NSMutableArray new];
         for(NSDictionary *r in rowsForAccount(key))
             if(EQ(r[@"to"],key)&&EQ(r[@"type"],@"还款"))[list addObject:r];
-        cache[key]=creditNewestFirst(list);
+        cardPaymentCache[key]=creditNewestFirst(list);
     }
-    return cache[key];
+    return cardPaymentCache[key];
 }
 static NSDictionary *creditPromptBill(NSString *key,NSString *date){
     NSDictionary *bill=creditStatementOn(key,date);

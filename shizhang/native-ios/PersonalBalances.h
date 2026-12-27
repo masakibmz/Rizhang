@@ -80,7 +80,7 @@ static BOOL uneditedPersonalSeed(NSDictionary *snapshot){
 }
 static BOOL loadPersonalBalances(void){
     claimNotice=nil;personalClaims=nil;initialAccounts=nil;checkPersonalSeed=uneditedPersonalSeed;
-    if(Demo||ReadError)return YES;
+    if(Demo||ReadError||(ActiveBookID&&!EQ(ActiveBookID,@"default")))return YES;
     NSURL *url=[[NSBundle mainBundle] URLForResource:@"RZPersonal" withExtension:@"json" subdirectory:nil];
     if(!url)return YES;
     NSData *bytes=[NSData dataWithContentsOfURL:url];

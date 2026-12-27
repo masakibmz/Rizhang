@@ -20,6 +20,18 @@ static RZEntryLayout entryLayout(double width,double available){
     s.end=s.keysY+4*s.keyH+3*s.keyGap;
     return s;
 }
+enum { RZEntryToolbar=44 };
+static RZEntryLayout entryLayoutWithTools(double width,double available,int transfer){
+    RZEntryLayout s=entryLayout(width,available-RZEntryToolbar);
+    s.keysY+=RZEntryToolbar;s.end+=RZEntryToolbar;
+    // A two-row category grid keeps the full keyboard reachable on small
+    // screens. Transfer panels retain their own minimum arrow clearance.
+    if(!transfer&&s.end>available){
+        double trim=lo(s.grid-116,s.end-available);
+        s.grid-=trim;s.keysY-=trim;s.end-=trim;
+    }
+    return s;
+}
 typedef struct {
     long cols,rows,visible;
     double inset,cellW,cellH,icon,caption,gutter;
@@ -29,6 +41,7 @@ static RZCategoryGrid entryGrid(RZEntryLayout s,long count){
     g.inset=s.grid<220?5:7;
     double h=s.grid-2*g.inset;
     long maxRows=(long)lo(4,hi(3,floor(h/(s.w<330?57:61))));
+    if(s.grid<160)maxRows=2;
     // "All" takes one normal slot, including on a partial last row.
     long slots=count+1;
     g.cols=(slots<=4*maxRows&&(slots%4==0||(count>=12&&count<=15)))?4:5;

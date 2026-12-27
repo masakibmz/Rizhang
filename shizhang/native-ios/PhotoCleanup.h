@@ -18,7 +18,7 @@ static BOOL cleanupRegular(NSDictionary *info){
         [info[@"NSFileSize"] isKindOfClass:[NSNumber class]]&&N(info[@"NSFileSize"])>0;
 }
 static BOOL cleanupSlotsUnchanged(NSURL *directory,NSDictionary *slots){
-    for(NSString *name in @[@"ledger-0.json",@"ledger-1.json"]){
+    for(NSString *name in @[@"slot0.json",@"slot1.json",@"ledger-0.json",@"ledger-1.json"]){
         NSURL *url=[directory URLByAppendingPathComponent:name];
         if(slots[name]){
             if(![slots[name] isEqual:cleanupAttributes(url)])return NO;
@@ -42,7 +42,7 @@ static NSUInteger collectUnusedPhotos(NSURL *directory,NSDate *now){
     }
     if(!candidates.count)return 0;
     NSMutableDictionary *slots=[NSMutableDictionary new];
-    for(NSString *name in @[@"ledger-0.json",@"ledger-1.json"])@autoreleasepool{
+    for(NSString *name in @[@"slot0.json",@"slot1.json",@"ledger-0.json",@"ledger-1.json"])@autoreleasepool{
         if(![names containsObject:name])continue;
         NSURL *url=[directory URLByAppendingPathComponent:name];
         NSDictionary *info=cleanupAttributes(url);

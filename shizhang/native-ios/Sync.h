@@ -38,12 +38,14 @@ static NSInteger importMoney(NSString *s,BOOL required){
     }
     return parseAmount(s);
 }
-static NSDictionary *readRow(NSDictionary *v,BOOL original,NSArray *cols,NSString **why){
+static NSDictionary *readRow(NSDictionary *v,BOOL original,NSArray *cols,NSDictionary *rates,
+                             NSDictionary *known,NSMutableArray *missing,NSString **why){
     NSString *date=normalizeDate(v[@"时间"]),*type=trim(v[@"类型"]),*curr=trim(v[@"币种"]);
     if(EQ(type,@"信用卡还款"))type=@"还款";
     if(!date){*why=@"时间无效";return nil;}
     if(![@[@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"] containsObject:type]){*why=@"账单类型无法识别";return nil;}
-    if(curr.length&&![@[@"CNY",@"人民币",@"RMB",@"¥",@"￥"] containsObject:curr]){*why=@"不是人民币，不能合并统计";return nil;}
+    NSString *code=fxCurrency(curr);
+    if(!code){*why=@"币种无效，请填写三位 ISO 代码";return nil;}
     NSInteger amount=importMoney(v[@"金额"],YES),fee=importMoney(v[@"手续费"],NO),coupon=importMoney(v[@"优惠券"],NO);
     // 原始导出列是实付，模板列含优惠。解析为整数分后才参与运算。
     if(!original)amount-=coupon;
@@ -62,28 +64,55 @@ static NSDictionary *readRow(NSDictionary *v,BOOL original,NSArray *cols,NSStrin
     for(NSString *key in v)if(![cols containsObject:key]&&!EQ(key,@"ID")&&!EQ(key,@"关联账单"))extra[key]=v[key];
     // Source is an immutable copy of every cell, including the original decimal
     // text, blank cells, IDs and all extra columns. Edits never mutate source.
-    return @{@"id":external.length?external:[[NSUUID UUID] UUIDString],@"external":@(external.length>0?YES:NO),
+    NSDictionary *base=@{@"id":external.length?external:[[NSUUID UUID] UUIDString],@"external":@(external.length>0?YES:NO),
         @"source":[v copy],@"extra":extra,@"origin":@"qianji",@"amount":@(amount),@"coupon":@(coupon),@"fee":@(fee),
         @"date":date,@"type":type,@"category":text(v[@"分类"]),@"sub":text(v[@"二级分类"]),@"from":text(v[@"账户1"]),
         @"to":text(v[@"账户2"]),@"flag":flag,@"ref":trim(v[@"关联账单"]),@"note":text(v[@"备注"]),
         @"tags":text(v[@"标签"]),@"image":text(v[@"账单图片"])};
+    if(EQ(code,@"CNY"))return base;
+    NSString *rate=trim(v[@"汇率"]);
+    NSDictionary *locked=known[external],*quote=nil;
+    if(rate.length){
+        quote=fxParse(rate,date);
+        if(!quote){*why=@"汇率无效，请填每单位外币对应的人民币金额";return nil;}
+    }else if(EQ(locked[@"currency"],code))quote=locked[@"fxRate"];
+    else quote=fxFallback(rates,code,nil);
+    if(!quote){
+        if(![missing containsObject:code])[missing addObject:code];
+        *why=F(@"%@ 缺少汇率，请补充后再导入",code);return nil;
+    }
+    NSDictionary *row=fxPreparedRow(base,amount,code,quote);
+    if(!row||N(row[@"fee"])>CENTS(row)+N(row[@"coupon"])){
+        *why=@"外币折算金额超出范围，请核对汇率和手续费";return nil;
+    }
+    return row;
 }
 static BOOL sameTransaction(NSDictionary *a,NSDictionary *b){
     if(!a||!b)return NO;
     for(NSString *key in @[@"date",@"type",@"amount",@"category",@"sub",@"from",@"to",@"flag",@"ref",@"note",@"tags",@"image",@"fee",@"coupon"])
         if(![a[key] isEqual:b[key]])return NO;
+    if(a[@"fxRate"]||b[@"fxRate"]){
+        if(!EQ(a[@"currency"],b[@"currency"])||!EQ(fxText(a[@"fxRate"]),fxText(b[@"fxRate"])))return NO;
+        for(NSString *field in @[@"originalAmount",@"originalFee",@"originalCoupon"])if(N(a[field])!=N(b[field]))return NO;
+    }
     NSDictionary *extra=a[@"extra"];
     for(NSString *key in b[@"extra"])if(![text(extra[key]) isEqual:text(b[@"extra"][key])])return NO;
     return YES;
 }
 static NSString *identityWithoutID(NSDictionary *r,BOOL original){
+    if(original&&r[@"fxRate"]){
+        NSMutableDictionary *source=[r mutableCopy];
+        source[@"amount"]=r[@"originalAmount"];source[@"fee"]=r[@"originalFee"]?:@0;source[@"coupon"]=r[@"originalCoupon"]?:@0;
+        return F(@"%@|%@|%@|%@",r[@"currency"],r[@"date"],r[@"ref"],lineFor(source));
+    }
     NSString *row=lineFor(r);
     return original?F(@"%@|%@|%@",r[@"date"],r[@"ref"],row):row;
 }
 static void logIssue(NSMutableArray *issues,NSUInteger line,NSString *reason){
     if(issues.count<12)[issues addObject:F(@"第 %lu 行 · %@",(unsigned long)line,reason)];
 }
-static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray *trash){
+static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray *trash,NSDictionary *rates,NSDictionary *versions){
+    NSMutableArray *missing=[NSMutableArray new];
     NSArray *head=nil,*cols=headers();
     BOOL original=NO,identified=NO;
     NSInteger errors=0,repeat=0,broken=0,dupeLines=0,total=0,hydrate=0;
@@ -111,6 +140,9 @@ static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray 
                 original=identified||[head containsObject:@"账本"]||[head containsObject:@"币种"]||[head containsObject:@"记账者"]||[head containsObject:@"关联账单"];
                 // The import worker owns only this immutable snapshot. Both
                 // identities of a previously linked return stay reserved.
+                // A purged row still owns its external ID. Otherwise importing
+                // a stale original could implicitly create a restore event.
+                for(NSString *uid in versions)if(versions[uid][@"deletedAt"])retired[uid]=@YES;
                 for(NSDictionary *r in trash){
                     retired[r[@"id"]]=@YES;
                     if(text(r[@"localID"]).length)retired[r[@"localID"]]=@YES;
@@ -140,7 +172,7 @@ static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray 
             }
             if(bad){errors++;logIssue(issues,line,@"存在无表头的值");continue;}
             NSString *why=nil;
-            NSDictionary *r=readRow(fields,original,cols,&why);
+            NSDictionary *r=readRow(fields,original,cols,rates,known,missing,&why);
             if(!r){errors++;logIssue(issues,line,why?:@"格式无效");continue;}
             NSString *identifier=r[@"id"];
             if(inFile[identifier]){
@@ -154,7 +186,8 @@ static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray 
                 if(pool.count){
                     NSDictionary *priorRow=pool.lastObject;[pool removeObjectAtIndex:pool.count-1];
                     identifier=priorRow[@"id"];
-                    NSMutableDictionary *copy=[r mutableCopy];copy[@"id"]=identifier;r=copy;
+                    NSMutableDictionary *copy=[r mutableCopy];copy[@"id"]=identifier;
+                    r=priorRow[@"fxRate"]&&original?priorRow:copy;
                 }else if(N(deletedCopies[identity])>0){
                     // Consume live copies first, then exactly one deleted copy.
                     // An additional identical purchase remains a genuine insert.
@@ -188,7 +221,7 @@ static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray 
     if(identified&&fresh.count){
         NSMutableDictionary *sent=[NSMutableDictionary new],*frequency=[NSMutableDictionary new];
         for(NSDictionary *r in prior){
-            if(!r[@"sent"]||!EQ(r[@"origin"],@"local")||[r[@"external"] boolValue]||
+            if(r[@"fxRate"]||!r[@"sent"]||!EQ(r[@"origin"],@"local")||[r[@"external"] boolValue]||
                [r[@"edited"] boolValue]||inFile[r[@"id"]]||EQ(r[@"type"],@"退款"))continue;
             NSString *key=lineFor(r);
             if(sent[key])sent[key]=@NO;else sent[key]=r;
@@ -196,6 +229,7 @@ static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray 
         if(sent.count){
             for(NSDictionary *r in fresh)addCount(frequency,lineFor(r),1);
             for(NSDictionary *r in fresh){
+                if(r[@"fxRate"])continue;
                 NSString *key=lineFor(r);
                 NSDictionary *old=sent[key];
                 if(N(frequency[key])==1&&[old isKindOfClass:[NSDictionary class]]){
@@ -205,17 +239,17 @@ static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray 
         }
     }
     // Never remove a local row just because it was outside this export's date range.
-    return @{@"rows":fresh,@"incoming":incoming,@"updates":updates,@"conflicts":conflicts,
+    return @{@"missingFX":missing,@"rows":fresh,@"incoming":incoming,@"updates":updates,@"conflicts":conflicts,
         @"matches":matches,@"old":byID,@"issues":issues,@"header":head,@"original":@(original),
         @"identified":@(identified),@"total":@(total-skipped),@"repeat":@(repeat),@"errors":@(errors),
         @"trashSkipped":@(skipped),@"relatedSkipped":@(related),
         @"candidates":candidates,@"duplicateLines":@(dupeLines),@"broken":@(broken),@"hydrate":@(hydrate)};
 }
 static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
-    return previewTransactions(matrix,prior,nil);
+    return previewTransactions(matrix,prior,nil,nil,nil);
 }
 static NSDictionary *previewForBook(NSArray *matrix,NSDictionary *snapshot){
-    return previewTransactions(matrix,snapshot[@"rows"],snapshot[@"trash"]);
+    return previewTransactions(matrix,snapshot[@"rows"],snapshot[@"trash"],snapshot[@"fxRates"],snapshot[@"syncVersions"]);
 }
 static NSDictionary *planLinkingConfirmedReturns(NSDictionary *original){
     if(![original[@"candidates"] count])return original;

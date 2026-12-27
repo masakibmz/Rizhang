@@ -16,6 +16,7 @@ static NSURL *LedgerDirectory;
 static BOOL Demo=NO,Hidden=NO;
 static long Generation=0;
 static void (*creditScheduleChanged)(void);
+static void (*ledgerPublished)(BOOL replaced);
 static NSString *prefix(NSString *s,NSUInteger n){return s.length>=n?[s substringToIndex:n]:s;}
 static NSString *text(id s){return [s isKindOfClass:[NSString class]]?s:@"";}
 static NSString *piece(NSString *s,NSUInteger i,NSUInteger len){
@@ -116,18 +117,18 @@ static NSArray *sortedRows(NSArray *rows){
 // Published rows are immutable. Check the ordering once per snapshot,
 // including after an undo, restore or import. Older unsorted books keep
 // their original order and take the linear path.
+static __weak NSArray *orderedRows;
+static BOOL datesOrdered;
 static BOOL descendingDates(NSArray *rows){
-    static __weak NSArray *source;
-    static BOOL ordered;
-    if(source==rows)return ordered;
+    if(orderedRows==rows)return datesOrdered;
     NSString *last=nil;
-    ordered=YES;
+    datesOrdered=YES;
     for(NSDictionary *r in rows){
         NSString *date=r[@"date"];
-        if(last&&[last compare:date]<0){ordered=NO;break;}
+        if(last&&[last compare:date]<0){datesOrdered=NO;break;}
         last=date;
     }
-    source=rows;return ordered;
+    orderedRows=rows;return datesOrdered;
 }
 static NSUInteger periodBound(NSArray *rows,NSString *match,NSUInteger low,BOOL after){
     NSUInteger high=rows.count;
@@ -176,18 +177,21 @@ static NSString *differenceText(NSInteger change){
     return change%100?value:prefix(value,value.length-3);
 }
 static NSDictionary *blankBook(void){
-    return @{@"format":@"shizhang-v1",@"revision":@0,@"budget":@0,@"rows":[NSArray array],@"history":[NSArray array],@"theme":@"auto",@"account":@"",@"balances":[NSDictionary new]};
+    return @{@"format":@"shizhang-v1",@"baseCurrency":@"CNY",@"fxRates":[NSDictionary new],@"revision":@0,@"budget":@0,@"rows":[NSArray array],@"history":[NSArray array],@"theme":@"auto",@"account":@"",@"balances":[NSDictionary new]};
 }
 static NSMutableDictionary *newRow(void){
     return [@{@"id":[[NSUUID UUID] UUIDString],@"origin":@"local",@"type":@"支出",@"date":stamp([NSDate date]),@"amount":@0,@"category":@"餐饮",@"sub":@"",@"from":@"",@"to":@"",@"note":@"",@"flag":@"",@"fee":@0,@"coupon":@0,@"tags":@"",@"image":@"",@"ref":@""} mutableCopy];
 }
 #import "ReconcileValidation.h"
 #import "WalletValidation.h"
-static BOOL validBook(id b){
+#import "ExchangeRate.h"
+#import "CloudVersion.h"
+static BOOL validLedgerID(NSString *uid);
+static BOOL validBookFields(id b){
     if(![b isKindOfClass:[NSDictionary class]]||!EQ(text(b[@"format"]),@"shizhang-v1")||![b[@"rows"] isKindOfClass:[NSArray class]]
        ||![b[@"revision"] isKindOfClass:[NSNumber class]]||![b[@"budget"] isKindOfClass:[NSNumber class]]||![b[@"history"] isKindOfClass:[NSArray class]]
        ||![b[@"balances"] isKindOfClass:[NSDictionary class]]||![b[@"account"] isKindOfClass:[NSString class]]||![@[@"auto",@"light",@"dark"] containsObject:b[@"theme"]])return NO;
-    if(!validAdjustments(b[@"adjustments"])||!validWalletFields(b))return NO;
+    if(!validFXBook(b)||(b[@"cloudBookId"]&&!validLedgerID(b[@"cloudBookId"]))||!validAdjustments(b[@"adjustments"])||!validWalletFields(b))return NO;
     if(b[@"trash"]&&![b[@"trash"] isKindOfClass:[NSArray class]])return NO;
     // These fields are absent on older builds. Validate optional state
     // before treating an imported backup as a source of automatic plans.
@@ -238,6 +242,7 @@ static BOOL validBook(id b){
                 if(![r[key] isKindOfClass:[NSString class]])return NO;
             for(NSString *key in @[@"amount",@"fee",@"coupon"])
                 if(![r[key] isKindOfClass:[NSNumber class]]||N(r[key])<0||N(r[key])>999999999999L)return NO;
+            if(!validFXRow(r))return NO;
             if(r[@"extra"]&&![r[@"extra"] isKindOfClass:[NSDictionary class]])return NO;
             if(r[@"source"]&&![r[@"source"] isKindOfClass:[NSDictionary class]])return NO;
             if(r[@"receiptPhotos"]){
@@ -255,7 +260,8 @@ static BOOL validBook(id b){
     }
     return YES;
 }
-static NSURL *slot(long revision){return [LedgerDirectory URLByAppendingPathComponent:F(@"ledger-%ld.json",revision%2)];}
+static BOOL validBook(id b){return validBookFields(b)&&validSyncIndex(b);}
+#import "LedgerBooks.h"
 static NSDictionary *demoBook(void){
     NSMutableDictionary *b=[blankBook() mutableCopy];
     NSMutableArray *items=[NSMutableArray new];
@@ -293,7 +299,7 @@ static NSDictionary *demoBook(void){
     return b;
 }
 static void loadLedger(void){
-    Day=today();
+    Day=today();BookIndex=nil;ActiveBookID=nil;ReadError=nil;LedgerDirectory=nil;
     Review=[NSProcessInfo processInfo].environment[@"SHIZHANG_REVIEW"]?:@"";
     Demo=[Review hasPrefix:@"light-"]||[Review hasPrefix:@"dark-"];
     if(Demo){Book=demoBook();return;}
@@ -304,14 +310,7 @@ static void loadLedger(void){
        ![LedgerDirectory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:0]){
         ReadError=@"无法打开本机账本，已暂停写入。请勿卸载应用。";return;
     }
-    BOOL found=NO,valid=NO;
-    for(int k=0;k<2;k++){
-        if(![fm fileExistsAtPath:slot(k).path])continue;
-        found=YES;NSData *raw=[NSData dataWithContentsOfURL:slot(k)];
-        NSDictionary *b=raw?[NSJSONSerialization JSONObjectWithData:raw options:0 error:0]:nil;
-        if(validBook(b)&&(!valid||N(b[@"revision"])>N(Book[@"revision"]))){Book=b;valid=YES;}
-    }
-    if(found&&!valid)ReadError=@"账本无法读取。已停止写入以保护原文件。";
+    if(!openBookDirectory())ReadError=@"账本或索引无法读取。已停止写入以保护原文件，请检查可用空间，勿卸载应用。";
 }
 static BOOL publishLedger(NSDictionary *patch,BOOL replace){
     if(ReadError||![patch isKindOfClass:[NSDictionary class]])return NO;
@@ -320,7 +319,24 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
     long rev;
     if(__builtin_add_overflow(N(Book[@"revision"]),1,&rev)||rev<1)return NO;
     next[@"revision"]=@(rev);
-    if(!validBook(next))return NO;
+    if(!next[@"baseCurrency"])next[@"baseCurrency"]=@"CNY";
+    if(!next[@"fxRates"])next[@"fxRates"]=[NSDictionary new];
+    // Validate payloads before indexing them. Check row/clock consistency
+    // only after local changes have received their new per-ID versions.
+    if(!validBookFields(next))return NO;
+    if(!replace&&!patch[@"syncVersions"]&&(patch[@"rows"]||patch[@"trash"]))
+        trackCloudChanges(Book,next,rev);
+    if(!validSyncIndex(next))return NO;
+    if(replace&&[next[@"syncVersions"] count]){
+        // A restored book starts another local revision sequence. Preserve
+        // the cross-device edit clocks, but rebase private export cursors.
+        NSMutableDictionary *versions=[NSMutableDictionary new];
+        for(NSString *uid in next[@"syncVersions"]){
+            NSMutableDictionary *v=[next[@"syncVersions"][uid] mutableCopy];
+            v[@"changedIn"]=@(rev);versions[uid]=[v copy];
+        }
+        next[@"syncVersions"]=[versions copy];
+    }
     if(!Demo){
         NSData *data=[NSJSONSerialization dataWithJSONObject:next options:0 error:0];
         if(!data||![data writeToURL:slot(rev) atomically:YES])return NO;
@@ -328,7 +344,7 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
         if(![data isEqualToData:readBack]){
             [[NSFileManager defaultManager] removeItemAtURL:slot(rev) error:0];return NO;
         }
-        if(replace||patch[@"history"]){
+        if(replace||patch[@"history"]||patch[@"syncVersions"]){
             // Imports are infrequent. Re-open the committed snapshot and check all
             // cells before publishing it to the UI; leave the previous slot intact.
             NSDictionary *disk=[NSJSONSerialization JSONObjectWithData:readBack options:0 error:0];
@@ -339,6 +355,7 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
         }
     }
     Book=next;Generation++;
+    if(!Demo&&ledgerPublished)ledgerPublished(replace);
     if(!Demo&&creditScheduleChanged&&(patch[@"wallet"]||patch[@"rows"]||patch[@"removedAccounts"]))creditScheduleChanged();
     return YES;
 }

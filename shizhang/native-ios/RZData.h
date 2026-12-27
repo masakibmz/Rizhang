@@ -63,13 +63,13 @@ static NSDictionary *entryHistory(void){
 }
 // Derive frequency from saved rows. Equal counts prefer the most recently
 // used category. A cancelled draft never contributes a usage event.
+static NSArray *rankRows;
+static NSMutableDictionary *rankOrders;
 static NSArray *frequentOptions(NSString *kind,NSString *parent,NSArray *names){
     if(N(Book[@"fixedOrder"])||names.count<2)return names;
-    static NSArray *source;
-    static NSMutableDictionary *orders;
-    if(source!=ROWS){source=ROWS;orders=[NSMutableDictionary new];}
+    if(rankRows!=ROWS){rankRows=ROWS;rankOrders=[NSMutableDictionary new];}
     NSString *cacheKey=parent?F(@"%@/%@",kind,parent):kind;
-    if(orders[cacheKey])return orders[cacheKey];
+    if(rankOrders[cacheKey])return rankOrders[cacheKey];
     NSDictionary *counts=parent?catalog()[@"nested"][kind][parent]:catalog()[@"byCategory"][kind];
     NSDictionary *history=entryHistory();
     NSDictionary *recent=parent?history[@"children"][kind][parent]:history[@"dates"][kind];
@@ -79,7 +79,7 @@ static NSArray *frequentOptions(NSString *kind,NSString *parent,NSArray *names){
         NSInteger v=[text(recent[b]) compare:text(recent[a])];
         return v?:[a compare:b];
     }];
-    orders[cacheKey]=ranked;return ranked;
+    rankOrders[cacheKey]=ranked;return ranked;
 }
 static NSArray *allGroupNames(NSString *kind){
     NSMutableArray *list=[NSMutableArray new];

@@ -2,6 +2,11 @@
 // Keep the cache separate from the on-disk JPEGs. Never use a ledger value
 // as a bundled path. The file parameter comes from the packaged catalogue.
 enum { RZThumbPixels=384,RZCardPixels=1200,RZArtCostLimit=28*1024*1024 };
+static NSCache *ledgerImages;
+static NSOperationQueue *imageDecoder;
+static void resetLedgerImages(void){
+    [imageDecoder cancelAllOperations];imageDecoder=nil;ledgerImages=nil;
+}
 @interface RZArtworkView:UIImageView {
     NSURL *sourceURL;
     NSData *draft;
@@ -23,7 +28,7 @@ enum { RZThumbPixels=384,RZCardPixels=1200,RZArtCostLimit=28*1024*1024 };
     }else if(validPhotoKey(text(item))){
         if(Demo)draft=readCardImage(item);
         else sourceURL=cardFile(item);
-        cacheID=item;
+        cacheID=F(@"%@/%@",ActiveBookID?:@"demo",item);
     }
 }
 - (void)loadForWidth:(double)width{
@@ -31,12 +36,12 @@ enum { RZThumbPixels=384,RZCardPixels=1200,RZArtCostLimit=28*1024*1024 };
     long pixels=(long)lo(RZCardPixels,hi(96,round(width*[UIScreen mainScreen].scale)));
     if(pixels==requested)return;
     requested=pixels;
-    static NSCache *images;
-    static NSOperationQueue *decoder;
-    if(!images){
-        images=[NSCache new];images.countLimit=32;images.totalCostLimit=RZArtCostLimit;
-        decoder=[NSOperationQueue new];decoder.maxConcurrentOperationCount=2;
+    if(!ledgerImages){
+        ledgerImages=[NSCache new];ledgerImages.countLimit=32;ledgerImages.totalCostLimit=RZArtCostLimit;
+        imageDecoder=[NSOperationQueue new];imageDecoder.maxConcurrentOperationCount=2;
     }
+    NSCache *images=ledgerImages;
+    long epoch=BookEpoch;
     NSString *key=cacheID?F(@"%@/%ld",cacheID,pixels):nil;
     UIImage *cached=key?[images objectForKey:key]:nil;
     if(cached){self.image=cached;return;}
@@ -44,7 +49,7 @@ enum { RZThumbPixels=384,RZCardPixels=1200,RZArtCostLimit=28*1024*1024 };
     NSData *bytes=draft;
     BOOL asset=bundled;
     __weak RZArtworkView *slot=self;
-    [decoder addOperationWithBlock:^{
+    [imageDecoder addOperationWithBlock:^{
         @autoreleasepool{
             UIImage *result=key?[images objectForKey:key]:nil;
             if(!result){
@@ -58,7 +63,7 @@ enum { RZThumbPixels=384,RZCardPixels=1200,RZArtCostLimit=28*1024*1024 };
             }
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
                 RZArtworkView *view=slot;
-                if(!view||view->requested!=pixels)return;
+                if(epoch!=BookEpoch||!view||view->requested!=pixels)return;
                 view.image=result;
             }];
         }

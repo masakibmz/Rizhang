@@ -282,7 +282,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         [self stopInsertion];[self queueCards:.1];
     }
 }
-- (void)hide{scrollY=scroll.contentOffset.y;Hidden=!Hidden;Generation++;[self reload];}
+- (void)hide{scrollY=scroll.contentOffset.y;Hidden=!Hidden;Generation++;refreshWidgetSnapshot();[self reload];}
 - (void)newAccount{
     if(held||settling||opened||self.presentedViewController)return;
     feedback();

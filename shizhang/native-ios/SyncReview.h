@@ -54,7 +54,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
     NSInteger skipped=N(plan[@"trashSkipped"]),related=N(plan[@"relatedSkipped"]);
     if(skipped&&!N(plan[@"total"])){
         UIView *card=block(scroll,box(RZInset,top+RZSpaceM,w,RZEmptyHeight),PAPER,RZRadiusCard);
-        emptyState(card,card.bounds,@"trash",F(@"已跳过 %ld 笔",(long)skipped),@"账单或关联原单在回收站，未写入账本。",@"完成",self,@selector(close));
+        emptyState(card,card.bounds,@"trash",F(@"已跳过 %ld 笔",(long)skipped),@"账单或关联原单已有删除标记，未写入。",@"完成",self,@selector(close));
         [self finish:top+RZSpaceM+H(card)];return;
     }
     double y=bookSummary(scroll,top+RZSpaceM,width,stats,plan[@"incoming"]);
@@ -67,9 +67,16 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         label(counts,box(8+j*span,43,span,22),names[j],13,.16,MUTED,1);
     }
     y+=90;
+    NSMutableArray *rates=[NSMutableArray new];
+    for(NSDictionary *row in plan[@"incoming"])if(row[@"fxRate"]){
+        NSString *info=F(@"%@ × %@",row[@"currency"],fxText(row[@"fxRate"]));
+        if(![rates containsObject:info])[rates addObject:info];
+        if(rates.count==6)break;
+    }
+    if(rates.count)y=noteLine(scroll,y,width,F(@"按人民币汇总，汇率示例为 %@。请核对交易日实际汇率。",[rates componentsJoinedByString:@"、"]),NO);
     if(skipped){
         NSString *reason=related?F(@"，其中 %ld 笔的关联原单已删除",(long)related):@"";
-        y=noteLine(scroll,y,width,F(@"已跳过 %ld 笔回收站相关记录%@。以上合计不含这些记录，需恢复时请先打开回收站。",(long)skipped,reason),NO);
+        y=noteLine(scroll,y,width,F(@"已跳过 %ld 笔已删除记录%@。以上合计不含这些记录，需恢复时请先打开回收站。",(long)skipped,reason),NO);
     }
     if(!ok){
         y=noteLine(scroll,y,width,F(@"文件共 %ld 行，异常 %ld 行，关联缺失 %ld 笔。本次未写入，请核对原始表格。",N(plan[@"total"])+skipped,N(plan[@"errors"]),N(plan[@"broken"])),YES);

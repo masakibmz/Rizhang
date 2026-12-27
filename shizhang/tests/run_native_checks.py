@@ -20,6 +20,7 @@ def run(*args):
 
 
 if __name__ == '__main__':
+    run(sys.executable, 'tests/native_project_checks.py')
     run(sys.executable, 'native-ios/sounds/levels.py')
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)

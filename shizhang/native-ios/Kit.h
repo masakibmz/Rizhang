@@ -1,6 +1,7 @@
 #pragma once
 #import "Ledger.h"
 #import "RZData.h"
+#import "WidgetSnapshot.h"
 #import "Sounds.h"
 #define tapEvent 64
 #define changedEvent 4096
