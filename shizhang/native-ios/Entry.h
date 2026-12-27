@@ -754,15 +754,16 @@ static void openRepayment(UIViewController *vc,NSString *recipient){
 }
 - (void)edit{openEntry(self,record);}
 - (void)askDelete{
-    NSString *error=savingsConflict(record,nil);
-    if(error){notice(self,@"不能删除",error);return;}
-    for(NSDictionary *other in ROWS)if(EQ(other[@"ref"],record[@"id"])){notice(self,@"有退款关联",@"请先核对关联退款。");return;}
+    NSString *error=trashProblem(record);
+    if(error){notice(self,@"暂时不能删除",error);return;}
     [HapticsManager send:RZWarning];
-    UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"删除这笔账单？" message:@"仅删除本机记录。" preferredStyle:0];
-    [ask addAction:[UIAlertAction actionWithTitle:@"确认删除" style:2 handler:^(UIAlertAction *a){
+    UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"移入回收站？" message:@"本笔账单将从余额与统计中移除，可在设置的账单回收站中恢复，保留 30 天。" preferredStyle:0];
+    [ask addAction:[UIAlertAction actionWithTitle:@"移入回收站" style:2 handler:^(UIAlertAction *a){
         NSDictionary *err=shortfall(self->record,nil);
         if(err){warnBalance(self,err,nil,nil);return;}
-        if(saveRow(self->record,YES)){impact();dismissToRoot();}else notice(self,@"未能删除",ReadError);
+        NSString *why=nil;
+        if(trashRecord(self->record,&why)){impact();dismissToRoot();}
+        else notice(self,@"未能移入回收站",why);
     }]];
     [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[self presentViewController:ask animated:easeOn() completion:nil];
 }

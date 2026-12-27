@@ -176,10 +176,13 @@ static NSDictionary *blankBook(void){
 static NSMutableDictionary *newRow(void){
     return [@{@"id":[[NSUUID UUID] UUIDString],@"origin":@"local",@"type":@"支出",@"date":stamp([NSDate date]),@"amount":@0,@"category":@"餐饮",@"sub":@"",@"from":@"",@"to":@"",@"note":@"",@"flag":@"",@"fee":@0,@"coupon":@0,@"tags":@"",@"image":@"",@"ref":@""} mutableCopy];
 }
+#import "ReconcileValidation.h"
 static BOOL validBook(id b){
     if(![b isKindOfClass:[NSDictionary class]]||!EQ(text(b[@"format"]),@"shizhang-v1")||![b[@"rows"] isKindOfClass:[NSArray class]]
        ||![b[@"revision"] isKindOfClass:[NSNumber class]]||![b[@"budget"] isKindOfClass:[NSNumber class]]||![b[@"history"] isKindOfClass:[NSArray class]]
        ||![b[@"balances"] isKindOfClass:[NSDictionary class]]||![b[@"account"] isKindOfClass:[NSString class]]||![@[@"auto",@"light",@"dark"] containsObject:b[@"theme"]])return NO;
+    if(!validAdjustments(b[@"adjustments"]))return NO;
+    if(b[@"trash"]&&![b[@"trash"] isKindOfClass:[NSArray class]])return NO;
     // These fields are absent on older builds. Validate optional state
     // before treating an imported backup as a source of automatic plans.
     if(b[@"debtBases"]&&![b[@"debtBases"] isKindOfClass:[NSDictionary class]])return NO;
@@ -212,21 +215,33 @@ static BOOL validBook(id b){
         }
     }
     NSMutableDictionary *ids=[NSMutableDictionary new];
-    for(NSDictionary *r in b[@"rows"]){
-        if(![r isKindOfClass:[NSDictionary class]])return NO;
-        for(NSString *key in @[@"id",@"origin",@"type",@"date",@"category",@"sub",@"from",@"to",@"note",@"flag",@"tags",@"image",@"ref"])
-            if(![r[key] isKindOfClass:[NSString class]])return NO;
-        for(NSString *key in @[@"amount",@"fee",@"coupon"])
-            if(![r[key] isKindOfClass:[NSNumber class]]||N(r[key])<0||N(r[key])>999999999999L)return NO;
-        if(r[@"extra"]&&![r[@"extra"] isKindOfClass:[NSDictionary class]])return NO;
-        if(r[@"source"]&&![r[@"source"] isKindOfClass:[NSDictionary class]])return NO;
-        if(r[@"receiptPhotos"]){
-            if(![r[@"receiptPhotos"] isKindOfClass:[NSArray class]])return NO;
-            for(id key in r[@"receiptPhotos"])if(text(key).length!=36)return NO;
+    // One ID namespace across the two partitions. Old books have no trash.
+    for(NSString *field in @[@"rows",@"trash"]){
+        BOOL inTrash=EQ(field,@"trash");
+        for(NSDictionary *r in b[field]){
+            if(![r isKindOfClass:[NSDictionary class]])return NO;
+            if(inTrash){
+                if(!validLedgerStamp(r[@"deletedAt"]))return NO;
+                NSDictionary *place=r[@"trashPosition"];
+                if(place&&(![place isKindOfClass:[NSDictionary class]]||
+                   ![place[@"index"] isKindOfClass:[NSNumber class]]||N(place[@"index"])<0||
+                   ![place[@"previous"] isKindOfClass:[NSString class]]||
+                   ![place[@"next"] isKindOfClass:[NSString class]]))return NO;
+            }else if(r[@"deletedAt"])return NO;
+            for(NSString *key in @[@"id",@"origin",@"type",@"date",@"category",@"sub",@"from",@"to",@"note",@"flag",@"tags",@"image",@"ref"])
+                if(![r[key] isKindOfClass:[NSString class]])return NO;
+            for(NSString *key in @[@"amount",@"fee",@"coupon"])
+                if(![r[key] isKindOfClass:[NSNumber class]]||N(r[key])<0||N(r[key])>999999999999L)return NO;
+            if(r[@"extra"]&&![r[@"extra"] isKindOfClass:[NSDictionary class]])return NO;
+            if(r[@"source"]&&![r[@"source"] isKindOfClass:[NSDictionary class]])return NO;
+            if(r[@"receiptPhotos"]){
+                if(![r[@"receiptPhotos"] isKindOfClass:[NSArray class]])return NO;
+                for(id key in r[@"receiptPhotos"])if(text(key).length!=36)return NO;
+            }
+            if(!text(r[@"id"]).length||ids[r[@"id"]]||text(r[@"date"]).length!=19||
+               ![@[@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"] containsObject:r[@"type"]])return NO;
+            ids[r[@"id"]]=@1;
         }
-        if(!text(r[@"id"]).length||ids[r[@"id"]]||text(r[@"date"]).length!=19||
-           ![@[@"支出",@"收入",@"转账",@"还款",@"退款",@"报销"] containsObject:r[@"type"]])return NO;
-        ids[r[@"id"]]=@1;
     }
     for(NSDictionary *h in b[@"history"]){
         if(![h isKindOfClass:[NSDictionary class]]||![h[@"name"] isKindOfClass:[NSString class]]||
@@ -292,17 +307,22 @@ static void loadLedger(void){
     }
     if(found&&!valid)ReadError=@"账本无法读取。已停止写入以保护原文件。";
 }
-static BOOL commit(NSDictionary *patch){
-    if(ReadError)return NO;
-    NSMutableDictionary *next=[Book mutableCopy];[next addEntriesFromDictionary:patch];
-    long rev=N(Book[@"revision"])+1;next[@"revision"]=@(rev);
+static BOOL publishLedger(NSDictionary *patch,BOOL replace){
+    if(ReadError||![patch isKindOfClass:[NSDictionary class]])return NO;
+    NSMutableDictionary *next=replace?[patch mutableCopy]:[Book mutableCopy];
+    if(!replace)[next addEntriesFromDictionary:patch];
+    long rev;
+    if(__builtin_add_overflow(N(Book[@"revision"]),1,&rev)||rev<1)return NO;
+    next[@"revision"]=@(rev);
     if(!validBook(next))return NO;
     if(!Demo){
         NSData *data=[NSJSONSerialization dataWithJSONObject:next options:0 error:0];
         if(!data||![data writeToURL:slot(rev) atomically:YES])return NO;
         NSData *readBack=[NSData dataWithContentsOfURL:slot(rev)];
-        if(![data isEqualToData:readBack])return NO;
-        if(patch[@"history"]){
+        if(![data isEqualToData:readBack]){
+            [[NSFileManager defaultManager] removeItemAtURL:slot(rev) error:0];return NO;
+        }
+        if(replace||patch[@"history"]){
             // Imports are infrequent. Re-open the committed snapshot and check all
             // cells before publishing it to the UI; leave the previous slot intact.
             NSDictionary *disk=[NSJSONSerialization JSONObjectWithData:readBack options:0 error:0];
@@ -316,27 +336,44 @@ static BOOL commit(NSDictionary *patch){
     if(!Demo&&creditScheduleChanged&&(patch[@"wallet"]||patch[@"rows"]||patch[@"removedAccounts"]))creditScheduleChanged();
     return YES;
 }
+static BOOL commit(NSDictionary *patch){return publishLedger(patch,NO);}
+// A restore replaces the whole snapshot. Never carry optional fields from
+// the initial device setup into an older backup that did not contain them.
+static BOOL replaceLedger(NSDictionary *snapshot){return publishLedger(snapshot,YES);}
 static BOOL saveRow(NSDictionary *item,BOOL remove){
+    if(!text(item[@"id"]).length)return NO;
     NSMutableArray *rows=[NSMutableArray new];
+    NSDictionary *deleted=nil;NSUInteger at=0;
     if(!remove)[rows addObject:[item copy]];
     for(NSDictionary *r in ROWS){
         if(remove&&EQ(r[@"ref"],item[@"id"]))return NO;
         if(!EQ(r[@"id"],item[@"id"]))[rows addObject:r];
+        else if(remove){deleted=r;at=rows.count;}
+    }
+    if(remove){
+        if(![deleted isEqual:item])return NO;
+        NSMutableArray *trash=[Book[@"trash"] mutableCopy]?:[NSMutableArray new];
+        for(NSDictionary *r in trash)if(EQ(r[@"ref"],item[@"id"]))return NO;
+        NSMutableDictionary *copy=[deleted mutableCopy];copy[@"deletedAt"]=stamp([NSDate date]);
+        // Preserve the ordering of imports sharing the same second, even
+        // when a newer entry is saved before the user restores this one.
+        NSString *previous=at?rows[at-1][@"id"]:@"",*next=at<rows.count?rows[at][@"id"]:@"";
+        copy[@"trashPosition"]=@{@"index":@(at),@"previous":previous,@"next":next};
+        [trash insertObject:[copy copy] atIndex:0];
+        return commit(@{@"rows":[rows copy],@"trash":[trash copy]});
     }
     NSMutableDictionary *patch=[@{@"rows":sortedRows(rows)} mutableCopy];
-    if(!remove){
-        // The first credit into an unconfigured account starts from zero,
-        // without turning its pre-existing imported movement into spendable funds.
-        NSString *recipient=moveRow(item)?text(item[@"to"]):plusRow(item)?text(item[@"from"]):@"";
-        if(recipient.length&&!Book[@"balances"][recipient]){
-           long flow=0;
-           for(NSDictionary *r in ROWS)flow+=balanceChange(r,recipient);
-           NSMutableDictionary *bases=[Book[@"balances"] mutableCopy];
-           bases[recipient]=@(-flow);patch[@"balances"]=bases;
-        }
+    // The first credit into an unconfigured account starts from zero,
+    // without turning its pre-existing imported movement into spendable funds.
+    NSString *recipient=moveRow(item)?text(item[@"to"]):plusRow(item)?text(item[@"from"]):@"";
+    if(recipient.length&&!Book[@"balances"][recipient]){
+       long flow=0;
+       for(NSDictionary *r in ROWS)flow+=balanceChange(r,recipient);
+       NSMutableDictionary *bases=[Book[@"balances"] mutableCopy];
+       bases[recipient]=@(-flow);patch[@"balances"]=bases;
     }
     BOOL saved=commit(patch);
-    if(saved&&!remove)Day=prefix(item[@"date"],10);
+    if(saved)Day=prefix(item[@"date"],10);
     return saved;
 }
 

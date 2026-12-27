@@ -154,6 +154,7 @@ static void budgetPrompt(UIViewController *vc){
         refreshPage();if([vc isKindOfClass:[LedgerScreen class]])[(LedgerScreen *)vc reload];
     });
 }
+#import "TrashSheet.h"
 static char volumeObservation;
 @interface LedgerSettings:LedgerScreen {
     BOOL colorsExpanded,showCues,observingVolume,draggingVolume,hasPreview;
@@ -306,15 +307,15 @@ static char volumeObservation;
         tap(summary,summary.bounds,@"查看账本概览",self,@selector(profile),0);
         y+=97;
     }
-    NSArray *names=@[@"导入与导出",@"月度预算",@"默认账户"];
-    NSArray *values=@[@"备份 · 恢复",N(Book[@"budget"])?money(N(Book[@"budget"])):@"未设置",text(Book[@"account"]).length?accountDisplay(Book[@"account"]):@"最近使用"];
-    UIView *card=block(scroll,box(RZInset,y,w,3*RZFormRow),PAPER,RZRadiusCard);
-    for(int i=0;i<3;i++){
+    NSArray *names=@[@"导入与导出",@"月度预算",@"默认账户",@"账单回收站"];
+    NSArray *values=@[@"备份 · 恢复",N(Book[@"budget"])?money(N(Book[@"budget"])):@"未设置",text(Book[@"account"]).length?accountDisplay(Book[@"account"]):@"最近使用",trashRows().count?F(@"%lu 笔",trashRows().count):@"保留 30 天"];
+    UIView *card=block(scroll,box(RZInset,y,w,names.count*RZFormRow),PAPER,RZRadiusCard);
+    for(int i=0;i<names.count;i++){
         if(i)separator(card,59,i*RZFormRow);
         UIButton *row=valueRow(card,box(0,i*RZFormRow,w,RZFormRow),names[i],values[i],59,self,@selector(setting:),i);
         UIView *ico=block(row,box(15,13,32,32),selectionTint(),RZRadiusIcon);
         ico.userInteractionEnabled=NO;
-        glyph(ico,ico.bounds,(@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill"])[i],RZTypeBody,ORANGE);
+        glyph(ico,ico.bounds,(@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill",@"trash"])[i],RZTypeBody,ORANGE);
     }
     y+=H(card)+RZSpaceM;
     if(removedAccounts().count){
@@ -427,6 +428,7 @@ static char volumeObservation;
 }
 - (void)setting:(UIButton *)b{
     if(!b.tag){openTransfer(self);return;}
+    if(b.tag==3){openTrash(self);return;}
     if(b.tag==1){budgetPrompt(self);return;}
     NSMutableArray *opts=[accounts() mutableCopy];[opts insertObject:@"最近使用" atIndex:0];
     choices(self,@"默认账户",opts,text(Book[@"account"]).length?Book[@"account"]:@"最近使用",YES,^(NSString *a){

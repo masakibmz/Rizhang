@@ -78,6 +78,9 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 + (instancetype)standardUserDefaults;
 - (NSInteger)integerForKey:(NSString *)key;
 - (void)setInteger:(NSInteger)n forKey:(NSString *)key;
+- (void)setObject:(id)value forKey:(NSString *)key;
+- (NSString *)stringForKey:(NSString *)key;
+- (void)removeObjectForKey:(NSString *)key;
 @end
 // UIKit checks protocol conformance before it creates a scene.
 // Keep the inheritance chain in this standalone build identical to UIKit.
@@ -115,6 +118,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (id)objectForKeyedSubscript:(id)key;
 @end
 @interface NSNumber : NSObject
+- (const char *)objCType;
 + (NSNumber *)numberWithBool:(BOOL)v;
 - (NSInteger)integerValue;
 - (BOOL)boolValue;
@@ -134,6 +138,9 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 - (NSURL *)URLForResource:(NSString *)name withExtension:(NSString *)ext subdirectory:(NSString *)dir;
 @end
 @interface NSFileManager : NSObject
+- (NSArray *)contentsOfDirectoryAtPath:(NSString *)path error:(NSError **)error;
+- (NSDictionary *)attributesOfItemAtPath:(NSString *)path error:(NSError **)error;
+- (BOOL)moveItemAtURL:(NSURL *)old toURL:(NSURL *)target error:(NSError **)error;
 + (instancetype)defaultManager;
 - (NSArray *)URLsForDirectory:(NSUInteger)dir inDomains:(NSUInteger)domain;
 - (BOOL)createDirectoryAtURL:(NSURL *)url withIntermediateDirectories:(BOOL)recursive attributes:(NSDictionary *)attrs error:(NSError **)err;
@@ -305,10 +312,12 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (BOOL)isEqualToData:(NSData *)other;
 @end
 @interface NSJSONSerialization:NSObject
++ (BOOL)isValidJSONObject:(id)obj;
 + (NSData *)dataWithJSONObject:(id)obj options:(NSUInteger)opts error:(NSError **)err;
 + (id)JSONObjectWithData:(NSData *)data options:(NSUInteger)opts error:(NSError **)err;
 @end
 @interface NSString (Native)
+- (const char *)fileSystemRepresentation;
 - (unichar)characterAtIndex:(NSUInteger)i;
 - (instancetype)initWithData:(NSData *)data encoding:(NSUInteger)enc;
 - (NSString *)substringToIndex:(NSUInteger)i;
@@ -377,6 +386,8 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (NSString *)UUIDString;
 @end
 @interface NSDate:NSObject
++ (instancetype)dateWithTimeIntervalSince1970:(double)time;
+- (double)timeIntervalSince1970;
 + (instancetype)date;
 - (NSDate *)dateByAddingTimeInterval:(double)t;
 @end
@@ -745,6 +756,7 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 @property CGFloat spacing;
 @end
 @interface NSMutableData:NSData
+- (void)setLength:(NSUInteger)length;
 + (instancetype)dataWithLength:(NSUInteger)length;
 @property(readonly) void *mutableBytes;
 @end

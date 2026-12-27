@@ -16,6 +16,13 @@
 #include <io.h>
 #define TEST(x) do { if(!(x)) {fprintf(stderr,"Fail at %d\n",__LINE__);return 2;} }while(0)
 #import "SoundChecks.h"
+#import "TrashChecks.h"
+#import "ReconcileChecks.h"
+#import "BackupChecks.h"
+#import "ArchiveChecks.h"
+#import "ArchiveRetentionChecks.h"
+#import "SyncTrashChecks.h"
+#import "PhotoCleanupChecks.h"
 static int checkSearchSnapshot(void){
     NSMutableDictionary *row=newRow();
     [row addEntriesFromDictionary:@{@"id":@"claim-a",@"localID":@"draft-a",@"note":@"Lunch",@"amount":@1215,
@@ -270,6 +277,22 @@ static int checkPersonalSetup(void){
     TEST(!ROWS.count&&walletTotals(accounts()).credit.cents==-39052);
     NSDictionary *first=Book;
     TEST(applyDebtSeeds(seed)&&Book==first);
+    // Real first-run predicate with a synthetic Personal resource. A
+    // customized amount blocks restore, and a successful import consumes
+    // the original setup token without reintroducing either default card.
+    initialAccounts=seed[@"accounts"];checkPersonalSeed=uneditedPersonalSeed;
+    TEST(canRestorePortableBackup());
+    NSMutableDictionary *edited=[first mutableCopy];
+    NSMutableDictionary *debt=[first[@"debtBases"] mutableCopy];
+    debt[card[@"name"]]=@(-11111);edited[@"debtBases"]=debt;Book=edited;
+    TEST(!canRestorePortableBackup()&&!restorePortableBackup(blankBook())&&Book==edited);
+    Book=first;
+    NSMutableDictionary *archived=[blankBook() mutableCopy];
+    archived[@"rows"]=@[[newRow() copy]];
+    TEST(restorePortableBackup(archived)&&!Book[@"wallet"]&&!Book[@"debtBases"]);
+    NSDictionary *restored=Book;
+    TEST(applyDebtSeeds(seed)&&Book==restored&&ROWS.count==1);
+    initialAccounts=nil;checkPersonalSeed=0;
     Book=blankBook();
     NSDictionary *old=@{@"wallet":@{@"测试卡":@{@"type":@2,@"label":@"信用账户",@"issuer":@"测试银行"},
                                       @"测试银行":@{@"type":@1}},@"balances":@{@"测试卡":@900000,@"测试银行":@80000}};
@@ -333,7 +356,13 @@ static int checkWalletChanges(void){
     payment[@"amount"]=@20000;
     TEST(saveRow(payment,NO)&&outstandingCredit(a,bill)==30000);
     TEST(undoSavedEntry(beforeEdit,Book)&&!outstandingCredit(a,bill));
-    TEST(saveRow(payment,YES)&&creditReminderNeeded(a,bill));
+    // The editable dictionary still holds 200.00 after undo restored
+    // 500.00. A stale delete must not archive an unintended amount.
+    NSDictionary *afterUndo=Book;
+    TEST(!saveRow(payment,YES)&&Book==afterUndo);
+    NSDictionary *currentPayment=catalog()[@"byId"][payment[@"id"]];
+    TEST(CENTS(currentPayment)==50000&&saveRow(currentPayment,YES)&&creditReminderNeeded(a,bill));
+    TEST(CENTS(trashRows().firstObject)==50000);
     NSArray *snapshot=ROWS;
     TEST(EQ(recentAccount(@"支出",expense[@"category"],@""),a));
     NSMutableArray *ordered=[accounts() mutableCopy];
@@ -933,6 +962,13 @@ int main(int argc,char **argv){
     TEST(validBook(reopened)&&[reopened[@"rows"] isEqual:snapshot[@"rows"]]);
     printf("Old ledger PASS: %lu rows, unchanged after in-memory settings round trip\n",(unsigned long)ROWS.count);
   }
+  TEST(checkTrash()==0);
+  TEST(checkReconcile()==0);
+  TEST(checkBackupFormat()==0);
+  TEST(checkArchiveStore()==0);
+  TEST(checkArchiveRetention()==0);
+  TEST(checkSyncTrash()==0);
+  TEST(checkPhotoCleanup()==0);
   TEST(checkSearchSnapshot()==0);
   TEST(checkEntryHistory()==0);
   TEST(checkWalletTotals()==0);

@@ -63,8 +63,23 @@ static NSString *matchPersonalClaims(BOOL imported){
     if(unresolved)return F(@"本次新增 %ld 笔待报销，%ld 笔需核对。缺失的原单会在导入后再次匹配。",(long)added,(long)unresolved);
     return F(@"已为 %ld 笔已有支出标记待报销。搜索「待报销」即可查看。",(long)added);
 }
+// Allow a restore on first launch only if every preinstalled liability
+// still matches the shipped seed. Never mistake a manual edit for a preset.
+static NSArray *initialAccounts;
+static BOOL uneditedPersonalSeed(NSDictionary *snapshot){
+    NSDictionary *wallet=snapshot[@"wallet"],*debt=snapshot[@"debtBases"];
+    if(!initialAccounts.count||wallet.count!=initialAccounts.count||debt.count!=wallet.count)return NO;
+    for(NSDictionary *def in initialAccounts){
+        NSString *key=text(def[@"name"]);
+        NSDictionary *spec=wallet[key];
+        if(!key.length||!spec||!debt[key]||N(debt[key])!=-N(def[@"cents"])||
+           N(spec[@"type"])!=N(def[@"type"])||N(spec[@"paint"])!=N(def[@"type"])||
+           !EQ(text(spec[@"issuer"]),text(def[@"issuer"])))return NO;
+    }
+    return YES;
+}
 static BOOL loadPersonalBalances(void){
-    claimNotice=nil;personalClaims=nil;
+    claimNotice=nil;personalClaims=nil;initialAccounts=nil;checkPersonalSeed=uneditedPersonalSeed;
     if(Demo||ReadError)return YES;
     NSURL *url=[[NSBundle mainBundle] URLForResource:@"RZPersonal" withExtension:@"json" subdirectory:nil];
     if(!url)return YES;
@@ -72,6 +87,7 @@ static BOOL loadPersonalBalances(void){
     NSDictionary *seed=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:0]:nil;
     if(![seed isKindOfClass:[NSDictionary class]])return NO;
     BOOL debtsOK=applyDebtSeeds(seed);
+    if(debtsOK)initialAccounts=arrayOrEmpty(seed[@"accounts"]);
     personalClaims=arrayOrEmpty(seed[@"pendingExpenses"]);
     claimNotice=matchPersonalClaims(NO);
     return debtsOK;

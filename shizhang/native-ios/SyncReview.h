@@ -5,7 +5,7 @@
 
 static void runLocal(void (^job)(void)){
     static NSOperationQueue *jobs;
-    if(!jobs)jobs=[NSOperationQueue new];
+    if(!jobs){jobs=[NSOperationQueue new];jobs.maxConcurrentOperationCount=1;}
     [jobs addOperationWithBlock:job];
 }
 static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationWithBlock:job];}
@@ -51,7 +51,13 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
     NSDictionary *selected=linkReturns?planLinkingConfirmedReturns(plan):plan;
     NSArray *newRows=selected[@"rows"],*updates=plan[@"updates"],*conflicts=plan[@"conflicts"];
     BOOL ok=canSync(plan);double w=width-36;
-    double y=bookSummary(scroll,top+12,width,stats,plan[@"incoming"]);
+    NSInteger skipped=N(plan[@"trashSkipped"]),related=N(plan[@"relatedSkipped"]);
+    if(skipped&&!N(plan[@"total"])){
+        UIView *card=block(scroll,box(RZInset,top+RZSpaceM,w,RZEmptyHeight),PAPER,RZRadiusCard);
+        emptyState(card,card.bounds,@"trash",F(@"已跳过 %ld 笔",(long)skipped),@"账单或关联原单在回收站，未写入账本。",@"完成",self,@selector(close));
+        [self finish:top+RZSpaceM+H(card)];return;
+    }
+    double y=bookSummary(scroll,top+RZSpaceM,width,stats,plan[@"incoming"]);
     UIView *counts=block(scroll,box(18,y,w,80),PAPER,RZRadiusCard);
     NSArray *names=@[@"新增",@"相同",@"有变更",@"本机已改"];
     NSArray *values=@[@(newRows.count),plan[@"repeat"],@(updates.count),@(conflicts.count)];
@@ -61,8 +67,12 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         label(counts,box(8+j*span,43,span,22),names[j],13,.16,MUTED,1);
     }
     y+=90;
+    if(skipped){
+        NSString *reason=related?F(@"，其中 %ld 笔的关联原单已删除",(long)related):@"";
+        y=noteLine(scroll,y,width,F(@"已跳过 %ld 笔回收站相关记录%@。以上合计不含这些记录，需恢复时请先打开回收站。",(long)skipped,reason),NO);
+    }
     if(!ok){
-        y=noteLine(scroll,y,width,F(@"文件共 %ld 行，异常 %ld 行，关联缺失 %ld 笔。本次未写入，请核对原始表格。",N(plan[@"total"]),N(plan[@"errors"]),N(plan[@"broken"])),YES);
+        y=noteLine(scroll,y,width,F(@"文件共 %ld 行，异常 %ld 行，关联缺失 %ld 笔。本次未写入，请核对原始表格。",N(plan[@"total"])+skipped,N(plan[@"errors"]),N(plan[@"broken"])),YES);
         for(NSString *msg in plan[@"issues"])y=noteLine(scroll,y,width,msg,YES);
     }
     if(![plan[@"identified"] boolValue])
@@ -103,7 +113,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         save.backgroundColor=ORANGE;roundView(save,RZRadiusItem);y+=72;
         y=noteLine(scroll,y,width,[plan[@"identified"] boolValue]?@"按原始 ID 核对，同一秒发生的不同消费会分别保留。":@"同一文件重复导入不增加相同账单。",NO);
     }
-    y=captionLine(scroll,y,width,@"文件内容");
+    y=captionLine(scroll,y,width,skipped?@"本次核对内容":@"文件内容");
     y=typePanel(scroll,y,width,stats,nil,0);
     UIView *meta=block(scroll,box(18,y,w,230),PAPER,RZRadiusCard);
     infoLine(meta,0,@"原表字段",F(@"%lu 列",[(NSArray *)plan[@"header"] count]),NO);
@@ -155,6 +165,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
             NSDictionary *summary=[Book[@"history"] lastObject];
             NSString *message=F(@"新增 %ld 笔，更新 %ld 笔，相同 %ld 笔，保留本机 %ld 笔。\n当前账本共 %lu 笔，已写入并回读核对。",N(summary[@"count"]),N(summary[@"updates"]),N(summary[@"matched"]),N(summary[@"preserved"]),ROWS.count);
             if(N(summary[@"paired"]))message=F(@"%@\n已关联回导记录 %ld 笔。",message,N(summary[@"paired"]));
+            if(N(self->plan[@"trashSkipped"]))message=F(@"%@\n已跳过回收站相关记录 %ld 笔。",message,N(self->plan[@"trashSkipped"]));
             if(marked)message=F(@"%@\n%@",message,marked);
             [Tabs dismissViewControllerAnimated:easeOn() completion:^{
                 refreshPage();

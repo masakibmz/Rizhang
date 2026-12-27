@@ -2,6 +2,7 @@
 #import "WalletLayout.h"
 #import "SavingsSheet.h"
 #import "Goals.h"
+#import "ReconcileSheet.h"
 static NSString *walletValue(RZFundGroup group,BOOL credit){
     if(group.count>group.missing)return money(group.cents);
     return group.count?(credit?@"待填写":@"未填写"):@"—";
@@ -286,6 +287,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     openSavings(self,key,button.tag!=0);
 }
 - (void)updateAccount{if(opened)editFunds(self,opened,nil);}
+- (void)reconcile{if(opened&&!turnStage)openBalanceCheck(self,opened);}
 - (NSArray *)related:(NSUInteger)limit{
     NSArray *history=rowsForAccount(opened);
     return history.count<=limit?history:[history subarrayWithRange:(NSRange){0,limit}];
@@ -325,8 +327,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         label(info,box(15,7,84,36),@"本期应还",15,.23,MUTED,0);
         amountLabel(info,box(102,7,iw-137,36),bill[@"amount"]?money(-rest):@"待填写",20,.49,rest?receiptTint(NO):INK,2);
         disclosure(info,box(iw-30,10,18,30));
-        label(info,box(15,43,iw*.49,26),N(bill[@"day"])?F(@"每月 %ld 日出账",N(bill[@"day"])):@"未设置账单日",13,.14,MUTED,0);
-        label(info,box(iw*.51,43,iw*.49-15,26),bill[@"amount"]&&!rest?@"本期已还清":due,13,.21,near?semantic(RZNegative):MUTED,2);
+        double detailWidth=iw*.5-RZSpaceL-RZSpaceXS;
+        label(info,box(RZSpaceL,43,detailWidth,26),N(bill[@"day"])?F(@"每月 %ld 日出账",N(bill[@"day"])):@"未设置账单日",RZTypeCaption,RZRegular,MUTED,0);
+        label(info,box(iw*.5+RZSpaceXS,43,detailWidth,26),bill[@"amount"]&&!rest?@"本期已还清":due,RZTypeCaption,RZMedium,near?semantic(RZNegative):MUTED,2);
         y+=91;
         NSArray *payments=cardPayments(opened);
         if(payments.count){
@@ -355,8 +358,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             button(panel,box(18,y,width-36,44),@"取回存款",ORANGE,16,self,@selector(savings:),1);y+=48;
         }
     }
+    UIButton *check=valueRow(panel,box(19,y,w,RZFormRow),@"余额校准",@"对账与历史",RZSpaceL,self,@selector(reconcile),0);
+    surfaceStyle(check,RZRadiusItem);y+=RZFormRow+RZSpaceM;
     UIView *recent=block(panel,box(0,y,width,RZSectionHeight+(rs.count?RZRecordRow*rs.count+9:RZEmptyHeight)),plain(),RZSectionRadius);
-    sectionTitle(recent,RZPageInset,5,160,@"最近流水");
+    sectionTitle(recent,RZPageInset,5,lo(160,width-148-RZPageInset-RZSpaceS),@"最近流水");
     if(rs.count){
         UIButton *all=tap(recent,box(width-148,5,128,44),F(@"查看全部 %lu 笔流水",count),self,@selector(showAll),0);
         label(all,box(0,0,108,44),F(@"全部 %lu 笔",count),14,.22,ORANGE,2);

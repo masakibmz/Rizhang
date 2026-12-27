@@ -83,14 +83,16 @@ static NSString *identityWithoutID(NSDictionary *r,BOOL original){
 static void logIssue(NSMutableArray *issues,NSUInteger line,NSString *reason){
     if(issues.count<12)[issues addObject:F(@"第 %lu 行 · %@",(unsigned long)line,reason)];
 }
-static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
+static NSDictionary *previewTransactions(NSArray *matrix,NSArray *prior,NSArray *trash){
     NSArray *head=nil,*cols=headers();
     BOOL original=NO,identified=NO;
     NSInteger errors=0,repeat=0,broken=0,dupeLines=0,total=0,hydrate=0;
+    NSInteger skipped=0,related=0;
     NSMutableArray *fresh=[NSMutableArray new],*incoming=[NSMutableArray new],*issues=[NSMutableArray new];
     NSMutableArray *updates=[NSMutableArray new],*conflicts=[NSMutableArray new],*matches=[NSMutableArray new];
     NSMutableDictionary *known=[NSMutableDictionary new],*existing=[NSMutableDictionary new],*inFile=[NSMutableDictionary new];
     NSMutableDictionary *sourceLine=[NSMutableDictionary new],*byID=[NSMutableDictionary new];
+    NSMutableDictionary *retired=[NSMutableDictionary new],*deletedCopies=[NSMutableDictionary new];
     NSUInteger line=0;
     for(NSArray *row in matrix){
         line++;
@@ -107,6 +109,13 @@ static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
                 head=fields;
                 identified=[head containsObject:@"ID"];
                 original=identified||[head containsObject:@"账本"]||[head containsObject:@"币种"]||[head containsObject:@"记账者"]||[head containsObject:@"关联账单"];
+                // The import worker owns only this immutable snapshot. Both
+                // identities of a previously linked return stay reserved.
+                for(NSDictionary *r in trash){
+                    retired[r[@"id"]]=@YES;
+                    if(text(r[@"localID"]).length)retired[r[@"localID"]]=@YES;
+                    if(!identified)addCount(deletedCopies,identityWithoutID(r,original),1);
+                }
                 for(NSDictionary *r in prior){
                     known[r[@"id"]]=r;
                     if(!identified){
@@ -123,9 +132,13 @@ static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
             for(NSUInteger i=0;i<row.count;i++)if(text(row[i]).length){any=YES;if(i>=head.count||!text(head[i]).length)bad=YES;}
             if(!any)continue;
             total++;
-            if(bad){errors++;logIssue(issues,line,@"存在无表头的值");continue;}
             NSMutableDictionary *fields=[NSMutableDictionary new];
             for(NSUInteger i=0;i<head.count;i++)if(text(head[i]).length)fields[head[i]]=i<row.count?row[i]:@"";
+            if(retired.count){
+                if(identified&&retired[trim(fields[@"ID"])]){skipped++;continue;}
+                if(retired[trim(fields[@"关联账单"])]){skipped++;related++;continue;}
+            }
+            if(bad){errors++;logIssue(issues,line,@"存在无表头的值");continue;}
             NSString *why=nil;
             NSDictionary *r=readRow(fields,original,cols,&why);
             if(!r){errors++;logIssue(issues,line,why?:@"格式无效");continue;}
@@ -136,11 +149,16 @@ static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
                 continue;
             }
             if(!identified){
-                NSMutableArray *pool=existing[identityWithoutID(r,original)];
+                NSString *identity=identityWithoutID(r,original);
+                NSMutableArray *pool=existing[identity];
                 if(pool.count){
                     NSDictionary *priorRow=pool.lastObject;[pool removeObjectAtIndex:pool.count-1];
                     identifier=priorRow[@"id"];
                     NSMutableDictionary *copy=[r mutableCopy];copy[@"id"]=identifier;r=copy;
+                }else if(N(deletedCopies[identity])>0){
+                    // Consume live copies first, then exactly one deleted copy.
+                    // An additional identical purchase remains a genuine insert.
+                    addCount(deletedCopies,identity,-1);skipped++;continue;
                 }
             }
             [incoming addObject:r];inFile[identifier]=r;sourceLine[identifier]=@(line);
@@ -189,8 +207,15 @@ static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
     // Never remove a local row just because it was outside this export's date range.
     return @{@"rows":fresh,@"incoming":incoming,@"updates":updates,@"conflicts":conflicts,
         @"matches":matches,@"old":byID,@"issues":issues,@"header":head,@"original":@(original),
-        @"identified":@(identified),@"total":@(total),@"repeat":@(repeat),@"errors":@(errors),
+        @"identified":@(identified),@"total":@(total-skipped),@"repeat":@(repeat),@"errors":@(errors),
+        @"trashSkipped":@(skipped),@"relatedSkipped":@(related),
         @"candidates":candidates,@"duplicateLines":@(dupeLines),@"broken":@(broken),@"hydrate":@(hydrate)};
+}
+static NSDictionary *previewTable(NSArray *matrix,NSArray *prior){
+    return previewTransactions(matrix,prior,nil);
+}
+static NSDictionary *previewForBook(NSArray *matrix,NSDictionary *snapshot){
+    return previewTransactions(matrix,snapshot[@"rows"],snapshot[@"trash"]);
 }
 static NSDictionary *planLinkingConfirmedReturns(NSDictionary *original){
     if(![original[@"candidates"] count])return original;
@@ -215,6 +240,13 @@ static BOOL canSync(NSDictionary *plan){
 static NSInteger updateCount(NSDictionary *plan,BOOL changed,BOOL overwrite){
     return (changed?(NSInteger)[plan[@"updates"] count]:0)+(overwrite?(NSInteger)[plan[@"conflicts"] count]:0);
 }
+static NSDictionary *followLinkedParent(NSDictionary *row,NSDictionary *links){
+    if(!links||!text(row[@"ref"]).length)return row;
+    NSString *next=links[row[@"ref"]][@"id"];
+    if(!next.length)return row;
+    NSMutableDictionary *copy=[row mutableCopy];copy[@"ref"]=next;
+    return [copy copy];
+}
 static NSArray *combineRows(NSDictionary *plan,NSArray *prior,BOOL changed,BOOL overwrite){
     if(!canSync(plan))return nil;
     NSMutableDictionary *replace=[NSMutableDictionary new];
@@ -222,24 +254,23 @@ static NSArray *combineRows(NSDictionary *plan,NSArray *prior,BOOL changed,BOOL 
     if(overwrite)for(NSDictionary *r in plan[@"conflicts"])replace[r[@"id"]]=r;
     // Recover the original strings for earlier builds that only retained parsed values.
     if([plan[@"identified"] boolValue])for(NSDictionary *r in plan[@"matches"])replace[r[@"id"]]=r;
-    NSMutableArray *rows=[NSMutableArray new];[rows addObjectsFromArray:plan[@"rows"]];
+    NSDictionary *links=plan[@"links"];
+    NSMutableArray *rows=[NSMutableArray new];
+    for(NSDictionary *r in plan[@"rows"])[rows addObject:followLinkedParent(r,links)];
     for(NSDictionary *r in prior){
-        NSDictionary *linked=plan[@"links"][r[@"id"]];
-        if(linked){[rows addObject:linked];continue;}
-        NSDictionary *movedParent=plan[@"links"][r[@"ref"]];
-        if(movedParent){
-            NSMutableDictionary *child=[r mutableCopy];child[@"ref"]=movedParent[@"id"];
-            [rows addObject:child];continue;
-        }
+        NSDictionary *linked=links[r[@"id"]];
+        if(linked){[rows addObject:followLinkedParent(linked,links)];continue;}
         NSDictionary *incoming=replace[r[@"id"]];
+        NSDictionary *value=r;
         if(incoming&&sameTransaction(r,incoming)){
             if(!r[@"source"]&&EQ(r[@"origin"],@"qianji")){
-                NSMutableDictionary *copy=[r mutableCopy];copy[@"source"]=incoming[@"source"];[rows addObject:copy];
-            }else [rows addObject:r];
+                NSMutableDictionary *copy=[r mutableCopy];copy[@"source"]=incoming[@"source"];value=copy;
+            }
         }else if(incoming&&r[@"receiptPhotos"]){
             NSMutableDictionary *copy=[incoming mutableCopy];
-            copy[@"receiptPhotos"]=r[@"receiptPhotos"];[rows addObject:copy];
-        }else [rows addObject:incoming?:r];
+            copy[@"receiptPhotos"]=r[@"receiptPhotos"];value=copy;
+        }else if(incoming)value=incoming;
+        [rows addObject:followLinkedParent(value,links)];
     }
     return sortedRows(rows);
 }
@@ -252,7 +283,7 @@ static BOOL reconciles(NSDictionary *plan,NSArray *merged,NSInteger priorCount,B
     }
     for(NSString *localID in plan[@"links"]){
         NSDictionary *link=plan[@"links"][localID];
-        if(actual[localID]||![actual[link[@"id"]] isEqual:link])return NO;
+        if(actual[localID]||![actual[link[@"id"]] isEqual:followLinkedParent(link,plan[@"links"])])return NO;
     }
     for(NSString *group in @[@"rows",@"updates",@"conflicts",@"matches"]){
         if((EQ(group,@"updates")&&!changed)||(EQ(group,@"conflicts")&&!overwrite))continue;
@@ -261,7 +292,7 @@ static BOOL reconciles(NSDictionary *plan,NSArray *merged,NSInteger priorCount,B
             if(!found)return NO;
             if(EQ(group,@"matches")&&![plan[@"identified"] boolValue]){
                 if(!EQ(lineFor(found),lineFor(r)))return NO;
-            }else if(!sameTransaction(found,r))return NO;
+            }else if(!sameTransaction(found,followLinkedParent(r,plan[@"links"])))return NO;
         }
     }
     for(NSDictionary *r in merged){
@@ -283,5 +314,19 @@ static NSDictionary *mergePatch(NSDictionary *plan,NSDictionary *snapshot,NSStri
         @"matched":plan[@"repeat"],@"total":plan[@"total"],@"fields":@([(NSArray *)plan[@"header"] count]),
         @"preserved":@(updateCount(plan,YES,YES)-updates),@"hydrate":plan[@"hydrate"],
         @"revision":@(N(snapshot[@"revision"])+1)};
-    return @{@"rows":merged,@"history":[snapshot[@"history"] arrayByAddingObject:h]};
+    NSMutableDictionary *patch=[@{@"rows":merged,@"history":[snapshot[@"history"] arrayByAddingObject:h]} mutableCopy];
+    if([plan[@"links"] count]&&[snapshot[@"trash"] count]){
+        // Returning a sent parent to its external ID must also preserve a
+        // refund waiting in the recycle bin. Keep its source cells intact.
+        NSArray *trash=snapshot[@"trash"];
+        NSMutableArray *updated=nil;
+        for(NSUInteger i=0;i<trash.count;i++){
+            NSDictionary *row=followLinkedParent(trash[i],plan[@"links"]);
+            if(row==trash[i])continue;
+            if(!updated)updated=[trash mutableCopy];
+            updated[i]=row;
+        }
+        if(updated)patch[@"trash"]=[updated copy];
+    }
+    return patch;
 }

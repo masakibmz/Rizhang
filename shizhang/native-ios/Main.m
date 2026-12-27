@@ -5,6 +5,7 @@
 #import "CreditReminders.h"
 #import "PersonalBalances.h"
 #import "CreditDueSheet.h"
+#import "PhotoCleanup.h"
 
 // UIKit owns selection, the liquid indicator, tab gestures and accessibility.
 // No overlay is placed on the system tab bar.
@@ -205,7 +206,16 @@ static LedgerTabs *makeTabs(void){
     }
     double delay=hi(1,60-N(piece(now,17,2)));
     if(saveConfirmation)delay=6;
-    else if(savingPlans().count){
+    if(!saveConfirmation&&expireTrash(now)){
+        UIViewController *shown=Tabs.presentedViewController;
+        while(shown.presentedViewController)shown=shown.presentedViewController;
+        if([shown isKindOfClass:[UINavigationController class]]){
+            UIViewController *page=((UINavigationController *)shown).topViewController;
+            if([page isKindOfClass:[RZTrashSheet class]]||[page isKindOfClass:[LedgerSettings class]])
+                [(LedgerScreen *)page reload];
+        }
+    }
+    if(!saveConfirmation&&savingPlans().count){
         NSInteger n=runGoalPlans(now);
         if(n>0){
             refreshPage();
@@ -219,15 +229,20 @@ static LedgerTabs *makeTabs(void){
             if(n==512)delay=1;
         }
     }
+    if(!dayFlight)checkScheduledBackup();
     [self performSelector:@selector(runPlans:) withObject:token afterDelay:delay];
 }
 - (void)sceneDidBecomeActive:(id)scene{
-    activity++;checkedDay=nil;[self runPlans:@(activity)];setCueForeground(YES);
+    activity++;backupForeground=YES;checkedDay=nil;[self runPlans:@(activity)];setCueForeground(YES);
 }
-- (void)sceneWillResignActive:(id)scene{activity++;setCueForeground(NO);}
+- (void)sceneWillResignActive:(id)scene{activity++;backupForeground=NO;setCueForeground(NO);}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
     loadLibrary();loadLedger();loadMotion();if(Demo)seedInteractions();Hidden=N(Book[@"maskAmounts"])!=0;
     BOOL personalized=loadPersonalBalances();warmDisplayIndexes();
+    if(!Demo&&!ReadError&&LedgerDirectory){
+        NSURL *directory=LedgerDirectory;NSDate *start=[NSDate date];
+        runLocal(^{@autoreleasepool{collectUnusedPhotos(directory,start);}});
+    }
     self.window=[[UIWindow alloc]initWithWindowScene:scene];AppWindow=self.window;
     applyMode();Tabs=makeTabs();
     self.window.rootViewController=Tabs;
