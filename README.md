@@ -2,7 +2,7 @@
 
 日账是一款本地记账应用，iPhone 版使用 Objective-C 和 UIKit，安卓版使用 Kotlin 和 Jetpack Compose。支持支出、收入、转账、还款、关联退款、月历、分类报告、钱包和钱迹账单导入。
 
-当前原生版本为 **0.5.35（build 52）**。iPhone 支持 iOS 16 及以上，目标架构为 ARM64。安卓版支持 Android 8.0 及以上，使用一个包含 ARM 和 x86 的通用 APK。
+当前安卓版为 **0.5.36（build 53）**，iPhone 版为 **0.5.35（build 52）**。iPhone 支持 iOS 16 及以上，目标架构为 ARM64。安卓版支持 Android 8.0 及以上，使用一个包含 ARM 和 x86 的通用 APK。
 
 ## Android 空白版
 

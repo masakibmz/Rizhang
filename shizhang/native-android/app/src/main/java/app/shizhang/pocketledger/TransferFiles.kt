@@ -221,6 +221,9 @@ fun parseTable(
     val head = table[headerAt].map { it.trim().removePrefix("\uFEFF") }
     require(head.filter { it.isNotEmpty() }.let { it.distinct().size == it.size }) { "表头重复" }
     val identified = "ID" in head
+    // Only detect a complete numeric exponent in an external spreadsheet cell.
+    // A UUID can legitimately contain a hexadecimal digit E followed by a dash.
+    val scientificId = Regex("""[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+""")
     val original = identified || head.any { it in listOf("账本", "币种", "记账者", "关联账单") }
     val add = mutableListOf<Bill>()
     val conflicts = mutableListOf<Bill>()
@@ -262,9 +265,7 @@ fun parseTable(
                     .toMap()
             fun v(key: String) = values[key].orEmpty()
             val id = if (identified) v("ID").trim() else uuid()
-            require(id.isNotEmpty() && !id.contains("e+", true) && !id.contains("e-", true)) {
-                "ID 无效"
-            }
+            require(!identified || (id.isNotEmpty() && !scientificId.matches(id))) { "ID 无效" }
             val ref = v("关联账单").trim()
             if (id in retired || ref in retired) {
                 skipped++

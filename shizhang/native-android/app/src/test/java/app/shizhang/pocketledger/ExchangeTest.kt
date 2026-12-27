@@ -80,6 +80,28 @@ class ExchangeTest {
     }
 
     @Test
+    fun externalIdentifiersAndTemplateMultiplicity() {
+        val header = listOf("ID", "时间", "类型", "金额")
+        val item = listOf("2026-03-18 01:12:35", "支出", "23.89")
+        for (key in
+            listOf("16D14B7E-C103-4905-8021-2373F082132B", "E-2025", "LEDGE-3", "00001000")) {
+            val review = parseTable(listOf(header, listOf(key) + item), seed, "test.csv")
+            assertTrue(review.issues.isEmpty())
+            assertEquals(key, review.rows.single().id)
+        }
+        for (key in listOf("", "1.23E+18", "5.404e-9", "7e19")) {
+            val review = parseTable(listOf(header, listOf(key) + item), seed, "test.csv")
+            assertTrue(review.issues.isNotEmpty())
+        }
+        val batch = listOf(header.drop(1)) + List(1200) { item }
+        val results = parseTable(batch, seed, "generated.csv")
+        assertTrue(results.issues.isEmpty())
+        assertEquals(1200, results.rows.map { it.id }.toSet().size)
+        val imported = checkedBook(results.applyTable(false))
+        assertEquals(0, parseTable(batch, imported, "again.csv").rows.size)
+    }
+
+    @Test
     fun mergeAndVersions() {
         val id = uuid()
         val row = Bill(amount = 750, note = "合成", date = "2026-02-28 00:00:01")
