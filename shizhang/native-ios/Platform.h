@@ -342,6 +342,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property CGFloat cornerRadius;
 @property(copy) NSString *cornerCurve;
 @property BOOL masksToBounds;
+@property BOOL allowsEdgeAntialiasing;
 @end
 @interface UIView : UIResponder
 @property CGRect frame;

@@ -108,10 +108,14 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     id cover=cardCover(spec);
     UIColor *ink=passInk(spec,a,cover),*muted=alpha(ink,.85);
     double w=W(b),h=H(b),sw=grid.w,sh=grid.h;
-    b.shadow=block(b,b.bounds,material(spec,a),22);b.shadow.userInteractionEnabled=NO;
-    roundedShadow(b.shadow,22,9,4,.19);
+    // The explicit path casts the shadow. A second solid card underneath
+    // would fill the partially covered pixels along the rotated silhouette.
+    b.layer.allowsEdgeAntialiasing=YES;
+    b.shadow=block(b,b.bounds,CLEAR,RZRadiusCard);b.shadow.userInteractionEnabled=NO;
+    roundedShadow(b.shadow,RZRadiusCard,9,4,.19);
     b->artWidth=expanded&&!opened?sw:w;
     b.art=passArtwork(b,b.bounds,spec,a,cover,b->artWidth);
+    b.art.layer.allowsEdgeAntialiasing=YES;
     UIView *face=block(b.art,b.bounds,CLEAR,0);face.userInteractionEnabled=NO;b.full=face;
     b.identity=block(b.art,box(0,0,w,55),CLEAR,0);
     b.badge=passBrand(b.identity,spec,a,20,14,32,ink);
@@ -444,7 +448,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double a=p.yaw;
     if(fabs(cos(a))<.003)a+=sin(a)>0?.004:-.004;
     b.transform3D=walletMatrix(cardH,p.scale,p.pitch,a,p.roll);
-    if(b.backFace&&b.backFace.hidden==back)b.backFace.hidden=!back;
+    if(b.backFace&&b.backFace.hidden==back){
+        b.backFace.hidden=!back;
+        b.art.hidden=back;
+    }
     double full=back?0:walletRange(p.face,.45,.96),small=back?0:mini;
     double peek=back?0:1-walletRange(p.face+small,.04,.44);
     if(b.full.alpha!=full)b.full.alpha=full;
@@ -655,7 +662,8 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     turnSource=card->pose;turnSource.center-=turnOffset;
     turnCard=card;
     if(!card.backFace){
-        UIView *reverse=block(card,card.bounds,material(accountInfo(card.key),card.key),22);
+        UIView *reverse=block(card,card.bounds,material(accountInfo(card.key),card.key),RZRadiusCard);
+        reverse.layer.allowsEdgeAntialiasing=YES;
         card.backFace=reverse;reverse.userInteractionEnabled=NO;reverse.clipsToBounds=YES;
         gradient(reverse,alpha(semantic(RZScrim),.12),alpha(semantic(RZScrim),.58),22);
         block(reverse,box(0,cardH*.12,W(card),cardH*.22),rgb(0x161820),0);
