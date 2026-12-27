@@ -327,6 +327,28 @@ static long walletSortIndex(RZWalletStack s,double row,long old){
     if(fabs(row-old)<.58)return old;
     return (long)hi(0,lo(s.count-1,round(row)));
 }
+// Reorder relative to the visible front. In a circular stack the next
+// depth can be the last array element, even when the front index is zero.
+static long walletFoldSlot(RZWalletStack s,long front,long index,long fromDepth,long toDepth){
+    return walletSeat(s,front,walletNeighbor(walletRank(s,index,front),fromDepth,toDepth));
+}
+static long walletFoldTarget(RZWalletStack s,long origin,long current,double dx,double dy,double shift){
+    double delta=fabs(dy)>=fabs(dx)?-dy:dx;
+    return walletSortIndex(s,origin+shift+delta/hi(1,s.band),current);
+}
+static long walletFoldFocus(RZWalletStack s,long front,long destination){
+    return walletSeat(s,front,(long)hi(0,destination-s.peers));
+}
+// Visible part of a rear pass, measured in its own unrotated coordinates.
+// The line follows the top edge of the card immediately in front.
+static double walletFoldBoundary(RZWalletStack s,long depth,double x){
+    if(depth<=0||depth>s.peers)return s.card;
+    RZStackPose p=walletPose(s,walletSeat(s,0,depth),0,1);
+    RZStackPose q=walletPose(s,walletSeat(s,0,depth-1),0,1);
+    double nx=-sin(q.roll),ny=cos(q.roll),a=p.roll-q.roll;
+    double y=(-s.card*q.scale*.5-nx*(p.dx-q.dx)-ny*(p.center-q.center))/p.scale;
+    return s.card*.5+(y-x*sin(a))/cos(a);
+}
 static const double walletDropRadius=28;
 static double walletPointDistance2(CGPoint a,CGPoint b,CGPoint p){
     double x=p.x-a.x,y=p.y-a.y,dx=b.x-a.x,dy=b.y-a.y;

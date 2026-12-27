@@ -12,7 +12,7 @@ static UIView *passBrand(UIView *host,NSDictionary *spec,NSString *name,double x
     long kind=N(spec[@"type"]);
     return glyph(host,box(x,y,side,side),kind==3?@"banknote":kind==1?@"building.columns":@"creditcard",side*.70,ink);
 }
-static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSString *account,NSString *name,
+static UILabel *printPass(UIView *face,UIView *identity,UIView *heading,NSDictionary *spec,NSString *account,NSString *name,
                             NSString *unit,NSString *value,NSString *count,BOOL known,UIColor *ink){
     long kind=N(spec[@"type"]);
     NSString *title=kindTitle(kind),*caption=creditType(kind)||savingsType(kind)?fundName(kind):@"可支配余额";
@@ -20,8 +20,8 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
     UIColor *muted=alpha(ink,.85);
     UILabel *owner=label(identity,box(62,9,w*.44-34,41),name,19,.56,ink,0);
     owner.minimumScaleFactor=.56;
-    if(!EQ(name,title))label(face,box(w-117,12,63,36),title,13,.27,muted,2);
-    glyph(face,box(w-47,10,31,40),@"wave.3.right",19,ink);
+    if(!EQ(name,title))label(heading,box(w-117,12,63,36),title,13,.27,muted,2);
+    glyph(heading,box(w-47,10,31,40),@"wave.3.right",19,ink);
     if(kind==1||kind==2)picture(face,box(w*.059,h*.337,w*.105,w*.079),[UIImage imageNamed:@"chip"],0);
     label(face,box(21,h-83,w-42,20),caption,14,.15,muted,0);
     label(face,box(21,h-49,39,24),unit,15,.5,muted,0);
@@ -73,7 +73,7 @@ static UILabel *printPass(UIView *face,UIView *identity,NSDictionary *spec,NSStr
     id image=selection;
     UIView *paper=passArtwork(preview,preview.bounds,spec,account,image,W(preview));
     passBrand(paper,spec,account,20,14,32,passInk(spec,account,image));
-    printPass(paper,paper,spec,account,name,spec[@"displayCurrency"],value,count,known,passInk(spec,account,image));
+    printPass(paper,paper,paper,spec,account,name,spec[@"displayCurrency"],value,count,known,passInk(spec,account,image));
     if(!last)return;
     if(!fadeTime()){[last removeFromSuperview];return;}
     paper.alpha=0;

@@ -619,6 +619,34 @@ static void checkFoldedWallet(void){
             }
         }
     }
+    // The same ring permutation must drive the live preview and the saved
+    // order, including reordering a front card when its array index is zero.
+    for(long n=2;n<=18;n++){
+        RZWalletStack s=walletStack(300,360./1.605,800,70,n);
+        for(long front=0;front<n;front++){
+            for(long from=0;from<=s.peers;from++)for(long to=0;to<n;to++){
+                long held=walletSeat(s,front,from);
+                long slot=walletFoldSlot(s,front,held,from,to);
+                long focus=walletFoldFocus(s,front,to);
+                VERIFY_MOTION(walletRank(s,slot,front)==to);
+                VERIFY_MOTION(walletRank(s,slot,focus)<=s.peers);
+                if(to<=s.peers)VERIFY_MOTION(focus==front);
+                if(from==0&&to>0)VERIFY_MOTION(walletFoldSlot(s,front,front,to,from)!=held);
+                for(long i=0;i<n;i++){
+                    long moved=walletFoldSlot(s,front,i,from,to);
+                    VERIFY_MOTION(walletFoldSlot(s,front,moved,to,from)==i);
+                }
+                double travel=(to-from)*s.band;
+                VERIFY_MOTION(walletFoldTarget(s,from,from,0,-travel,0)==to);
+                VERIFY_MOTION(walletFoldTarget(s,from,from,travel,0,0)==to);
+                VERIFY_MOTION(walletFoldTarget(s,from,to,0,0,0)==from);
+            }
+        }
+        for(long depth=1;depth<=s.peers;depth++)for(int side=-1;side<=1;side+=2){
+            double lip=walletFoldBoundary(s,depth,side*s.card*.8);
+            VERIFY_MOTION(lip>0&&lip<s.card);
+        }
+    }
     VERIFY_MOTION(!walletDetailPan((CGPoint){310,5},0,0)&&!walletDetailPan((CGPoint){-310,5},0,1));
     VERIFY_MOTION(!walletDetailPan((CGPoint){10,310},32,0)&&walletDetailPan((CGPoint){0,310},0,0));
     VERIFY_MOTION(!walletTurnClose(.82,0)&&walletTurnClose(.82,900)&&walletTurnClose(.2,0)&&!walletTurnClose(.5,-800));
