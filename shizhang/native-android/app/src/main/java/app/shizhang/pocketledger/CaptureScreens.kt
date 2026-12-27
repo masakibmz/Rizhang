@@ -41,7 +41,7 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
-fun OcrScreen() {
+fun OcrScreen(inline: Boolean = false) {
     val s = rz
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -50,6 +50,7 @@ fun OcrScreen() {
     var reading by remember { mutableStateOf(false) }
     var serial by remember { mutableIntStateOf(0) }
     var raw by rememberPage("raw") { mutableStateOf("") }
+    val route = LocalRoute.current
     fun analyze(uri: Uri) {
         if (reading) return
         val token = ++serial
@@ -79,7 +80,8 @@ fun OcrScreen() {
             reader.process(InputImage.fromBitmap(bmp, 0)).addOnCompleteListener { task ->
                 reader.close()
                 bmp.recycle()
-                if (serial != token) return@addOnCompleteListener
+                if (serial != token || route.closing || s.stack.lastOrNull() !== route)
+                    return@addOnCompleteListener
                 reading = false
                 if (!task.isSuccessful) {
                     status = "未能识别文字，请重试或手动填写"
@@ -99,7 +101,8 @@ fun OcrScreen() {
                 if (draft == null) status = "未能确认唯一的人民币金额，请换图或手动填写"
                 else {
                     status = "已识别，请核对草稿"
-                    s.entry(Draft(draft, source = "截图识别"))
+                    if (inline) s.entry(Draft(draft, source = "截图识别"))
+                    else s.completeSheet(route) { s.entry(Draft(draft, source = "截图识别")) }
                 }
             }
         }
@@ -109,10 +112,30 @@ fun OcrScreen() {
             uri?.let(::analyze)
         }
     DisposableEffect(Unit) { onDispose { serial++ } }
+    fun paste() {
+        val uri =
+            runCatching {
+                    ctx.getSystemService(ClipboardManager::class.java)
+                        .primaryClip
+                        ?.getItemAt(0)
+                        ?.uri
+                }
+                .getOrNull()
+        if (uri?.scheme == "content") analyze(uri) else s.say("剪贴板里没有可读取的图片")
+    }
+    if (inline) {
+        LaunchedEffect(status, reading) {
+            if (!reading && !status.startsWith("选择") && !status.startsWith("已识别")) s.say(status)
+        }
+        EntryTool("ScanText", if (reading) "识别中…" else "识别截图", Modifier.fillMaxWidth()) {
+            if (!reading) picker.launch("image/*")
+        }
+        return
+    }
     LaunchedEffect(Unit) {
         if (!launched) {
             launched = true
-            picker.launch("image/*")
+            if (route.key == "paste") paste() else picker.launch("image/*")
         }
     }
     SheetPage("截图记账") {
@@ -138,17 +161,7 @@ fun OcrScreen() {
         Gap(17)
         CTA("选择截图", enabled = !reading) { picker.launch("image/*") }
         Gap()
-        CTA("粘贴截图", secondary = true, enabled = !reading) {
-            val uri =
-                runCatching {
-                        ctx.getSystemService(ClipboardManager::class.java)
-                            .primaryClip
-                            ?.getItemAt(0)
-                            ?.uri
-                    }
-                    .getOrNull()
-            if (uri?.scheme == "content") analyze(uri) else s.say("剪贴板里没有可读取的图片")
-        }
+        CTA("粘贴截图", secondary = true, enabled = !reading) { paste() }
         Gap()
         CTA("手动记账", secondary = true, enabled = !reading) {
             s.pop()
@@ -178,6 +191,7 @@ fun VoiceScreen() {
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var level by remember { mutableFloatStateOf(0f) }
     var recording by remember { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(false) }
     var network by remember { mutableStateOf(false) }
@@ -248,6 +262,7 @@ fun VoiceScreen() {
         val token = ++serial
         spoken = ""
         recording = true
+        s.sounds.stop()
         status = "正在准备麦克风…"
         try {
             val listener =
@@ -263,7 +278,9 @@ fun VoiceScreen() {
 
                     override fun onBeginningOfSpeech() {}
 
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        if (token == serial) level = ((rmsdB + 3) / 15f).coerceIn(0f, 1f)
+                    }
 
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
@@ -340,7 +357,23 @@ fun VoiceScreen() {
             Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph("Mic", 21, pal.tint)
                 Space()
-                T("实时转写", 16, pal.ink, Semi)
+                T("实时转写", 16, pal.ink, Semi, Modifier.weight(1f))
+                if (recording) {
+                    val color = pal.tint
+                    Canvas(Modifier.size(60.dp, 26.dp)) {
+                        for (i in 0..9) {
+                            val v = size.height * (.07f + level * ((i * 7) % 9 + 1) / 24f)
+                            val x = size.width * (i + .5f) / 10
+                            drawLine(
+                                color,
+                                Offset(x, center.y - v),
+                                Offset(x, center.y + v),
+                                3.dp.toPx(),
+                                StrokeCap.Round,
+                            )
+                        }
+                    }
+                }
             }
             T(
                 spoken.ifBlank { "试试说「昨晚吃火锅花了 128 块 5，用微信」" },
@@ -363,7 +396,7 @@ fun VoiceScreen() {
         if (offline || available)
             Box(
                 Modifier.fillMaxWidth()
-                    .height(68.dp)
+                    .height(64.dp)
                     .clip(round(22))
                     .background(if (recording) pal.red else pal.tint)
                     .pointerInput(Unit) {

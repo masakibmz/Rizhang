@@ -1,0 +1,74 @@
+package app.shizhang.pocketledger
+
+import kotlin.math.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class WalletMotionTest {
+    @Test
+    fun poses() {
+        for (w in 320..440) for (n in 0..35) {
+            val stack = WalletLayout(w.toFloat(), 388f, n)
+            val a = stack.pose(0, 0f)
+            assertEquals(0f, a.roll, 0f)
+            assertEquals(1f, a.face, 0f)
+            if (n >= 4) {
+                assertEquals(3, stack.peers)
+                assertTrue(stack.pose(n - 1, 0f).dx > 0)
+                assertTrue(stack.pose(n - 2, 0f).dx < 0)
+                assertTrue(stack.pose(n - 3, 0f).dx > 0)
+                assertEquals(a, stack.insert(0, 0, 1f))
+            }
+        }
+    }
+
+    @Test
+    fun gesture() {
+        for (n in 2..12) for (hz in listOf(60, 90, 120)) for (v in -8000..8000 step 500) {
+            val s = WalletLayout(390f, 380f, n)
+            val g = CardGlide(.12f, 1, v.toFloat(), s.stride)
+            var last = 0f
+            var hit = false
+            for (k in 0..hz) {
+                val t = k.toFloat() / hz
+                val x = g.at(t)
+                assertTrue(x >= last - .0001f && x <= 1f)
+                if (abs(x - s.anchor(x)) > .001f) assertEquals(1, s.landing(x, x, 0f, 1))
+                if (g.landed(t) && !hit) {
+                    assertTrue(x >= .99f)
+                    hit = true
+                }
+                last = x
+            }
+            assertTrue(hit)
+            if (n == 2) assertTrue(abs(s.drag(0f, 900f) * s.stride) < 14f)
+            else assertEquals(1f, s.drag(0f, -900f), 0f)
+        }
+    }
+
+    @Test
+    fun turnAndSort() {
+        val a = StackPose(-9f, 512f, .82f, -.045f)
+        assertEquals(a.y, turnPose(a, 140f, 0f).y, 0f)
+        assertTrue(cos(turnPose(a, 140f, .5f).yaw) < 0)
+        assertEquals(140f, turnPose(a, 140f, 1f).y, .001f)
+        assertEquals(
+            listOf("C", "H", "A", "B"),
+            deckOrder(listOf("A", "H", "B", "C"), listOf("A", "B", "C"), 2, 0),
+        )
+    }
+
+    @Test
+    fun shardsCoverWholeSurface() {
+        var area = 0f
+        for (i in 0..44) {
+            val q = shardPolygon(i)
+            for (j in q.indices) {
+                val a = q[j]
+                val b = q[(j + 1) % q.size]
+                area += .5f * (a.x * b.y - a.y * b.x)
+            }
+        }
+        assertEquals(PassRatio, area, .0001f)
+    }
+}

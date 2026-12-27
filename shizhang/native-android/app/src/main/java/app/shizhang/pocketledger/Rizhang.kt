@@ -88,10 +88,7 @@ class Effects(private val context: Context) {
     private val ready = mutableSetOf<Int>()
     private var waiting: Pair<Int, Float>? = null
 
-    fun play(index: Int, book: Book, preview: Boolean = false) {
-        if (!preview && book.muted) return
-        val level = book.raw.optInt("effectVolume", 85).coerceIn(0, 100) / 100f
-        if (level == 0f) return
+    private fun engine(): SoundPool {
         val engine =
             pool
                 ?: SoundPool.Builder()
@@ -126,6 +123,18 @@ class Effects(private val context: Context) {
                                 .toIntArray()
                         pool = sound
                     }
+        return engine
+    }
+
+    fun prepare(book: Book) {
+        if (!book.muted) engine()
+    }
+
+    fun play(index: Int, book: Book, preview: Boolean = false) {
+        if (!preview && book.muted) return
+        val level = book.raw.optInt("effectVolume", 85).coerceIn(0, 100) / 100f
+        if (level == 0f) return
+        val engine = engine()
         val id = ids[index]
         val gain = level * level
         if (id in ready) channel = engine.play(id, gain, gain, 1, 0, 1f) else waiting = id to gain
@@ -148,7 +157,14 @@ data class Route(
 ) {
     var closing by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
-    var topY = 0f
+    var topY by mutableFloatStateOf(0f)
+    var side by mutableFloatStateOf(0f)
+    var tracking by mutableStateOf(false)
+    var expanded by mutableStateOf(false)
+    var reversible = false
+    var panelHeight = 1f
+    var releaseSpeed = 0f
+    var zoomed = false
     private val values = mutableMapOf<String, Any>()
 
     @Suppress("UNCHECKED_CAST")
@@ -169,6 +185,7 @@ data class Choice(
     val show: (String) -> String = { it },
     val mark: (String) -> String = { "" },
     val amount: (String) -> String = { "" },
+    val tiles: Boolean = false,
     val pick: (String) -> Unit,
 )
 
@@ -220,12 +237,21 @@ class RzState(val app: Application) {
     var tabSession by mutableIntStateOf(0)
         private set
 
+    var newCard by mutableStateOf("")
     var pendingRoute by mutableStateOf("")
     val sheets = SheetStack()
     val stack
         get() = sheets.active
 
     private val appearance = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    var preferredMotion by mutableIntStateOf(appearance.getInt("movement", -1))
+        private set
+
+    fun setMotion(level: Int) {
+        preferredMotion = level.coerceIn(0, 2)
+        appearance.edit { putInt("movement", preferredMotion) }
+    }
+
     val launchTheme = appearance.getString("theme", "auto")
     private var lastDate = LocalDate.now()
     private var archiving = false
@@ -317,7 +343,8 @@ class RzState(val app: Application) {
         book = next
         books = files.books
         active = files.active
-        if (next.muted) sounds.stop()
+        if (preferredMotion < 0) setMotion(next.raw.optInt("androidMotion"))
+        if (next.muted) sounds.stop() else sounds.prepare(next)
         runCatching { TodayWidget.refresh(app, next) }
     }
 
@@ -412,6 +439,7 @@ class RzState(val app: Application) {
             val switched = files.active != active
             publish(next)
             if (switched) {
+                newCard = ""
                 closeAll()
                 sheets.reset()
                 tab = 0
@@ -423,6 +451,37 @@ class RzState(val app: Application) {
                 tick()
             }
             say(if (switched) "已切换到「$bookTitle」" else "名称已更新")
+        }
+    }
+
+    private var dueNotice = ""
+
+    fun checkDue() {
+        val token = "$active/${today()}"
+        if (
+            dueNotice == token ||
+                !loaded ||
+                !foreground ||
+                busy ||
+                stack.isNotEmpty() ||
+                pendingRoute.isNotBlank()
+        )
+            return
+        val snapshot = book
+        scope.launch {
+            val due =
+                withContext(Dispatchers.Default) { snapshot.dueNow(LocalDate.now()).isNotEmpty() }
+            if (
+                snapshot !== book ||
+                    !foreground ||
+                    busy ||
+                    stack.isNotEmpty() ||
+                    banner != null ||
+                    dueNotice == token
+            )
+                return@launch
+            dueNotice = token
+            if (due) open("due")
         }
     }
 

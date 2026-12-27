@@ -92,6 +92,7 @@ fun VolumeTrack(
     onValue: (Float) -> Unit,
     modifier: Modifier,
     onCommit: (Float) -> Unit,
+    label: String = "操作音效音量",
 ) {
     val tint = pal.tint
     val track = pal.muted.copy(alpha = .22f)
@@ -106,7 +107,7 @@ fun VolumeTrack(
         modifier
             .height(44.dp)
             .semantics {
-                contentDescription = "操作音效音量"
+                contentDescription = label
                 progressBarRangeInfo = ProgressBarRangeInfo(current, 0f..100f)
                 setProgress {
                     commit(it.coerceIn(0f, 100f))

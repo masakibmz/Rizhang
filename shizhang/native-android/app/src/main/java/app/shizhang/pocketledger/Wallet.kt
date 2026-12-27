@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
@@ -48,306 +47,192 @@ fun WalletScreen() {
     val s = rz
     val b = bk
     val names = b.cards
-    val compactWindow = LocalConfiguration.current.screenHeightDp < 715
     var grid by rememberSaveable { mutableStateOf(false) }
     var frontName by rememberSaveable { mutableStateOf("") }
     val first = names.indexOf(frontName).coerceAtLeast(0)
-    val gridScroll = rememberLazyListState()
+    LaunchedEffect(s.newCard, names) { if (s.newCard in names || names.size < 2) grid = false }
     val balances = b.knownBalances()
     val assets = balances.filter { it > 0 }.sum()
     val liabilities = -balances.filter { it < 0 }.sum()
     val credit = b.accounts.filter { b.isCredit(it) }
     val warning =
-        credit.count { k ->
-            b.cycles(k).any { it.remaining > 0 && it.due <= LocalDate.now().plusDays(3) }
+        remember(b, LocalDate.now()) {
+            credit.count { k ->
+                b.cycles(k).any { it.remaining > 0 && it.due <= LocalDate.now().plusDays(3) }
+            }
         }
     val totalAvailable =
         b.accounts.filter { !b.isCredit(it) && it !in b.excluded }.mapNotNull { b.funds(it) }.sum()
-    Column(Modifier.fillMaxSize()) {
-        Header("钱包", showDay = false)
-        Column(Modifier.padding(horizontal = 19.dp).fillMaxWidth().weight(1f)) {
-            CardBox(
-                Modifier.shadow(
-                        7.dp,
-                        round(22),
-                        spotColor = pal.ink.copy(.13f),
-                        ambientColor = Color.Transparent,
-                    )
-                    .hit("净资产走势") { s.open("worth") }
-            ) {
-                Row(
-                    Modifier.padding(start = 17.dp, end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val free = (maxHeight - bottom - 166.dp).value.coerceAtLeast(1f)
+        val summary = (free * .285f).coerceIn(140f, 204f)
+        val compactWindow = summary < 166
+        val toolbar = (free * .105f).coerceIn(56f, 78f)
+        val divider = (summary * .485f).roundToInt().dp
+        Column(Modifier.fillMaxSize()) {
+            Header("钱包", showDay = false)
+            Column(Modifier.padding(horizontal = 19.dp).fillMaxWidth().weight(1f)) {
+                CardBox(
+                    Modifier.height(summary.dp)
+                        .shadow(
+                            7.dp,
+                            round(22),
+                            spotColor = pal.ink.copy(.13f),
+                            ambientColor = Color.Transparent,
+                        )
+                        .hit("净资产走势") { s.open("worth") }
                 ) {
-                    T("净资产", 14, pal.muted, Medium)
-                    Space(5)
-                    Glyph("ChartSpline", 16, pal.tint)
-                    IconTap(
-                        if (b.hidden) "EyeOff" else "Eye",
-                        if (b.hidden) "显示金额" else "隐藏金额",
-                        ink = pal.muted,
-                        size = 18,
-                    ) {
-                        s.setHidden()
+                    Box(Modifier.fillMaxWidth().height(divider)) {
+                        Row(
+                            Modifier.padding(start = 17.dp, end = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FitLabel("净资产", 14, pal.muted, Medium, Modifier.widthIn(max = 55.dp))
+                            Space(5)
+                            Glyph("ChartSpline", 16, pal.tint)
+                            IconTap(
+                                if (b.hidden) "EyeOff" else "Eye",
+                                if (b.hidden) "显示金额" else "隐藏金额",
+                                ink = pal.muted,
+                                size = 18,
+                            ) {
+                                s.setHidden()
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Row(
+                                Modifier.height(44.dp).hit("存钱") { s.open("goals") },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AmountText(
+                                    if (b.goals.isEmpty()) "存钱"
+                                    else
+                                        "存钱 " +
+                                            money(b.journal.sumOf { it.long("delta") }, b.hidden),
+                                    14,
+                                    pal.tint,
+                                    Semi,
+                                    Modifier.weight(1f, false),
+                                )
+                                Glyph("ChevronRight", 17, pal.tint)
+                            }
+                        }
+                        val moneySlot =
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(horizontal = 17.dp)
+                                .heightIn(max = divider - 33.dp)
+                                .padding(bottom = 3.dp)
+                        if (balances.isEmpty())
+                            FitLabel(
+                                if (names.isEmpty()) "暂无计入账户" else "待填写余额",
+                                21,
+                                pal.muted,
+                                Bold,
+                                moneySlot,
+                            )
+                        else
+                            Amount(
+                                assets - liabilities,
+                                if (compactWindow) 29 else 36,
+                                pal.ink,
+                                moneySlot,
+                                weight = Heavy,
+                            )
                     }
-                    Spacer(Modifier.weight(1f))
+                    Line()
                     Row(
-                        Modifier.height(44.dp).hit("存钱") { s.open("goals") },
+                        Modifier.fillMaxWidth().weight(1f).padding(horizontal = 17.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AmountText(
-                            if (b.goals.isEmpty()) "存钱"
-                            else "存钱 " + money(b.journal.sumOf { it.long("delta") }, b.hidden),
-                            14,
-                            pal.tint,
-                            Semi,
-                            Modifier.weight(1f, false),
-                        )
-                        Glyph("ChevronRight", 17, pal.tint)
-                    }
-                }
-                if (balances.isEmpty())
-                    T(
-                        if (names.isEmpty()) "暂无计入账户" else "待填写余额",
-                        22,
-                        pal.muted,
-                        Bold,
-                        Modifier.padding(start = 17.dp, bottom = 12.dp),
-                    )
-                else
-                    Amount(
-                        assets - liabilities,
-                        if (compactWindow) 29 else 36,
-                        pal.ink,
-                        Modifier.padding(start = 17.dp, end = 17.dp, bottom = 8.dp),
-                    )
-                Line()
-                Row(
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = 17.dp, vertical = if (compactWindow) 7.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (i in 0..1) {
-                        if (i == 1) {
-                            Box(Modifier.width(.7.dp).height(52.dp).background(pal.line))
-                            Space(14)
-                        }
-                        Column(Modifier.weight(1f).padding(end = if (i == 0) 6.dp else 0.dp)) {
-                            FitLabel(if (i == 0) "总资产" else "总负债", 13, pal.muted, Medium)
-                            Gap(2)
-                            if (balances.isEmpty()) T("—", 20, pal.muted, Bold)
-                            else
-                                Amount(
-                                    if (i == 0) assets else liabilities,
-                                    20,
-                                    if (i == 1 && liabilities != 0L) pal.expense else pal.ink,
+                        for (i in 0..1) {
+                            if (i == 1) {
+                                Box(
+                                    Modifier.width(Design.stroke)
+                                        .height((summary * .515f - 28).dp)
+                                        .background(pal.line)
                                 )
-                            Gap(2)
-                            if (!compactWindow)
-                                AmountText(
-                                    if (i == 0)
+                                Space(14)
+                            }
+                            Column(Modifier.weight(1f).padding(end = if (i == 0) 6.dp else 0.dp)) {
+                                FitLabel(
+                                    if (i == 0) "总资产" else "总负债",
+                                    13,
+                                    pal.muted,
+                                    Medium,
+                                    Modifier.heightIn(max = 19.dp),
+                                )
+                                Box(
+                                    Modifier.height(if (compactWindow) 25.dp else 31.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (balances.isEmpty()) FitLabel("—", 20, pal.muted, Bold)
+                                    else
+                                        Amount(
+                                            if (i == 0) assets else liabilities,
+                                            if (compactWindow) 17 else 21,
+                                            if (i == 1 && liabilities != 0L && !b.hidden)
+                                                pal.expense
+                                            else pal.ink,
+                                        )
+                                }
+                                val detail =
+                                    if (i == 0) {
                                         if (balances.isEmpty()) "计入 0 个账户"
                                         else "可支配 " + money(totalAvailable, b.hidden)
-                                    else if (warning > 0) "$warning 个账户临期或逾期"
-                                    else "${credit.size} 个信用账户",
+                                    } else if (warning > 0) "$warning 个账户临期或逾期"
+                                    else "${credit.size} 个信用账户"
+                                AmountText(
+                                    detail,
                                     12,
                                     if (i == 1 && warning > 0) pal.tint else pal.muted,
                                     Medium,
+                                    Modifier.heightIn(max = 17.dp),
                                 )
-                        }
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().height(if (compactWindow) 54.dp else 68.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    Modifier.weight(1f).height(48.dp).hit("管理账户") { s.open("accounts") },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    T("我的账户", 19, pal.ink, Bold)
-                    Glyph("ChevronRight", 16, pal.muted)
-                    Space(6)
-                    T("${names.size} 个", 14, pal.muted)
-                }
-                if (names.size > 1)
-                    IconTap(
-                        if (grid) "Layers" else "LayoutGrid",
-                        if (grid) "收拢卡片" else "展开全部账户",
-                        size = 21,
-                    ) {
-                        grid = !grid
-                    }
-                Space(8)
-                IconTap("Plus", "新建账户", size = 26) { s.open("account") }
-            }
-            when {
-                names.isEmpty() ->
-                    Placeholder(
-                        if (b.hiddenCards.isEmpty()) "还没有账户" else "所有卡片已隐藏",
-                        if (b.hiddenCards.isEmpty()) "添加账户后，在这里查看余额与流水" else "在账户管理中恢复显示",
-                        "Wallet",
-                        if (b.hiddenCards.isEmpty()) "＋ 新建账户" else "管理账户",
-                    ) {
-                        s.open(if (b.hiddenCards.isEmpty()) "account" else "accounts")
-                    }
-                grid ->
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = gridScroll,
-                        contentPadding =
-                            PaddingValues(
-                                bottom =
-                                    92.dp +
-                                        WindowInsets.navigationBars
-                                            .asPaddingValues()
-                                            .calculateBottomPadding()
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(names.chunked(2)) { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                pair.forEach { key ->
-                                    Pass(
-                                        key,
-                                        Modifier.weight(1f).hit {
-                                            frontName = key
-                                            s.open("accountInfo", key)
-                                        },
-                                        mini = true,
-                                    )
-                                }
-                                if (pair.size < 2) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
-                else -> key(names) { CardStack(names, first) { frontName = names[it] } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CardStack(names: List<String>, front: Int, select: (Int) -> Unit) {
-    val s = rz
-    val b = bk
-    val maxCards = min(4, names.size)
-    val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
-    var progress by remember(names) { mutableFloatStateOf(0f) }
-    var playing by remember { mutableStateOf(false) }
-    var operation by remember { mutableStateOf<Job?>(null) }
-    val motion = b.raw.optInt("androidMotion")
-    BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 82.dp)) {
-        val count = minOf(maxCards, 1 + ((maxHeight.value - 146f) / 40f).toInt().coerceAtLeast(0))
-        val pitch =
-            if (count <= 1) 0.dp
-            else ((maxHeight - maxWidth / 1.605f) / (count - 1)).coerceIn(40.dp, 57.dp)
-        val cardW = minOf(maxWidth, (maxHeight - pitch * (count - 1)) * 1.605f).coerceAtLeast(90.dp)
-        val distance = with(LocalDensity.current) { (cardW * .41f).toPx() }
-        val state = rememberDraggableState { dy ->
-            if (!playing) progress = (progress - dy / distance).coerceIn(-1f, 1f)
-        }
-        Box(
-            Modifier.fillMaxSize()
-                .draggable(
-                    state,
-                    Orientation.Vertical,
-                    enabled = names.size > 1,
-                    onDragStarted = { if (!playing) operation?.cancel() },
-                    onDragStopped = { speed ->
-                        if (!playing) {
-                            val direction =
-                                when {
-                                    abs(progress) > .29f -> if (progress > 0) 1 else -1
-                                    abs(speed) > 450f -> if (speed < 0) 1 else -1
-                                    else -> 0
-                                }
-                            playing = true
-                            operation =
-                                scope.launch {
-                                    if (motion != 2)
-                                        animate(
-                                            progress,
-                                            direction.toFloat(),
-                                            animationSpec =
-                                                tween(
-                                                    if (motion == 0) 230 else 130,
-                                                    easing = FastOutSlowInEasing,
-                                                ),
-                                        ) { v, _ ->
-                                            progress = v
-                                        }
-                                    if (direction != 0) {
-                                        select((front + direction + names.size) % names.size)
-                                        if (s.foreground) s.sounds.play(2, b)
-                                        haptic.performHapticFeedback(
-                                            HapticFeedbackType.TextHandleMove
-                                        )
-                                    }
-                                    progress = 0f
-                                    playing = false
-                                }
-                        }
-                    },
-                ),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val indexes =
-                (0 until count).map { (front - it + names.size) % names.size }.toMutableList()
-            if (progress > 0 && names.size > count) indexes.add((front + 1) % names.size)
-            if (progress < 0 && names.size > count)
-                indexes.add((front - count + names.size) % names.size)
-            for ((rank, idx) in indexes.withIndex()) key(names[idx]) {
-                val target =
-                    when {
-                        progress > 0 && idx == (front + 1) % names.size -> 0
-                        progress > 0 -> rank + 1
-                        progress < 0 && rank == 0 -> minOf(count, names.size - 1)
-                        progress < 0 -> rank - 1
-                        else -> rank
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(toolbar.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.weight(1f).height(48.dp).hit("管理账户") { s.open("accounts") },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FitLabel("我的账户", 19, pal.ink, Bold, Modifier.widthIn(max = 95.dp))
+                        Glyph("ChevronRight", 16, pal.muted)
+                        Space(6)
+                        if (names.size > 1)
+                            T(
+                                if (grid) "${names.size} 个" else "${first+1} / ${names.size}",
+                                13,
+                                pal.muted,
+                            )
                     }
-                val t = abs(progress)
-                val moving = rank == 0 && progress < 0 || target == 0 && progress > 0
-                val z =
-                    if (moving)
-                        if ((progress > 0 && t > .42f) || (progress < 0 && t < .58f)) 10f else 0f
-                    else (6 - rank).toFloat()
-                val start = if (target == 0 && progress > 0) count - 1 else minOf(rank, count - 1)
-                val level = start + (target - start) * t
-                val peek = if (playing && t > .6f) target != 0 else rank != 0
-                val key = names[idx]
-                Pass(
-                    key,
-                    Modifier.width(cardW)
-                        .zIndex(z)
-                        .graphicsLayer {
-                            val jump = if (moving) sin(t * PI).toFloat() else 0f
-                            translationY =
-                                (count - 1 - level) * pitch.toPx() + jump * size.height * .36f
-                            scaleX = 1f - .038f * level
-                            scaleY = scaleX
-                            rotationX = jump * -8f
-                            rotationZ = jump * 3.7f
-                            transformOrigin = TransformOrigin(.5f, 0f)
-                            alpha =
-                                if (rank == count && progress < 0) t
-                                else if (target >= count) 1f - t else 1f
-                            cameraDistance = 15f * density
+                    if (names.size > 1)
+                        IconTap(
+                            if (grid) "Layers" else "LayoutGrid",
+                            if (grid) "收拢卡片" else "展开全部账户",
+                            size = 21,
+                        ) {
+                            grid = !grid
                         }
-                        .clip(round(22))
-                        .combinedClickable(
-                            onClick = {
-                                if (!playing) {
-                                    select(idx)
-                                    s.open("accountInfo", key)
-                                }
-                            },
-                            onLongClick = { s.open("accounts", key) },
-                        ),
-                    peek = peek,
-                )
+                    Space(8)
+                    IconTap("Plus", "新建账户", size = 26) { s.open("account") }
+                }
+                when {
+                    names.isEmpty() ->
+                        Placeholder(
+                            if (b.hiddenCards.isEmpty()) "还没有账户" else "所有卡片已隐藏",
+                            if (b.hiddenCards.isEmpty()) "添加账户后，在这里查看余额与流水" else "在账户管理中恢复显示",
+                            "Wallet",
+                            if (b.hiddenCards.isEmpty()) "＋ 新建账户" else "管理账户",
+                        ) {
+                            s.open(if (b.hiddenCards.isEmpty()) "account" else "accounts")
+                        }
+                    else -> CardDeck(names, first, grid) { frontName = names[it] }
+                }
             }
         }
     }
@@ -359,6 +244,8 @@ fun Pass(
     modifier: Modifier = Modifier,
     mini: Boolean = false,
     peek: Boolean = false,
+    outerShadow: Boolean = false,
+    peekHeight: Float = 48f,
     spec: JSONObject? = null,
     caption: String? = null,
     funds: Long? = null,
@@ -388,32 +275,59 @@ fun Pass(
         if (balance == null) "未填写"
         else if (credit && balance > 0 && !b.hidden) "溢缴 " + money(balance, false, false)
         else money(balance, b.hidden, false)
-    val ink = Color.White
+    val photoArt = isId(photo) || choice.startsWith("rzcover-")
+    val light = bankArt && !photoArt && bank?.flag("light") == true
+    val ink = if (light) rgb(0x19293a) else Color.White
+    val count = remember(b, key) { b.activityCounts[key] ?: 0 }
+    val film =
+        if (photoArt)
+            Brush.verticalGradient(
+                0f to Color.Black.copy(.72f),
+                .19f to Color.Black.copy(.56f),
+                .41f to Color.Black.copy(.06f),
+                .52f to Color.Black.copy(.065f),
+                .78f to Color.Black.copy(.61f),
+                1f to Color.Black.copy(.76f),
+            )
+        else {
+            val end = if (light) Color.White.copy(.32f) else Color.Black.copy(.25f)
+            Brush.verticalGradient(listOf(end, Color.Transparent, end))
+        }
     BoxWithConstraints(
         modifier
             .aspectRatio(1.605f)
-            .shadow(if (mini) 4.dp else 9.dp, round(if (mini) 16 else 22))
+            .then(
+                if (outerShadow) Modifier
+                else Modifier.shadow(if (mini) 4.dp else 9.dp, round(if (mini) 16 else 22))
+            )
             .clip(round(if (mini) 16 else 22))
             .background(rgb(0x254788))
     ) {
-        ArtPicture(choice, Modifier.fillMaxSize(), isId(choice))
+        val ms = motion.ms(Motion.fade)
+        Crossfade(choice, animationSpec = tween(ms), label = "卡面") { image ->
+            ArtPicture(image, Modifier.fillMaxSize(), isId(image))
+        }
         Box(
             Modifier.fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Black.copy(.3f), Color.Transparent, Color.Black.copy(.53f))
-                    )
-                )
+                .background(film)
+                .border(.6.dp, Color.White.copy(.22f), round(if (mini) 16 else 22))
         )
         val compact = maxWidth < 268.dp
         val cardHeight = maxHeight
         val narrow = maxWidth < 185.dp
-        val pad = if (mini) 12.dp else if (compact) 14.dp else 19.dp
+        val pad = if (mini) 12.dp else if (compact) 14.dp else 20.dp
         Row(
-            Modifier.fillMaxWidth().height(if (mini) 47.dp else 57.dp).padding(horizontal = pad),
+            Modifier.fillMaxWidth()
+                .height(if (mini) 47.dp else if (peek) peekHeight.dp else 55.dp)
+                .padding(horizontal = pad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (s.library.dict("logos").has(issuer)) Tile(issuer, if (mini || compact) 24 else 32)
+            if (s.library.dict("logos").has(issuer))
+                Tile(
+                    issuer,
+                    if (peek) min(32, (peekHeight * .67f).toInt())
+                    else if (mini || compact) 24 else 32,
+                )
             else
                 Glyph(
                     when (kind) {
@@ -421,17 +335,16 @@ fun Pass(
                         3 -> "Banknote"
                         else -> "CreditCard"
                     },
-                    if (mini) 20 else 26,
+                    if (peek) min(26, (peekHeight * .62f).toInt()) else if (mini) 20 else 26,
                     ink,
                 )
             Space(9)
-            T(
-                name.ifBlank { "我的账户" },
-                if (mini) 15 else if (compact) 17 else 19,
-                ink,
-                Bold,
-                Modifier.weight(1f),
-            )
+            val accountTitle = name.ifBlank { "我的账户" }
+            val size = if (mini) 15 else if (compact) 17 else 19
+            if (accountTitle.length <= 10)
+                FitLabel(accountTitle, size, ink, Bold, Modifier.weight(1f))
+            else T(accountTitle, size, ink, Bold, Modifier.weight(1f))
+            Space(5)
             if (peek)
                 AmountText("$unit $value", 15, ink, Semi, Modifier.weight(1.45f), TextAlign.End)
             else if (!mini) {
@@ -454,7 +367,8 @@ fun Pass(
         if (!mini && !compact && kind in 1..2)
             ArtPicture(
                 "chip.png",
-                Modifier.offset(x = pad, y = maxHeight * .34f).size(39.dp, 29.dp),
+                Modifier.offset(x = pad, y = maxHeight * .34f)
+                    .size(maxWidth * .105f, maxWidth * .079f),
             )
         if (!peek)
             Column(
@@ -499,7 +413,7 @@ fun Pass(
                         )
                         if (!mini && !compact)
                             AmountText(
-                                "${b.rows.count{key.isNotEmpty()&&(it.from==key||it.to==key)}} 笔",
+                                "$count 笔",
                                 13,
                                 ink,
                                 Medium,

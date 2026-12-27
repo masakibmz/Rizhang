@@ -66,7 +66,12 @@ fun AccountEditor(existing: String) {
         rememberPage("dueDay") {
             mutableIntStateOf(old.dict("statement").optInt("dueDay", 20).coerceIn(1, 31))
         }
-    var cycle by rememberPage("cycle") { mutableStateOf(old.dict("statement").flag("automatic")) }
+    val rule = old.dict("statement")
+    var cycle by rememberPage("cycle") { mutableStateOf(!editing || rule.flag("automatic")) }
+    var due by rememberPage("due") { mutableStateOf(rule.str("due")) }
+    var manual by rememberPage("manual") { mutableStateOf("") }
+    val priorBill = remember(b, existing) { b.cycles(existing).firstOrNull { it.remaining > 0L } }
+    var moreTypes by rememberPage("moreTypes") { mutableStateOf(kind >= 5) }
     var notify by rememberPage("notify") { mutableStateOf(old.dict("statement").flag("notify")) }
     val callback =
         s.stack.firstOrNull { it.name == "account" && it.key == existing }?.item as? AccountCreated
@@ -112,7 +117,30 @@ fun AccountEditor(existing: String) {
                     "creditLimit" to if (credit && limit.isNotBlank()) parseCents(limit) else null
                 )
         if (credit && cycle) {
-            val rule = old.dict("statement")
+            if (
+                editing &&
+                    rule.flag("automatic") &&
+                    priorBill != null &&
+                    rule.optInt("day") != closeDay
+            ) {
+                s.say("请先结清现有账期，再更改账单日")
+                return
+            }
+            if (!rule.flag("automatic") && priorBill != null) {
+                s.say("请先结清手动账单")
+                return
+            }
+            val cutover = !rule.flag("automatic") && editing
+            val since =
+                if (cutover) today() else rule.str("automaticSince").ifBlank { "1900-01-01" }
+            val priorRows =
+                if (cutover)
+                    b.accountRows[existing]
+                        .orEmpty()
+                        .filter { it.day == since }
+                        .map { it.id }
+                        .array()
+                else rule.opt("priorDayRows")
             complete =
                 complete.patched(
                     "statement" to
@@ -121,20 +149,46 @@ fun AccountEditor(existing: String) {
                             "dueDay" to dueDay,
                             "automatic" to true,
                             "notify" to notify,
-                            "automaticSince" to
-                                rule.str("automaticSince").ifEmpty {
-                                    if (editing) today() else "1900-01-01"
-                                },
+                            "automaticSince" to since,
+                            "priorDayRows" to priorRows,
                         )
                 )
-        } else if (old.dict("statement").flag("automatic") || !credit)
-            complete = complete.patched("statement" to null)
+        } else if (credit) {
+            if (rule.flag("automatic") && priorBill != null) {
+                s.say("请先结清自动账期")
+                return
+            }
+            val n = parseCents(manual)
+            if (manual.isNotEmpty() && (n == null || due.isEmpty())) {
+                s.say("请填写有效还款日和应还金额")
+                return
+            }
+            val existingBill = if (rule.flag("automatic")) json() else rule
+            val base =
+                existingBill.patched(
+                    "day" to closeDay,
+                    "due" to due.takeIf { it.isNotEmpty() },
+                    "notify" to notify,
+                    "automatic" to false,
+                )
+            if (n != null) {
+                base.put("amount", n).put("since", today()).put("id", uuid())
+            }
+            if (notify && (!base.has("amount") || due.isEmpty())) {
+                s.say("请先填写还款日及本期应还")
+                return
+            }
+            complete = complete.patched("statement" to base)
+        } else complete = complete.patched("statement" to null)
         val name = title.trim()
         s.change(
             "账户已保存",
             back = true,
             after = {
-                if (!editing) callback?.apply?.invoke(name)
+                if (!editing) {
+                    if (s.tab == 4) s.newCard = name
+                    callback?.apply?.invoke(name)
+                }
                 Reminder.schedule(context, s.book)
             },
         ) {
@@ -142,68 +196,45 @@ fun AccountEditor(existing: String) {
         }
     }
     SheetPage(if (editing) "编辑账户" else "新建账户", "保存", { save() }) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Pass(
-                existing,
-                Modifier.fillMaxWidth(.70f).hit("卡面 DIY") { cover() },
-                spec = current(),
-                caption = title.ifBlank { s.typeName(kind) },
-                funds = value,
-            )
-        }
-        Gap(9)
-        T(
-            "卡面 DIY",
-            15,
-            pal.tint,
-            Semi,
-            Modifier.fillMaxWidth().hit { cover() }.padding(9.dp),
-            TextAlign.Center,
-        )
-        Gap(10)
         CardBox {
-            Option("账户类型", s.typeName(kind), "Wallet") {
-                s.choose(
-                    Choice(
-                        "账户类型",
-                        (0..10).map { it.toString() },
-                        kind.toString(),
-                        show = { s.typeName(it.toInt()) },
-                    ) {
-                        val was = kind == 2 || kind == 4
-                        if ((protectAmount || protectLimit) && was != (it == "2" || it == "4")) {
-                            s.say("请先显示金额，再切换资产和信用账户")
-                            return@Choice
-                        }
-                        kind = it.toInt()
-                        issuer = ""
-                        if (was != (kind == 2 || kind == 4)) amount = ""
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.weight(.36f).aspectRatio(PassRatio).clip(round(12)).hit("预览与选择卡面") {
+                        cover()
                     }
-                )
-            }
-            Line()
-            val brands =
-                if (kind == 1 || kind == 2) s.library.strings("bankNames")
-                else
-                    s.library
-                        .getJSONArray("accountTypes")
-                        .getJSONArray(kind.coerceIn(0, 10))
-                        .optJSONArray(3)
-                        ?.let { a -> List(a.length()) { a.getString(it) } }
-                        .orEmpty()
-            if (brands.isNotEmpty()) {
-                Option(if (kind in 1..2) "发卡银行" else "平台", issuer.ifBlank { "自行填写" }, "Landmark") {
-                    s.choose(
-                        Choice("选择机构", brands + "其他", issuer, mark = { it }) { v ->
-                            issuer = if (v == "其他") "" else v
-                            if (title.isBlank() && issuer.isNotBlank())
-                                title = issuer + if (kind == 2) "信用卡" else ""
+                ) {
+                    val d = spec.str("cardDesign")
+                    val photo = spec.str("cardArtwork")
+                    val file =
+                        when {
+                            isId(photo) -> photo
+                            d.isNotEmpty() -> "rzcover-$d.jpg"
+                            else -> "card-${spec.optInt("paint",kind).coerceIn(0,7)}.png"
                         }
+                    ArtPicture(file, Modifier.fillMaxSize(), isId(photo))
+                    Tile(issuer.ifBlank { title }, 22, modifier = Modifier.padding(6.dp))
+                    FitLabel(
+                        spec.str("displayCurrency", BASE),
+                        12,
+                        Color.White,
+                        Bold,
+                        Modifier.align(Alignment.BottomEnd).padding(6.dp),
                     )
                 }
-                Line()
+                Space(12)
+                Column(Modifier.weight(.64f)) {
+                    Field(title, "账户名称") { title = it.take(40) }
+                    Toggle("自动配色", !spec.flag("manual")) { spec = spec.patched("manual" to !it) }
+                }
             }
-            Field(title, "账户名称", Modifier.padding(12.dp)) { title = it.take(40) }
+            Line()
+            Option(
+                "卡面 DIY",
+                if (spec.str("cardArtwork").isNotBlank()) "我的照片" else "内置卡面与相册",
+                "Palette",
+            ) {
+                cover()
+            }
             Line()
             Option("卡片币种", spec.str("displayCurrency", BASE), "CircleDollarSign") {
                 s.pickCurrency(spec.str("displayCurrency", BASE)) {
@@ -221,7 +252,20 @@ fun AccountEditor(existing: String) {
             else Field(limit, "信用额度（可选）", number = true) { limit = it }
             Gap()
             CardBox {
-                Toggle("自动账期", cycle, "账单日当日的消费计入本期") { cycle = it }
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T("账期方式", 16)
+                    Space(18)
+                    Segments(listOf("自动", "手动"), if (cycle) 0 else 1, Modifier.weight(1f)) { i ->
+                        val next = i == 0
+                        if (next != cycle) {
+                            if (priorBill != null && next != rule.flag("automatic"))
+                                s.say("请先结清现有账期")
+                            else if (editing && rule.length() > 0)
+                                s.ask("切换账期方式？", "保存后旧流水保留，自动账期从切换日开始。", "切换") { cycle = next }
+                            else cycle = next
+                        }
+                    }
+                }
                 if (cycle) {
                     val days = (1..31).map { it.toString() }
                     Line()
@@ -240,6 +284,33 @@ fun AccountEditor(existing: String) {
                             }
                         )
                     }
+                } else {
+                    MoneyOption(
+                        "本期剩余应还",
+                        if (manual.isNotEmpty()) manual
+                        else if (rule.has("amount")) money(priorBill?.remaining ?: 0, b.hidden)
+                        else "待填写",
+                    ) {
+                        if (b.hidden && rule.has("amount")) s.say("请先显示金额")
+                        else
+                            s.prompt(
+                                "本期剩余应还（元）",
+                                manual.ifBlank { priorBill?.remaining?.let(::decimal).orEmpty() },
+                                numeric = true,
+                            ) { v ->
+                                if (parseCents(v) != null) manual = v else s.say("请核对本期金额")
+                            }
+                    }
+                    Line()
+                    Option("本期还款日", due.ifBlank { "未设置" }) {
+                        s.chooseDay(
+                            runCatching { LocalDate.parse(due) }.getOrDefault(LocalDate.now())
+                        ) {
+                            due = it.toString()
+                        }
+                    }
+                }
+                run {
                     Line()
                     Toggle("还款提醒", notify, "提前三天和当天提醒，不发起扣款") {
                         if (
@@ -256,6 +327,76 @@ fun AccountEditor(existing: String) {
             }
             if (cycle) Hint("按有记录的消费计算账期，初始待还不重复计入。遇短月按月底处理。")
         } else Hint("录入当前实际余额，已有流水保留。")
+        Section("账户类型", if (moreTypes) "收起" else "更多类型") { moreTypes = !moreTypes }
+        for (line in (0..if (moreTypes || kind >= 5) 10 else 4).chunked(3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                for (k in line) Box(
+                    Modifier.weight(1f)
+                        .height(44.dp)
+                        .background(if (kind == k) pal.soft else pal.paper, round(14))
+                        .clip(round(14))
+                        .hit {
+                            val nextCredit = k == 2 || k == 4
+                            if (
+                                (protectAmount || protectLimit || priorBill != null) &&
+                                    credit != nextCredit
+                            )
+                                s.say("请先显示金额并核对未结账期")
+                            else if (kind != k) {
+                                if (credit != nextCredit) amount = ""
+                                kind = k
+                                issuer = ""
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FitLabel(s.typeName(k), 14, if (kind == k) pal.tint else pal.ink, Medium)
+                }
+                repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+            Gap(7)
+        }
+        val bank = kind in listOf(1, 2, 5)
+        val brands =
+            if (bank) s.library.strings("bankNames")
+            else
+                s.library
+                    .getJSONArray("accountTypes")
+                    .getJSONArray(kind)
+                    .optJSONArray(3)
+                    ?.let { l -> List(l.length()) { l.getString(it) } }
+                    .orEmpty()
+        if (brands.isNotEmpty()) {
+            Section(if (bank) "所属银行" else "平台")
+            for (line in brands.chunked(4)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (v in line) Column(
+                        Modifier.weight(1f)
+                            .height(66.dp)
+                            .clip(round(14))
+                            .background(if (issuer == v) pal.soft else pal.paper)
+                            .hit {
+                                issuer = v
+                                if (title.isBlank()) title = v + if (kind == 2) "信用卡" else ""
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Tile(v, 27)
+                        Gap(4)
+                        FitLabel(
+                            v,
+                            12,
+                            if (v == issuer) pal.tint else pal.ink,
+                            Medium,
+                            Modifier.padding(horizontal = 3.dp),
+                        )
+                    }
+                    repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Gap(6)
+            }
+        }
         Gap(18)
         CTA("保存账户") { save() }
     }
@@ -271,12 +412,26 @@ private fun HiddenValue(label: String) {
 fun CoverScreen(pick: CoverPick) {
     val s = rz
     val images = s.library.objects("cardDesigns")
+    var personal by rememberPage("gallery") { mutableStateOf(isId(pick.spec.str("cardArtwork"))) }
+    val photos =
+        rememberPage("photos") {
+            mutableStateListOf<String>().apply {
+                addAll(
+                    (listOf(pick.spec.str("cardArtwork")) +
+                            s.book.cards.map { s.book.wallet.dict(it).str("cardArtwork") })
+                        .filter(::isId)
+                        .distinct()
+                )
+            }
+        }
     var spec by rememberPage("spec") { mutableStateOf(pick.spec) }
     val context = LocalContext.current
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null)
                 s.runJob({ s.files.storePhoto(compressPicture(context, uri)) }) { key ->
+                    photos.add(0, key)
+                    personal = true
                     spec = spec.patched("cardArtwork" to key, "cardDesign" to null)
                 }
         }
@@ -329,29 +484,59 @@ fun CoverScreen(pick: CoverPick) {
             )
         }
         Gap()
-        Section("鸣潮", "${images.size} 张")
-        for (line in images.chunked(3)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (image in line) {
-                    val id = image.str("id")
-                    val selected = spec.str("cardDesign") == id
-                    ArtPicture(
-                        image.str("thumb"),
-                        Modifier.weight(1f)
-                            .aspectRatio(1.605f)
-                            .clip(round(12))
-                            .then(
-                                if (selected) Modifier.border(3.dp, pal.tint, round(12))
-                                else Modifier
-                            )
-                            .hit("选择卡面 $id") {
-                                spec = spec.patched("cardDesign" to id, "cardArtwork" to null)
-                            },
-                    )
+        Segments(
+            listOf("鸣潮  ${images.size}", "我的照片"),
+            if (personal) 1 else 0,
+            Modifier.fillMaxWidth(),
+        ) {
+            personal = it == 1
+        }
+        Gap()
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cols = if (maxWidth < 314.dp) 2 else 3
+            val entries =
+                if (personal) photos.map { it to it }
+                else images.map { it.str("id") to it.str("thumb") }
+            Column {
+                if (entries.isEmpty()) CTA("从相册选择卡面", secondary = true) { picker.launch("image/*") }
+                for (line in entries.chunked(cols)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        for ((id, file) in line) {
+                            val selected =
+                                spec.str(if (personal) "cardArtwork" else "cardDesign") == id
+                            Box(
+                                Modifier.weight(1f)
+                                    .aspectRatio(PassRatio)
+                                    .clip(round(12))
+                                    .then(
+                                        if (selected) Modifier.border(2.5.dp, pal.tint, round(12))
+                                        else Modifier
+                                    )
+                                    .hit("选择卡面") {
+                                        spec =
+                                            spec.patched(
+                                                "cardDesign" to id.takeUnless { personal },
+                                                "cardArtwork" to id.takeIf { personal },
+                                            )
+                                    }
+                            ) {
+                                ArtPicture(file, Modifier.fillMaxSize(), personal)
+                                if (selected)
+                                    Glyph(
+                                        "CircleCheck",
+                                        19,
+                                        pal.tint,
+                                        Modifier.align(Alignment.TopEnd)
+                                            .padding(5.dp)
+                                            .background(pal.paper, CircleShape),
+                                    )
+                            }
+                        }
+                        repeat(cols - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Gap(9)
                 }
-                repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
             }
-            Gap(8)
         }
     }
 }
@@ -360,8 +545,12 @@ fun RzState.removeAccount(key: String) {
     ask("移出「${book.accountName(key)}」？", "历史流水会保留，可以在设置中恢复账户。", "移出", true) {
         change(
             "账户已移出",
-            back = stack.lastOrNull()?.name == "accountInfo",
-            after = { sounds.play(3, book) },
+            back = stack.lastOrNull()?.name in listOf("accountInfo", "cardPrefs"),
+            after = {
+                if (stack.lastOrNull()?.name == "accountInfo" && stack.lastOrNull()?.key == key)
+                    pop()
+                sounds.play(3, book)
+            },
         ) {
             setRemoved(key, true)
         }
@@ -372,28 +561,23 @@ fun RzState.removeAccount(key: String) {
 fun AccountDetail(key: String) {
     val s = rz
     val b = bk
-    val rows = remember(b, key) { b.rows.filter { it.from == key || it.to == key } }
+    val rows = b.accountRows[key].orEmpty()
     val value = b.balance(key)
     val credit = b.isCredit(key)
     val cycles = remember(b, key) { b.cycles(key) }
     val due = cycles.filter { it.end <= LocalDate.now() }.sumOf { it.remaining }
     fun calibrate() {
-        s.prompt(
-            if (credit) "实际待还（元）" else "实际余额（元）",
-            if (b.hidden) "" else value?.let { decimal(if (credit) -it else it) }.orEmpty(),
-            "按当前实际金额校准",
-            true,
-        ) { raw ->
-            val amount = parseCents(raw.removePrefix("-"))
-            if (amount == null || !credit && raw.startsWith("-")) s.say("请输入正确金额")
-            else
-                s.change("已校准，不计入收支") {
-                    calibrate(key, if (credit && !raw.startsWith("-")) -amount else amount)
-                }
-        }
+        s.open("reconcile", key)
     }
     SheetPage(b.accountName(key), "编辑", { s.open("account", key) }) {
-        Pass(key, Modifier.fillMaxWidth())
+        val page = LocalRoute.current
+        val flying = page.item is WalletFlight && motion.full
+        Pass(
+            key,
+            Modifier.fillMaxWidth()
+                .graphicsLayer { alpha = if (flying && page.progress < 1f) 0f else 1f }
+                .hit("返回全部账户") { s.pop() },
+        )
         Gap()
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             CTA(if (credit) "记还款" else "转账", Modifier.weight(1f)) {
@@ -444,43 +628,40 @@ fun AccountDetail(key: String) {
                 )
             }
         }
+        Gap()
+        CardBox { Option("卡片设置", "显示与排序", "Settings") { s.open("cardPrefs", key) } }
         if (credit) {
             Gap()
-            Section("信用账期", "管理") { s.open("account", key) }
+            val limit = b.wallet.dict(key).long("creditLimit")
+            val spend = maxOf(0L, -(value ?: 0L))
             CardBox {
-                if (cycles.isEmpty()) Option("本期待还", "暂无已记账期")
-                cycles.asReversed().take(12).forEachIndexed { i, c ->
-                    if (i > 0) Line()
-                    MoneyOption(
-                        if (c.end > LocalDate.now()) "未出账" else "${c.due} 到期",
-                        if (c.remaining == 0L) "已结清" else money(c.remaining, b.hidden),
-                    ) {
-                        s.ask(
-                            "${c.end} 账期",
-                            "账单金额 ${money(c.amount,b.hidden)}\n已还 ${money(c.paid,b.hidden)}\n剩余 ${money(c.remaining,b.hidden)}",
-                            "记还款",
-                        ) {
-                            s.entry(
-                                Draft(
-                                    Bill(
-                                        type = "还款",
-                                        category = "",
-                                        to = key,
-                                        from =
-                                            b.accounts
-                                                .firstOrNull { it != key && !b.isCredit(it) }
-                                                .orEmpty(),
-                                        amount = if (b.hidden) 0 else c.remaining,
-                                        data = json("statementID" to "auto:${c.end}"),
-                                    )
-                                )
-                            )
-                        }
-                    }
+                MoneyOption(
+                    "账期与还款",
+                    if (cycles.isEmpty()) "设置账期" else money(due, b.hidden),
+                    "Calendar",
+                ) {
+                    s.open("credit", key)
+                }
+                if (limit > 0 && value != null) {
+                    Line()
+                    MoneyOption("剩余额度", money(limit - spend, b.hidden), "CreditCard")
+                    if (!b.hidden) Column(Modifier.padding(16.dp)) { Progress(spend, limit) }
                 }
             }
         }
         Gap()
+        if (b.accountType(key) == 5) {
+            Section("银行存款")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (take in listOf(false, true)) CTA(
+                    if (take) "取回存款" else "存入存款",
+                    Modifier.weight(1f),
+                    secondary = take,
+                ) {
+                    s.open("savingMove", item = SavingMove(deposit = key, take = take))
+                }
+            }
+        }
         Section("最近流水", "全部 ${rows.size} 笔") {
             s.open("list", item = ListFilter(b.accountName(key), rows.map { it.id }.toSet()))
         }
@@ -570,13 +751,17 @@ fun AccountManager() {
                         }
                         Tile(s.badge(key), 34)
                         Space(9)
-                        Column(Modifier.weight(1f).hit { s.open("account", key) }) {
+                        Column(Modifier.weight(1f).hit { s.open("cardPrefs", key) }) {
                             T(b.accountName(key), 16, pal.ink, Semi)
-                            AmountText(
-                                b.funds(key)?.let { money(it, b.hidden) } ?: "未填写",
+                            T(
+                                listOfNotNull(
+                                        if (key in b.hiddenCards) "已隐藏" else "显示中",
+                                        if (key in b.excluded) "不计净资产" else null,
+                                        if (key == b.defaultAccount) "默认" else null,
+                                    )
+                                    .joinToString(" · "),
                                 13,
                                 pal.muted,
-                                Medium,
                             )
                         }
                         IconTap(

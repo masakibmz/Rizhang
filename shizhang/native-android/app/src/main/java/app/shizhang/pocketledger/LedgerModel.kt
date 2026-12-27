@@ -363,6 +363,17 @@ class Book(val raw: JSONObject) {
     val rows = raw.objects("rows").map(Bill::read).sortedByDescending { it.date }
     val trash = raw.objects("trash").map(Bill::read).sortedByDescending { it.data.str("deletedAt") }
     val byId = rows.associateBy { it.id }
+    val accountRows by lazy {
+        val result = mutableMapOf<String, MutableList<Bill>>()
+        rows.forEach { r ->
+            if (r.from.isNotBlank()) result.getOrPut(r.from) { mutableListOf() }.add(r)
+            if (r.to.isNotBlank() && r.to != r.from)
+                result.getOrPut(r.to) { mutableListOf() }.add(r)
+        }
+        result
+    }
+    val activityCounts by lazy { accountRows.mapValues { it.value.size } }
+    val years by lazy { rows.groupBy { it.date.take(4) } }
     val days by lazy { rows.groupBy { it.day } }
     val months by lazy { rows.groupBy { it.date.take(7) } }
     val revision = raw.long("revision")
@@ -456,7 +467,14 @@ class Book(val raw: JSONObject) {
     fun pending(r: Bill) =
         raw.dict("pendingExpenses").let { it.flag(r.id) || it.flag(r.data.str("localID")) }
 
-    fun refunded(id: String) = rows.filter { it.ref == id && it.type == "退款" }.sumOf { it.amount }
+    private val refundTotals by lazy {
+        rows
+            .filter { it.type == "退款" && it.ref.isNotEmpty() }
+            .groupBy { it.ref }
+            .mapValues { (_, items) -> items.sumOf { it.amount } }
+    }
+
+    fun refunded(id: String) = refundTotals[id] ?: 0L
 
     fun suggested(kind: String, category: String, sub: String): String {
         if (defaultAccount.isNotEmpty()) return defaultAccount
@@ -491,6 +509,7 @@ class Book(val raw: JSONObject) {
         when (key.length) {
             10 -> days[key].orEmpty()
             7 -> months[key].orEmpty()
+            4 -> years[key].orEmpty()
             else -> rows.filter { it.date.startsWith(key) }
         }
 

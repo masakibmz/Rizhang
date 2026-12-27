@@ -3,22 +3,25 @@
     android:gravity="center_vertical" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="8dp">
     <TextView android:layout_width="match_parent" android:layout_height="18dp" android:text="@string/widget_0"
         android:autoSizeTextType="uniform" android:autoSizeMinTextSize="5dp" android:autoSizeMaxTextSize="13sp" android:maxLines="1"
-        android:textSize="13sp" android:textStyle="bold" android:textColor="#1C50CF"/>
+        android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_accent"/>
     <TextView android:id="@+id/widget_amount" android:layout_width="match_parent" android:layout_height="30dp"
         android:autoSizeTextType="uniform" android:autoSizeMinTextSize="3dp" android:autoSizeMaxTextSize="24sp"
-        android:text="@string/widget_1" android:textSize="24sp" android:textStyle="bold" android:textColor="#182033" android:maxLines="1"/>
+        android:text="@string/widget_1" android:textSize="24sp" android:textStyle="bold" android:textColor="@color/widget_ink" android:maxLines="1"/>
     <TextView android:id="@+id/widget_month" android:layout_width="match_parent" android:layout_height="16dp"
         android:autoSizeTextType="uniform" android:autoSizeMinTextSize="3dp" android:autoSizeMaxTextSize="12sp"
-        android:text="@string/widget_2" android:textSize="12sp" android:textColor="#566176" android:maxLines="1"/>
+        android:text="@string/widget_2" android:textSize="12sp" android:textColor="@color/widget_caption" android:maxLines="1"/>
+    <ProgressBar android:id="@+id/widget_progress" style="?android:attr/progressBarStyleHorizontal"
+        android:progressTint="@color/widget_accent" android:progressBackgroundTint="@color/widget_caption"
+        android:layout_width="match_parent" android:layout_height="6dp" android:visibility="gone"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="4dp">
         <TextView android:id="@+id/widget_entry" android:layout_width="0dp" android:layout_weight="1" android:layout_height="36dp"
-            android:gravity="center" android:text="@string/widget_3" android:textColor="#1C50CF" android:textSize="13sp"/>
+            android:gravity="center" android:text="@string/widget_3" android:textColor="@color/widget_accent" android:textSize="13sp"/>
         <TextView android:id="@+id/widget_ocr" android:layout_width="0dp" android:layout_weight="1" android:layout_height="36dp"
-            android:gravity="center" android:text="@string/widget_4" android:textColor="#1C50CF" android:textSize="13sp"/>
+            android:gravity="center" android:text="@string/widget_4" android:textColor="@color/widget_accent" android:textSize="13sp"/>
         <TextView android:id="@+id/widget_voice" android:layout_width="0dp" android:layout_weight="1" android:layout_height="36dp"
-            android:gravity="center" android:text="@string/widget_5" android:textColor="#1C50CF" android:textSize="13sp"/>
+            android:gravity="center" android:text="@string/widget_5" android:textColor="@color/widget_accent" android:textSize="13sp"/>
     </LinearLayout>
     <TextView android:id="@+id/widget_recent" android:layout_width="match_parent" android:layout_height="54dp"
         android:autoSizeTextType="uniform" android:autoSizeMinTextSize="3dp" android:autoSizeMaxTextSize="12sp"
-        android:textColor="#566176" android:textSize="12sp" android:maxLines="3" android:visibility="gone"/>
+        android:textColor="@color/widget_caption" android:textSize="12sp" android:maxLines="3" android:visibility="gone"/>
 </LinearLayout>

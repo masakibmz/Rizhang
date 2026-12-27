@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
@@ -99,10 +100,15 @@ fun ArtPicture(
 @Composable
 fun PhotoScreen(key: String) {
     var zoom by remember { mutableFloatStateOf(1f) }
+    val page = LocalRoute.current
+    SideEffect { page.zoomed = zoom > 1.001f }
     var shift by remember { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val state = rememberTransformableState { scale, pan, _ ->
         zoom = (zoom * scale).coerceIn(1f, 5f)
-        shift = if (zoom <= 1f) Offset.Zero else shift + pan
+        val dx = viewport.width * (zoom - 1) * .5f
+        val dy = viewport.height * (zoom - 1) * .5f
+        shift = Offset((shift.x + pan.x).coerceIn(-dx, dx), (shift.y + pan.y).coerceIn(-dy, dy))
     }
     Column {
         SheetHeader(
@@ -114,7 +120,10 @@ fun PhotoScreen(key: String) {
             },
         )
         Box(
-            Modifier.fillMaxSize().clipToBounds().transformable(state),
+            Modifier.fillMaxSize()
+                .onSizeChanged { viewport = it }
+                .clipToBounds()
+                .transformable(state),
             contentAlignment = Alignment.Center,
         ) {
             ArtPicture(
@@ -137,16 +146,21 @@ fun BillList(spec: ListFilter) {
     val b = bk
     val s = rz
     var query by rememberPage("query") { mutableStateOf(spec.query) }
-    val scope = rememberCoroutineScope()
+    var searching by remember { mutableStateOf(false) }
     val all = remember(b, spec) { b.rows.filter { spec.ids == null || it.id in spec.ids } }
     val displayed by
         produceState(all, query, all) {
             val q = query
+            searching = q.isNotBlank()
             if (q.isEmpty()) value = all
             else {
                 delay(110)
-                value = withContext(Dispatchers.Default) { b.search(all, q) }
+                value =
+                    withContext(Dispatchers.Default) {
+                        if (q.trim() == "待报销") all.filter { b.pending(it) } else b.search(all, q)
+                    }
             }
+            searching = false
         }
     val totals = remember(displayed) { displayed.sumBills() }
     val pending = remember(displayed) { displayed.filter { b.pending(it) }.sumOf { it.amount } }
@@ -170,7 +184,13 @@ fun BillList(spec: ListFilter) {
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T("${displayed.size} 笔", 14, pal.muted, Medium, Modifier.weight(1f))
+            FitLabel(
+                if (searching) "正在搜索…" else "共 ${displayed.size} 笔",
+                14,
+                pal.muted,
+                Medium,
+                Modifier.weight(1f),
+            )
             val income = totals.expense == 0L && totals.income != 0L
             T(if (income) "总收入" else "总支出", 13, pal.muted)
             Space(6)
@@ -178,6 +198,8 @@ fun BillList(spec: ListFilter) {
                 if (income) totals.income else totals.expense,
                 17,
                 if (income) pal.income else pal.expense,
+                Modifier.weight(2f),
+                TextAlign.End,
             )
         }
         if (pending > 0)
@@ -198,6 +220,8 @@ fun BillList(spec: ListFilter) {
                     Placeholder(
                         if (query.isEmpty()) "还没有账单" else "没有找到相关记录",
                         icon = if (query.isEmpty()) "ReceiptText" else "Search",
+                        action = if (query.isBlank()) "记一笔" else "清除搜索",
+                        click = { if (query.isBlank()) s.entry() else query = "" },
                     )
                 }
             itemsIndexed(displayed, key = { _, v -> v.id }) { i, r ->
@@ -226,20 +250,19 @@ fun BillDetail(id: String) {
         return
     }
     SheetPage("账单详情", "编辑", { s.entry(Draft(r, true)) }) {
+        val page = LocalRoute.current
+        val full = motion.full
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(vertical = 12.dp).graphicsLayer {
+                if (full && page.item is RecordSource) alpha = if (page.progress >= 1f) 1f else 0f
+            },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Tile(r.label, 64, r.category)
+            Tile(r.label, 56, r.category)
             Gap(9)
-            T(b.label(r), 20, pal.ink, Bold)
+            T(b.label(r), 18, pal.ink, Bold)
             Gap(4)
-            Amount(
-                r.amount,
-                36,
-                pal.bill(r),
-                prefix = if (r.move) "" else if (r.credit) "+" else "−",
-            )
+            Amount(r.amount, 36, pal.bill(r), weight = Heavy)
         }
         if (r.type == "支出") {
             val remaining = r.amount - b.refunded(id)
@@ -362,6 +385,7 @@ fun TrashScreen() {
                     }
                 }),
         )
+        if (b.trash.isNotEmpty()) Hint("${b.trash.size} 笔 · 删除 30 天后自动清除，恢复后按原日期更新收支和余额。")
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -369,12 +393,26 @@ fun TrashScreen() {
             if (b.trash.isEmpty()) item { Placeholder("回收站是空的", "移除的账单会在这里保留 30 天", "Trash2") }
             items(b.trash, key = { it.id }) { row ->
                 CardBox {
-                    Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.hit("查看已删除记录") {
+                                s.ask(
+                                    b.label(row),
+                                    "${row.type} · ${money(row.amount,b.hidden)}\n${row.accountText(b)}\n${row.date}\n删除于 ${row.data.str("deletedAt")}\n${row.note}",
+                                    "知道了",
+                                ) {}
+                            }
+                            .padding(15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Tile(row.label, 38, row.category)
                         Space()
                         Column(Modifier.weight(1f)) {
                             T(b.label(row), 16, pal.ink, Semi)
-                            T(row.date.take(16), 12, pal.muted)
+                            T(
+                                row.day + " · " + row.type + " · " + row.accountText(b),
+                                12,
+                                pal.muted,
+                            )
                         }
                         Amount(row.amount, 17, pal.bill(row))
                     }
@@ -389,9 +427,9 @@ fun TrashScreen() {
                                 LocalDate.parse(row.data.str("deletedAt").take(10)).plusDays(30),
                             )
                         T(
-                            "剩余 ${left.coerceAtLeast(0)} 天",
+                            if (left <= 0) "今天到期" else "剩余 $left 天",
                             13,
-                            pal.muted,
+                            if (left <= 1) pal.tint else pal.muted,
                             modifier = Modifier.weight(1f),
                         )
                         T(
@@ -399,7 +437,9 @@ fun TrashScreen() {
                             15,
                             pal.tint,
                             Semi,
-                            Modifier.hit { s.change("已恢复") { recover(row.id) } }.padding(13.dp),
+                            Modifier.background(pal.soft, round(14))
+                                .hit { s.change("已恢复") { recover(row.id) } }
+                                .padding(13.dp),
                         )
                         IconTap("Trash2", "彻底删除", ink = pal.red, size = 18) {
                             s.ask("彻底删除？", "该操作无法撤销。", "彻底删除", true) {

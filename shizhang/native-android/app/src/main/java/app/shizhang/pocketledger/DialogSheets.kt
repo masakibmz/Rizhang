@@ -12,7 +12,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 
 internal val Choice.compact
-    get() = list.size in 1..8
+    get() = !tiles && list.size in 1..8
 
 // Keyboard Done and the visible button can arrive in the same frame.
 internal fun RzState.completeSheet(page: Route, done: () -> Unit) {

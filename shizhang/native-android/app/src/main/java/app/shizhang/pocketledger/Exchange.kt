@@ -224,7 +224,8 @@ fun ExchangeScreen(mode: String) {
             pick("table")
         }
     }
-    SheetPage(if (sync) "多设备同步" else "导入与导出") {
+    val backupMode = mode == "backup"
+    SheetPage(if (sync) "多设备同步" else if (backupMode) "本机自动备份" else "导入与导出") {
         Section("当前账本 · ${s.bookTitle}")
         if (sync) {
             CardBox {
@@ -238,26 +239,44 @@ fun ExchangeScreen(mode: String) {
             }
             Hint("可通过系统文件选择器在日账设备之间交换同步包。默认账本与默认账本合并，其他账本首次配对时请新建空账本，再合并全量包。漏过增量时重新导出全量。")
             Hint("只同步流水与删除标记。预算、初始余额、照片和设置请用完整备份迁移。同步文件为明文，请只选择可信来源。")
+        } else if (!backupMode) {
+            TransferCard("从钱迹导入或同步", "原始 XLSX 或 UTF-8 CSV，先核对再写入", "Download") { pick("table") }
+            TransferCard("导出新增账单", "仅本机新增且未标记回导的记录", "Upload") { export("new") }
+            TransferCard("导出全部账单", "钱迹模板 · 回导时请核对重复记录", "FileSpreadsheet") { export("all") }
+            Gap()
+            TransferCard(
+                "本机自动备份",
+                when (b.raw.optInt("androidBackupDays")) {
+                    1 -> "每天"
+                    7 -> "每周"
+                    else -> "已关闭"
+                },
+                "Clock",
+            ) {
+                s.open("exchange", "backup")
+            }
+            TransferCard("备份完整账本", "保留照片、预算、账户和校准历史", "Archive") { export("backup") }
+            TransferCard("恢复到空账本", "支持日账完整 JSON 备份", "RotateCcw") { pick("restore") }
+            TransferCard("多设备同步", "全量、增量与同步包合并", "Cloud") { s.open("exchange", "sync") }
+            Hint("导出模板按人民币计，时间保留到分钟，不含关联退款。完整备份为明文，请妥善保存。")
+            if (b.raw.objects("history").isNotEmpty()) {
+                Section("导入记录")
+                for (r in b.raw.objects("history").asReversed()) {
+                    CardBox {
+                        Column(Modifier.padding(15.dp)) {
+                            T(r.str("name"), 16, pal.ink, Semi)
+                            T(
+                                "新增 ${r.long("count")} 笔 · 更新 ${r.long("updates")} 笔 · 匹配 ${r.long("matched")} 笔",
+                                14,
+                                pal.muted,
+                            )
+                            T(r.str("date"), 13, pal.muted)
+                        }
+                    }
+                    Gap(8)
+                }
+            }
         } else {
-            CardBox {
-                Option("从钱迹导入", "XLSX · CSV", "Download") { pick("table") }
-                Line()
-                Option("导出新增账单", "钱迹模板", "Upload") { export("new") }
-                Line()
-                Option("导出全部账单", "钱迹模板", "FileSpreadsheet") { export("all") }
-            }
-            Hint("先预览再写入。导出模板以人民币计，时间保留到分钟，不含关联退款。")
-            Gap()
-            Section("完整账本")
-            CardBox {
-                Option("备份完整账本", "JSON", "FileJson") { export("backup") }
-                Line()
-                Option("恢复到空账本", "日账备份", "Archive") { pick("restore") }
-                Line()
-                Option("多设备同步", "文件同步", "Cloud") { s.open("exchange", "sync") }
-            }
-            Hint("完整备份保留账户、照片、预算、存钱计划及回收站。请妥善保存明文文件。只允许恢复到空账本。")
-            Gap()
             Section("本机自动备份")
             val policy = listOf("关闭", "每天", "每周")
             val index = listOf(0, 1, 7).indexOf(b.raw.optInt("androidBackupDays")).coerceAtLeast(0)
@@ -303,15 +322,6 @@ fun ExchangeScreen(mode: String) {
                 }
             }
             Hint("每天或每周在前台检查。本机副本会随卸载清除，换机前请另行导出。")
-            if (b.raw.objects("history").isNotEmpty()) {
-                Section("导入记录")
-                CardBox {
-                    for (r in b.raw.objects("history").asReversed()) Option(
-                        r.str("name"),
-                        "${r.long("count")} 笔 · ${r.str("date").take(10)}",
-                    )
-                }
-            }
         }
     }
 }
@@ -321,6 +331,8 @@ fun ImportScreen(review: ImportReview) {
     val s = rz
     val b = bk
     var replace by rememberPage("replace") { mutableStateOf(false) }
+    var updateSource by rememberPage("update") { mutableStateOf(false) }
+    var link by rememberPage("link") { mutableStateOf(false) }
     val backup = review.backup
     val packet = review.changes
     fun commit() {
@@ -331,8 +343,8 @@ fun ImportScreen(review: ImportReview) {
         when {
             backup != null -> s.restore(backup)
             packet != null -> s.change("同步完成", back = true) { packet }
-            review.rows.isNotEmpty() || replace ->
-                s.change("导入完成", back = true) { review.applyTable(replace) }
+            review.rows.isNotEmpty() || replace || updateSource ->
+                s.change("导入完成", back = true) { review.applyTable(replace, updateSource, link) }
             else -> s.pop()
         }
     }
@@ -353,26 +365,66 @@ fun ImportScreen(review: ImportReview) {
             }
             return@SheetPage
         }
-        if (review.conflicts.isNotEmpty()) {
+        if (backup == null && packet == null) {
+            val (local, source) =
+                remember(review) { review.conflicts.partition(review::localConflict) }
+            val fresh = review.rows.filterNot { link && it.id in review.matchedReturns }
             Gap()
-            CardBox { Toggle("使用文件中的变更", replace, "默认保留本机已存在的记录") { replace = it } }
-            Section("有变更的记录")
             CardBox {
-                for (r in review.conflicts.take(30)) {
-                    val old = b.byId[r.id] ?: continue
-                    Column(Modifier.padding(14.dp)) {
-                        T(r.day + "  " + r.label, 15, pal.ink, Semi)
-                        AmountText("本机 " + money(old.amount, b.hidden), 13, pal.muted, Medium)
-                        if (old.note.isNotBlank()) T(old.note, 13, pal.muted)
-                        AmountText("文件 " + money(r.amount, b.hidden), 13, pal.muted, Medium)
-                        if (r.note.isNotBlank()) T(r.note, 13, pal.muted)
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 16.dp)) {
+                    for ((label, n) in
+                        listOf(
+                            "新增" to fresh.size,
+                            "相同" to review.identical,
+                            "有变更" to source.size,
+                            "本机已改" to local.size,
+                        )) {
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            FitLabel(n.toString(), 22, if (n > 0) pal.tint else pal.ink, Bold)
+                            FitLabel(label, 13, pal.muted)
+                        }
                     }
-                    Line()
                 }
             }
+            fun show(title: String, list: List<Bill>) {
+                s.open("diff", item = Difference(title, review, list))
+            }
+            if (source.isNotEmpty()) {
+                Section("钱迹变更", "查看 ${source.size} 笔") { show("钱迹变更", source) }
+                Segments(
+                    listOf("只补新增", "同步钱迹变更"),
+                    if (updateSource) 1 else 0,
+                    Modifier.fillMaxWidth(),
+                ) {
+                    updateSource = it == 1
+                }
+            }
+            if (local.isNotEmpty()) {
+                Section("本机冲突", "查看 ${local.size} 笔") { show("本机修改", local) }
+                Segments(
+                    listOf("保留本机修改", "用文件覆盖"),
+                    if (replace) 1 else 0,
+                    Modifier.fillMaxWidth(),
+                ) {
+                    replace = it == 1
+                }
+            }
+            if (review.matchedReturns.isNotEmpty()) {
+                Section("可能已回导", "核对 ${review.matchedReturns.size} 笔") {
+                    show("核对回导", review.rows.filter { it.id in review.matchedReturns })
+                }
+                Segments(listOf("视为不同账单", "关联已回导账单"), if (link) 1 else 0, Modifier.fillMaxWidth()) {
+                    link = it == 1
+                }
+                Hint("关联只用于已标记回导且导出字段一一匹配的记录，保留原照片及本机编号。")
+            }
         }
-        if (review.rows.isNotEmpty()) {
-            val total = review.rows.sumBills()
+        val fresh = review.rows.filterNot { link && it.id in review.matchedReturns }
+        if (fresh.isNotEmpty()) {
+            val total = fresh.sumBills()
             Gap()
             CardBox {
                 MoneyOption("新增支出", money(total.expense, b.hidden))
@@ -380,7 +432,7 @@ fun ImportScreen(review: ImportReview) {
             }
             Section("新增预览")
             CardBox {
-                for (r in review.rows.take(12)) MoneyOption(
+                for (r in fresh.take(12)) MoneyOption(
                     r.day + " · " + r.label,
                     money(r.amount, b.hidden),
                 )
@@ -394,8 +446,17 @@ fun ImportScreen(review: ImportReview) {
                 else -> "完成核对"
             }
         CTA(label) {
-            if (backup != null || packet != null || replace)
-                s.ask("$label？", review.summary, label, replace) { commit() }
+            if (backup != null || packet != null || replace || updateSource || link)
+                s.ask(
+                    "$label？",
+                    if (packet != null || backup != null) review.summary
+                    else
+                        "新增 ${fresh.size} 笔，更新 ${review.conflicts.count{if(review.localConflict(it))replace else updateSource}} 笔，关联 ${review.rows.size-fresh.size} 笔。",
+                    label,
+                    replace,
+                ) {
+                    commit()
+                }
             else commit()
         }
     }

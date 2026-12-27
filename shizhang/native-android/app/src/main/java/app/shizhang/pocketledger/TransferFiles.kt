@@ -22,6 +22,8 @@ data class ImportReview(
     val amount: Int = 0,
     val skipped: Int = 0,
     val fileName: String = "",
+    val identical: Int = 0,
+    val matchedReturns: Map<String, Bill> = emptyMap(),
 )
 
 val csvHeaders = "时间,分类,二级分类,类型,金额,账户1,账户2,备注,账单标记,手续费,优惠券,标签,账单图片".split(",")
@@ -377,6 +379,29 @@ fun parseTable(
             if (errors.size < 10) errors.add("缺少关联原单，请导入完整表格")
         }
     }
+    // Suggest a link only for 1:1 matches with an explicitly exported row.
+    val returns =
+        if (identified) {
+            val sent =
+                book.rows
+                    .filter { r ->
+                        r.rate == null &&
+                            r.data.has("sent") &&
+                            r.data.str("origin") == "local" &&
+                            !r.data.flag("external") &&
+                            !r.data.flag("edited") &&
+                            r.type != "退款" &&
+                            r.id !in inFile
+                    }
+                    .groupBy { it.identity(false) }
+            val frequency = add.groupingBy { it.identity(false) }.eachCount()
+            add.mapNotNull { r ->
+                    val key = r.identity(false)
+                    if (r.rate != null || frequency[key] != 1) null
+                    else sent[key]?.singleOrNull()?.let { r.id to it }
+                }
+                .toMap()
+        } else emptyMap()
     return ImportReview(
         book,
         "核对钱迹账单",
@@ -387,34 +412,88 @@ fun parseTable(
         amount = add.size,
         skipped = identical + skipped,
         fileName = file,
+        identical = identical,
+        matchedReturns = returns,
     )
 }
 
 class MissingRate(val code: String) : IllegalArgumentException("请补充 $code 汇率")
 
-fun ImportReview.applyTable(replace: Boolean): JSONObject {
+fun ImportReview.localConflict(r: Bill): Boolean {
+    val old = snapshot.byId[r.id] ?: return false
+    return old.data.str("origin") != "qianji" || old.data.flag("edited")
+}
+
+fun ImportReview.applyTable(
+    replace: Boolean,
+    updateSource: Boolean = replace,
+    linkReturns: Boolean = false,
+): JSONObject {
     require(issues.isEmpty())
-    val updates = if (replace) conflicts.associateBy { it.id } else emptyMap()
+    val updates =
+        conflicts.filter { if (localConflict(it)) replace else updateSource }.associateBy { it.id }
+    val links = if (linkReturns) matchedReturns else emptyMap()
+    val incoming = rows.associateBy { it.id }
+    val aliases = links.entries.associate { it.value.id to it.key }
+    fun follow(row: JSONObject): JSONObject {
+        val id = aliases[row.str("ref")] ?: return row
+        return row.patched("ref" to id)
+    }
+    val fresh = rows.filterNot { it.id in links }
     val live =
-        rows.map { it.toJson() } +
+        fresh.map { follow(it.toJson()) } +
             snapshot.rows.map { old ->
-                val revised = updates[old.id]
-                if (revised == null) old.data
-                else
-                    revised
-                        .copy(
-                            photos = old.photos,
-                            data = revised.data.patched("localID" to old.data.opt("localID")),
-                        )
-                        .toJson()
+                val external = aliases[old.id]
+                val revised = if (external != null) incoming[external] else updates[old.id]
+                if (revised == null) follow(old.data)
+                else {
+                    if (old.reserve != 0L)
+                        require(
+                            old.from == revised.from &&
+                                old.to == revised.to &&
+                                old.amount == revised.amount &&
+                                revised.type == "转账"
+                        ) {
+                            "留存转账有变更，请保留本机修改并在钱包核对"
+                        }
+                    val data = revised.data.patched("localID" to old.data.opt("localID"))
+                    if (external != null) {
+                        data
+                            .put("localID", old.id)
+                            .put("localTime", old.date)
+                            .put("origin", "local")
+                            .put("sent", old.data.opt("sent"))
+                    }
+                    for (k in listOf("accountUse", "savingsFlow", "localTime")) if (old.data.has(k))
+                        data.put(k, old.data.get(k))
+                    if (
+                        revised.type == "还款" &&
+                            old.type == "还款" &&
+                            revised.to == old.to &&
+                            (old.day == revised.day ||
+                                old.data.str("statementID") ==
+                                    snapshot.wallet.dict(old.to).dict("statement").str("id") &&
+                                    revised.day >=
+                                        snapshot.wallet.dict(old.to).dict("statement").str("since"))
+                    ) {
+                        data.put("statementID", old.data.opt("statementID"))
+                    }
+                    follow(revised.copy(photos = old.photos, data = data).toJson())
+                }
             }
+    val deleted =
+        if (aliases.isEmpty()) snapshot.trash.map { it.data }
+        else snapshot.trash.map { follow(it.data) }
     val h =
         json(
             "name" to fileName,
-            "count" to rows.size,
+            "count" to fresh.size,
+            "linked" to links.size,
             "date" to now(),
             "updates" to updates.size,
             "matched" to skipped,
         )
-    return snapshot.updatedRows(live).put("history", (snapshot.raw.objects("history") + h).array())
+    return snapshot
+        .updatedRows(live, deleted)
+        .put("history", (snapshot.raw.objects("history") + h).array())
 }

@@ -54,7 +54,42 @@ fun Book.updatedRows(
     )
 }
 
+fun Book.savingsDirection(item: Bill): Int {
+    if (
+        item.type != "转账" ||
+            item.from.isBlank() ||
+            item.to.isBlank() ||
+            isCredit(item.from) ||
+            isCredit(item.to)
+    )
+        return 0
+    return (if (accountType(item.to) == 5) 1 else 0) - (if (accountType(item.from) == 5) 1 else 0)
+}
+
+fun Book.savedPair(source: String, target: String) =
+    rows
+        .filter { it.reserve != 0L && it.sourceKey == source && it.targetKey == target }
+        .sumOf { it.reserve }
+
 fun Book.checkFunds(prior: Bill?, next: Bill?) {
+    if (next != null && next.reserve != 0L) {
+        require(
+            next.fee == 0L &&
+                next.coupon == 0L &&
+                savingsDirection(next) == next.reserve.compareTo(0L)
+        ) {
+            "请核对存款方向，留存不可附加手续费或优惠"
+        }
+    }
+    for (r in listOfNotNull(prior, next).filter { it.reserve != 0L }) {
+        fun value(item: Bill?) =
+            if (item != null && item.sourceKey == r.sourceKey && item.targetKey == r.targetKey)
+                item.reserve
+            else 0L
+        require(savedPair(r.sourceKey, r.targetKey) + value(next) - value(prior) >= 0L) {
+            "该账户的留存不足，请核对取回记录"
+        }
+    }
     val keys =
         listOfNotNull(prior?.from, prior?.to, next?.from, next?.to)
             .filter { it.isNotEmpty() }
@@ -102,9 +137,8 @@ fun Book.post(item: Bill, editing: Boolean = false): JSONObject {
                         true
                     else item.data.opt("edited"),
             )
-    if (item.type != "还款") row.remove("statementID")
-    if (item.type != "转账" || item.from != prior?.from || item.to != prior.to)
-        row.remove("savingsFlow")
+    row.put("statementID", paymentLink(item, prior))
+    if (item.type != "转账" || item.reserve == 0L) row.remove("savingsFlow")
     val next = updatedRows(listOf(row) + rows.filterNot { it.id == item.id }.map { it.data })
     val creditKey = if (item.move) item.to else if (item.credit) item.from else ""
     if (creditKey.isNotEmpty() && !isCredit(creditKey) && !balances.has(creditKey)) {
@@ -272,7 +306,7 @@ fun Book.setRemoved(key: String, remove: Boolean): JSONObject {
     )
 }
 
-fun Book.goalChange(goal: String, key: String, delta: Long): JSONObject {
+fun Book.goalChange(goal: String, key: String, delta: Long, date: String = now()): JSONObject {
     val spec = goals.first { it.str("id") == goal }
     require(key in accounts && !isCredit(key) && delta != 0L)
     val total = goalSaved(goal)
@@ -294,7 +328,7 @@ fun Book.goalChange(goal: String, key: String, delta: Long): JSONObject {
             "goal" to goal,
             "account" to key,
             "delta" to delta,
-            "date" to now(),
+            "date" to date,
             "plan" to "",
             "reason" to "",
         )
@@ -391,37 +425,150 @@ fun Book.runDuePlans(at: String = now()): JSONObject? {
     )
 }
 
-data class Cycle(val end: LocalDate, val due: LocalDate, val amount: Long, val paid: Long) {
+data class Cycle(
+    val end: LocalDate,
+    val due: LocalDate,
+    val amount: Long,
+    val paid: Long,
+    val id: String = "auto:$end",
+    val purchases: List<String> = emptyList(),
+    val applied: Map<String, Long> = emptyMap(),
+) {
     val remaining
         get() = (amount - paid).coerceAtLeast(0)
 }
 
 fun YearMonth.dayClamped(n: Int) = atDay(n.coerceIn(1, lengthOfMonth()))
 
-fun Book.cycles(key: String, at: LocalDate = LocalDate.now()): List<Cycle> {
+private fun LocalDate.cycleEnd(close: Int): LocalDate {
+    val m = YearMonth.from(this)
+    return m.dayClamped(close).takeIf { it >= this } ?: m.plusMonths(1).dayClamped(close)
+}
+
+internal fun Book.paymentLink(item: Bill, prior: Bill?): String? {
+    if (item.type != "还款" || !isCredit(item.to)) return null
+    val rule = wallet.dict(item.to).dict("statement")
+    val same = prior?.type == "还款" && prior.to == item.to
+    val old = prior?.data?.str("statementID").orEmpty()
+    if (rule.flag("automatic")) {
+        if (
+            same &&
+                old.isNotBlank() &&
+                !old.startsWith("auto:") &&
+                rule.str("automaticSince").isNotBlank()
+        )
+            return old.takeIf { old != rule.str("id") || item.day >= rule.str("since") }
+        if (item.day < rule.str("automaticSince")) return null
+        val day = LocalDate.parse(item.day)
+        return cycles(item.to, day, prior?.id).firstOrNull { it.remaining > 0 }?.id
+            ?: "auto:${day.cycleEnd(rule.optInt("day"))}"
+    }
+    if (
+        same &&
+            (item.date == prior?.date || prior?.data?.str("origin") == "qianji" && old.isBlank())
+    )
+        return old.ifBlank { null }
+    return rule.str("id").takeIf {
+        it.isNotBlank() && rule.long("amount") > 0 && item.day >= rule.str("since")
+    }
+}
+
+private class CycleBuilder(val end: LocalDate, val due: LocalDate, val id: String = "auto:$end") {
+    var amount = 0L
+    var paid = 0L
+    val charges = mutableListOf<String>()
+    val payments = linkedMapOf<String, Long>()
+
+    fun apply(value: Long, row: Bill?): Long {
+        val taken = minOf(amount - paid, value)
+        if (taken > 0 && row != null) payments[row.id] = taken
+        paid += taken
+        return value - taken
+    }
+
+    fun build() = Cycle(end, due, amount, paid, id, charges.toList(), payments.toMap())
+}
+
+fun Book.cycles(
+    key: String,
+    at: LocalDate = LocalDate.now(),
+    exclude: String? = null,
+): List<Cycle> {
     val rule = wallet.dict(key).dict("statement")
     val closing = rule.optInt("day")
     val payment = rule.optInt("dueDay")
-    if (!rule.flag("automatic") || closing !in 1..31 || payment !in 1..31) return emptyList()
-    val charges = sortedMapOf<LocalDate, Long>()
-    var available = 0L
-    for (r in rows.asReversed()) {
-        val day = LocalDate.parse(r.day)
-        if (day > at || r.day < rule.str("automaticSince")) continue
-        val delta = r.flow(key)
+    val auto = rule.flag("automatic") && closing in 1..31 && payment in 1..31
+    val since = rule.str("automaticSince")
+    val prior = rule.strings("priorDayRows").toHashSet()
+    val history = accountRows[key].orEmpty().asReversed()
+    val periods = mutableListOf<CycleBuilder>()
+    val manual = rule.str("id")
+    val asOf = at.toString()
+    if (rule.has("due") && (!auto || rule.long("amount") > 0 && since.isNotEmpty())) {
+        val due = runCatching { LocalDate.parse(rule.str("due")) }.getOrNull()
+        if (due != null) {
+            val end =
+                runCatching { LocalDate.parse(if (auto) since else rule.str("since")) }
+                    .getOrDefault(minOf(due, at))
+            val bill = CycleBuilder(end, due, if (auto) "auto:manual:$manual" else manual)
+            bill.amount = rule.long("amount").coerceAtLeast(0)
+            if (manual.isNotBlank())
+                for (r in history) if (
+                    r.id != exclude &&
+                        r.type == "还款" &&
+                        r.to == key &&
+                        r.day <= asOf &&
+                        r.data.str("statementID") == manual
+                )
+                    bill.apply(r.flow(key).coerceAtLeast(0), r)
+            if (end <= at) periods += bill
+        }
+    }
+    if (!auto) return periods.map { it.build() }
+    val origins = mutableMapOf<String, CycleBuilder>()
+    var open: CycleBuilder? = null
+    var surplus = 0L
+    var first = 0
+    for (r in history) {
+        if (r.day > asOf) break
+        if (r.id == exclude || r.day < since || r.reserve != 0L) continue
+        if (r.day == since && (r.id in prior || r.data.str("localID") in prior)) continue
+        val pay = r.type == "还款" && r.to == key
+        val link = r.data.str("statementID")
+        if (pay && since.isNotBlank() && link.isNotEmpty() && !link.startsWith("auto:")) continue
+        var delta = r.flow(key)
         if (delta == 0L) continue
-        val month = YearMonth.from(day)
-        val end =
-            month.dayClamped(closing).takeIf { it >= day }
-                ?: month.plusMonths(1).dayClamped(closing)
-        if (delta < 0) charges[end] = (charges[end] ?: 0L) - delta else available += delta
+        val date = LocalDate.parse(r.day)
+        if (open == null || date > open.end) {
+            val end = date.cycleEnd(closing)
+            val month = YearMonth.from(end)
+            val due =
+                month.dayClamped(payment).takeIf { it > end }
+                    ?: month.plusMonths(1).dayClamped(payment)
+            open = CycleBuilder(end, due)
+            periods += open
+        }
+        if (!pay) open.charges += r.id
+        if (delta < 0) {
+            open.amount -= delta
+            surplus = open.apply(surplus, null)
+            if (r.type == "支出") {
+                origins[r.id] = open
+                if (r.data.str("localID").isNotBlank()) origins[r.data.str("localID")] = open
+            }
+        } else {
+            if (r.type == "退款" && r.ref.isNotBlank())
+                delta = origins[r.ref]?.apply(delta, null) ?: delta
+            while (delta > 0 && first < periods.size) {
+                val p = periods[first]
+                delta = p.apply(delta, r.takeIf { pay })
+                if (p == open || p.amount > p.paid) break
+                first++
+            }
+            surplus += delta
+        }
     }
-    return charges.map { (end, amount) ->
-        val month = YearMonth.from(end)
-        val due =
-            month.dayClamped(payment).takeIf { it > end } ?: month.plusMonths(1).dayClamped(payment)
-        val paid = available.coerceIn(0L, amount)
-        available -= paid
-        Cycle(end, due, amount, paid)
-    }
+    return periods
+        .filter { it.amount > 0 || it.charges.isNotEmpty() || it.payments.isNotEmpty() }
+        .map { it.build() }
 }

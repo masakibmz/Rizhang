@@ -1,0 +1,6 @@
+<resources>
+    <color name="widget_accent">#BC460D</color>
+    <color name="widget_ink">#182033</color>
+    <color name="widget_caption">#566176</color>
+    <color name="widget_bg">#F9FAFE</color>
+</resources>

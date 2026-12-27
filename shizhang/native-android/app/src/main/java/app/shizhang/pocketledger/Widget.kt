@@ -64,11 +64,30 @@ class TodayWidget : AppWidgetProvider() {
                     opts.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY) ==
                         android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
                 val hide = b.hidden || locked
-                val remote = RemoteViews(context.packageName, R.layout.today_widget)
+                val wide = width >= 280 && height >= 120
+                val remote =
+                    RemoteViews(
+                        context.packageName,
+                        if (wide) R.layout.today_widget_wide else R.layout.today_widget,
+                    )
                 remote.setTextViewText(R.id.widget_amount, money(daily, hide))
+                val hasBudget = !hide && b.budget > 0 && height >= 130
+                remote.setViewVisibility(
+                    R.id.widget_progress,
+                    if (hasBudget) View.VISIBLE else View.GONE,
+                )
+                if (hasBudget)
+                    remote.setProgressBar(
+                        R.id.widget_progress,
+                        100,
+                        (totals.budget * 100.0 / b.budget).toInt().coerceIn(0, 100),
+                        false,
+                    )
                 val budget =
                     if (!hide && b.budget > 0 && width >= 240)
-                        "   ·   剩余 " + money(b.budget - totals.budget)
+                        if (b.budget >= totals.budget)
+                            "   ·   剩余 " + money(b.budget - totals.budget)
+                        else "   ·   超支 " + money(totals.budget - b.budget)
                     else ""
                 remote.setTextViewText(
                     R.id.widget_month,
@@ -84,10 +103,12 @@ class TodayWidget : AppWidgetProvider() {
                     if (visible) View.VISIBLE else View.GONE,
                 )
                 val recent =
-                    if (hide || height < 185) ""
+                    if (hide || !wide && height < 185) ""
                     else
                         b.rows.take(3).joinToString("\n") {
-                            b.label(it).take(if (width < 220) 4 else 10) + "   " + money(it.amount)
+                            b.label(it).take(if (width < 220 || wide) 4 else 10) +
+                                "   " +
+                                money(it.amount)
                         }
                 remote.setTextViewText(R.id.widget_recent, recent)
                 remote.setViewVisibility(

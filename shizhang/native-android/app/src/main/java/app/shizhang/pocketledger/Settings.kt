@@ -41,6 +41,10 @@ fun SettingsScreen() {
     val b = bk
     var openPalette by remember { mutableStateOf(false) }
     var samples by remember { mutableStateOf(false) }
+    var sample by remember { mutableIntStateOf(-1) }
+    var hue by remember(b.raw.optInt("hue")) { mutableFloatStateOf(b.raw.optInt("hue") / 3.6f) }
+    val level = motion
+    val audio = LocalContext.current.getSystemService(android.media.AudioManager::class.java)
     var volume by
         remember(b.raw.optInt("effectVolume", 85)) {
             mutableFloatStateOf(b.raw.optInt("effectVolume", 85).toFloat())
@@ -145,35 +149,100 @@ fun SettingsScreen() {
                 T("动效", 16, pal.ink, Medium, Modifier.width(64.dp))
                 Segments(
                     listOf("标准", "精简", "关闭"),
-                    b.raw.optInt("androidMotion").coerceIn(0, 2),
+                    s.preferredMotion.coerceIn(0, 2),
                     Modifier.weight(1f),
                 ) {
-                    s.patch("androidMotion" to it)
+                    s.setMotion(it)
                 }
             }
             Line()
             Option("主题色与收支配色", if (openPalette) "收起" else "选择", "Palette") {
                 openPalette = !openPalette
             }
-            if (openPalette) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    (if (pal.dark) nights else accents).forEachIndexed { i, value ->
+            AnimatedVisibility(
+                openPalette,
+                enter =
+                    expandVertically(tween(level.ms(Motion.settle))) +
+                        fadeIn(tween(level.ms(Motion.fade))),
+                exit =
+                    shrinkVertically(tween(level.ms(Motion.focus))) +
+                        fadeOut(tween(level.ms(Motion.fade))),
+            ) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        (if (pal.dark) nights else accents).forEachIndexed { i, value ->
+                            Box(
+                                Modifier.size(27.dp)
+                                    .background(rgb(value), CircleShape)
+                                    .clip(CircleShape)
+                                    .hit("选择主题色") { s.patch("tint" to i) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (i == b.raw.optInt("tint"))
+                                    Glyph("Check", 18, if (pal.dark) rgb(0x11151d) else Color.White)
+                            }
+                        }
                         Box(
-                            Modifier.size(31.dp)
-                                .background(rgb(value), CircleShape)
+                            Modifier.size(27.dp)
                                 .clip(CircleShape)
-                                .hit("选择主题色") { s.patch("tint" to i) },
+                                .background(Color.hsv((hue * 3.6f).coerceIn(0f, 360f), .65f, .75f))
+                                .hit("自定义主题色") {
+                                    s.patch("tint" to 8, "hue" to (hue * 3.6f).roundToInt())
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (i == b.raw.optInt("tint"))
-                                Glyph("Check", 18, if (pal.dark) rgb(0x11151d) else Color.White)
+                            Glyph(
+                                if (b.raw.optInt("tint") == 8) "Check" else "Plus",
+                                17,
+                                Color.White,
+                            )
+                        }
+                    }
+                    if (b.raw.optInt("tint") == 8)
+                        Row(
+                            Modifier.padding(horizontal = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            T("色相", 15)
+                            Space()
+                            VolumeTrack(
+                                hue,
+                                { hue = it },
+                                Modifier.weight(1f),
+                                { s.patch("hue" to (it * 3.6f).roundToInt().coerceIn(0, 360)) },
+                                "色相",
+                            )
+                            Box(
+                                Modifier.size(24.dp)
+                                    .background(
+                                        Color.hsv((hue * 3.6f).coerceIn(0f, 360f), .7f, .75f),
+                                        CircleShape,
+                                    )
+                            )
+                        }
+                    Row(
+                        Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (reverse in listOf(false, true)) {
+                            val on = reverse == b.raw.flag("greenOut")
+                            Column(
+                                Modifier.weight(1f)
+                                    .clip(round(14))
+                                    .background(if (on) pal.soft else pal.paper)
+                                    .border(1.dp, if (on) pal.tint else pal.line, round(14))
+                                    .hit { s.patch("greenOut" to reverse) }
+                                    .padding(10.dp)
+                            ) {
+                                FitLabel("支出   −100", 14, if (on) pal.expense else pal.income, Semi)
+                                FitLabel("收入   +100", 14, if (on) pal.income else pal.expense, Semi)
+                            }
                         }
                     }
                 }
-                Toggle("绿支出，红收入", b.raw.flag("greenOut")) { s.patch("greenOut" to it) }
             }
         }
         Gap()
@@ -214,20 +283,34 @@ fun SettingsScreen() {
             }
             Option("试听", "仅手动播放", "Volume2") { samples = !samples }
             if (samples)
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                    listOf("记账", "存钱", "卡片", "移除").forEachIndexed { i, label ->
-                        T(
-                            label,
-                            14,
-                            pal.tint,
-                            Semi,
-                            Modifier.weight(1f)
-                                .clip(round(14))
-                                .hit { s.sounds.play(i, b, true) }
-                                .padding(12.dp),
-                            TextAlign.Center,
-                        )
+                Column {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                        listOf("记账", "存钱", "卡片", "移除").forEachIndexed { i, label ->
+                            T(
+                                label,
+                                14,
+                                pal.tint,
+                                Semi,
+                                Modifier.weight(1f)
+                                    .clip(round(14))
+                                    .background(if (sample == i) pal.soft else Color.Transparent)
+                                    .hit {
+                                        sample = i
+                                        s.sounds.play(i, b, true)
+                                    }
+                                    .padding(12.dp),
+                                TextAlign.Center,
+                            )
+                        }
                     }
+                    Hint(
+                        when {
+                            audio?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0 ->
+                                "媒体音量为 0，请用手机音量键调高"
+                            b.muted -> "自动音效已关闭，仍可手动试听"
+                            else -> "音效使用当前媒体输出，记账和翻卡时自动播放"
+                        }
+                    )
                 }
         }
         Hint("账本默认保存在本机，卸载或换机前请逐本导出完整备份。")
@@ -248,7 +331,7 @@ fun BooksScreen() {
     SheetPage("我的账本") {
         s.books.forEach { info ->
             val current = info.id == s.active
-            CardBox {
+            CardBox(if (current) Modifier.border(1.dp, pal.tint, round(22)) else Modifier) {
                 Row(
                     Modifier.fillMaxWidth()
                         .height(74.dp)
@@ -289,41 +372,75 @@ fun BooksScreen() {
 fun OverviewScreen() {
     val b = bk
     val s = rz
-    SheetPage("账本概览") {
-        val totals = b.rows.sumBills()
-        CardBox {
-            Option("记账天数", "${b.days.size} 天")
-            Line()
-            Option("流水", "${b.rows.size} 笔") { s.open("list", item = ListFilter("全部账单")) }
-            Line()
-            MoneyOption("总支出", money(totals.expense, b.hidden))
-            Line()
-            MoneyOption("总收入", money(totals.income, b.hidden))
-            Line()
-            MoneyOption("净收支", money(totals.net, b.hidden))
+    var mode by rememberPage("section") { mutableIntStateOf(0) }
+    val sections = listOf("概览", "分类", "按月", "账户")
+    val grouping =
+        remember(mode, b) {
+            when (mode) {
+                1 ->
+                    b.rows
+                        .groupBy { it.category.ifBlank { it.type } }
+                        .entries
+                        .sortedByDescending { it.value.size }
+                        .map { it.key to it.value }
+                2 -> b.months.toSortedMap(reverseOrder()).toList()
+                3 ->
+                    b.accountRows.entries.map { it.key to it.value } +
+                        listOf("未指定账户" to b.rows.filter { it.from.isBlank() })
+                else -> b.rows.groupBy { it.type }.toList()
+            }
         }
-        Gap()
-        Section("分类")
-        CardBox {
-            b.rows
-                .groupBy { it.category.ifBlank { it.type } }
-                .entries
-                .sortedByDescending { it.value.size }
-                .forEachIndexed { i, (key, list) ->
-                    if (i > 0) Line()
-                    Option(key, "${list.size} 笔") {
-                        s.open(
-                            "list",
-                            item =
-                                ListFilter(
-                                    key,
-                                    list.map { it.id }.toSet(),
-                                    parent = key,
-                                    income = list.first().kind == "收入",
-                                ),
-                        )
+    Column(Modifier.fillMaxSize()) {
+        SheetHeader("账本概览")
+        Segments(sections, mode, Modifier.padding(horizontal = 18.dp).fillMaxWidth()) { mode = it }
+        key(mode) {
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (mode == 0)
+                    item {
+                        val total = remember(b) { b.rows.sumBills() }
+                        CardBox {
+                            Option("记账天数", "${b.days.size} 天")
+                            Option("流水", "${b.rows.size} 笔") {
+                                s.open("list", item = ListFilter("全部账单"))
+                            }
+                            MoneyOption("总支出", money(total.expense, b.hidden))
+                            MoneyOption("总收入", money(total.income, b.hidden))
+                            MoneyOption("净收支", money(total.net, b.hidden))
+                        }
+                    }
+                items(grouping) { (k, list) ->
+                    val title = if (mode == 3) b.accountName(k) else k
+                    CardBox(
+                        Modifier.hit {
+                            s.showList(
+                                title,
+                                list,
+                                if (mode == 1) k else "",
+                                list.firstOrNull()?.kind == "收入",
+                            )
+                        }
+                    ) {
+                        Option(title, "${list.size} 笔")
+                        if (mode == 2) {
+                            val sum = remember(list) { list.sumBills() }
+                            Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                                Amount(sum.expense, 16, pal.expense, Modifier.weight(1f))
+                                Amount(
+                                    sum.income,
+                                    16,
+                                    pal.income,
+                                    Modifier.weight(1f),
+                                    TextAlign.End,
+                                )
+                            }
+                        }
                     }
                 }
+            }
         }
     }
 }

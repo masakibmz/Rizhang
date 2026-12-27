@@ -72,7 +72,9 @@ fun ReportScreen() {
     var bars by rememberSaveable { mutableStateOf(false) }
     var income by rememberSaveable { mutableStateOf(false) }
     var focus by rememberSaveable { mutableStateOf("") }
-    val ym = YearMonth.from(s.day)
+    var cursor by rememberSaveable(s.day) { mutableStateOf(s.day.toString()) }
+    val reportDay = LocalDate.parse(cursor)
+    val ym = YearMonth.from(reportDay)
     val period = if (annual) ym.year.toString() else ym.toString()
     val rows = remember(b, period) { b.period(period) }
     val totals = remember(rows) { rows.sumBills() }
@@ -88,14 +90,18 @@ fun ReportScreen() {
     val scroll = rememberScrollState()
     val kindColor = if (income) c.income else c.expense
     fun move(step: Int) {
-        s.day = if (annual) s.day.plusYears(step.toLong()) else s.day.plusMonths(step.toLong())
+        cursor =
+            (if (annual) reportDay.plusYears(step.toLong())
+                else reportDay.plusMonths(step.toLong()))
+                .toString()
     }
     Column(Modifier.fillMaxSize().swipePeriod(period, ::move)) {
         Header(
             title,
             yearOnly = annual,
+            shownDay = reportDay,
             onDate = {
-                s.day = it
+                cursor = it.toString()
                 focus = ""
             },
         )
@@ -110,7 +116,7 @@ fun ReportScreen() {
                 c.tint,
                 Semi,
                 Modifier.width(40.dp)
-                    .hit { s.day = LocalDate.now() }
+                    .hit { cursor = today() }
                     .padding(horizontal = 4.dp, vertical = 9.dp),
                 TextAlign.Center,
             )
@@ -118,7 +124,6 @@ fun ReportScreen() {
             Space(5)
             Segments(listOf("按月", "按年"), if (annual) 1 else 0, Modifier.weight(1f)) {
                 annual = it == 1
-                focus = ""
             }
             Space(10)
             Segments(
@@ -133,127 +138,20 @@ fun ReportScreen() {
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp)
         ) {
-            Crossfade(
+            ReportGraph(
+                ym,
+                annual,
+                income,
                 bars,
-                animationSpec = tween(if (b.raw.optInt("androidMotion") == 2) 0 else 310),
-                label = "统计图",
-            ) { columns ->
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val h = minOf(300.dp, maxWidth * .80f)
-                    if (columns) BarChart(ym, annual, income, focus, h)
-                    else {
-                        val active = parts.filter { it.cents > 0 }
-                        var progress by remember { mutableFloatStateOf(1f) }
-                        var lastChart by rememberSaveable { mutableStateOf("") }
-                        LaunchedEffect(period, income) {
-                            if (lastChart == "$period/$income") return@LaunchedEffect
-                            lastChart = "$period/$income"
-                            progress = if (b.raw.optInt("androidMotion") == 2) 1f else 0f
-                            if (progress == 0f)
-                                animate(0f, 1f, animationSpec = tween(420)) { v, _ -> progress = v }
-                        }
-                        val current =
-                            selected?.cents ?: if (income) totals.income else totals.expense
-                        Box(
-                            Modifier.fillMaxWidth().height(h),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Canvas(
-                                Modifier.fillMaxSize().pointerInput(parts, focus) {
-                                    detectTapGestures { point ->
-                                        val delta =
-                                            point - Offset(size.width / 2f, size.height / 2f)
-                                        val dist = delta.getDistance()
-                                        if (
-                                            dist in size.height * .27f..size.height * .49f &&
-                                                total > 0
-                                        ) {
-                                            var fraction =
-                                                ((atan2(delta.y, delta.x) * 180f / PI + 450) %
-                                                    360) / 360
-                                            val hit =
-                                                active.firstOrNull {
-                                                    fraction -= it.cents.toDouble() / total
-                                                    fraction <= 0
-                                                }
-                                            focus =
-                                                if (focus == hit?.name) "" else hit?.name.orEmpty()
-                                        } else focus = ""
-                                    }
-                                }
-                            ) {
-                                val d = size.height * .73f
-                                val band = size.height * .132f
-                                val start = Offset((size.width - d) / 2, (size.height - d) / 2)
-                                drawCircle(c.line.copy(alpha = .13f), d / 2, style = Stroke(band))
-                                var angle = -90f
-                                for (piece in active) {
-                                    val sweep = 360f * piece.cents / total * progress
-                                    val gap = if (active.size > 1) minOf(1.4f, sweep * .09f) else 0f
-                                    val emphasis = selected == null || selected == piece
-                                    drawArc(
-                                        piece.color.copy(alpha = if (emphasis) 1f else .28f),
-                                        angle + gap / 2,
-                                        (sweep - gap).coerceAtLeast(0f),
-                                        false,
-                                        start,
-                                        Size(d, d),
-                                        style =
-                                            Stroke(if (selected == piece) band * 1.15f else band),
-                                    )
-                                    angle += sweep
-                                }
-                            }
-                            Column(
-                                Modifier.width(h * .54f)
-                                    .hit {
-                                        s.showList(
-                                            selected?.name ?: "$key$o",
-                                            filtered,
-                                            selected?.name.orEmpty(),
-                                            income,
-                                        )
-                                    }
-                                    .padding(vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                T(selected?.name ?: "$key$o", 14, c.muted, Medium)
-                                Gap(5)
-                                Amount(
-                                    current,
-                                    25,
-                                    if (active.isEmpty()) c.ink else kindColor,
-                                    align = TextAlign.Center,
-                                )
-                                Gap(5)
-                                val percent =
-                                    if (selected != null && total > 0 && !b.hidden)
-                                        String.format(
-                                            Locale.ROOT,
-                                            "%.1f%% · ",
-                                            current * 100.0 / total,
-                                        )
-                                    else ""
-                                T(
-                                    if (filtered.isEmpty()) "暂无记录"
-                                    else percent + "${filtered.size} 笔",
-                                    13,
-                                    c.muted,
-                                )
-                            }
-                            if (selected != null)
-                                IconTap(
-                                    "CircleX",
-                                    "清除选择",
-                                    Modifier.align(Alignment.BottomEnd),
-                                    ink = c.muted,
-                                ) {
-                                    focus = ""
-                                }
-                        }
-                    }
-                }
+                parts,
+                focus,
+                if (income) totals.income else totals.expense,
+                { cursor = it.dayClamped(reportDay.dayOfMonth).toString() },
+                { focus = it },
+            ) {
+                s.showList(selected?.name ?: "$key$o", filtered, selected?.name.orEmpty(), income)
             }
+            Gap(11)
             CardBox(fill = c.soft) {
                 Row(Modifier.padding(5.dp)) {
                     val values = listOf(totals.expense, totals.income, totals.net)
@@ -284,21 +182,29 @@ fun ReportScreen() {
                             val delta =
                                 values[i] -
                                     (if (i == 0) before?.expense else before?.income).orZero()
-                            FitLabel(
-                                name +
-                                    if (before != null && i < 2 && rows.isNotEmpty() && !b.hidden)
-                                        when {
-                                            delta > 0 -> " ▲"
-                                            delta < 0 -> " ▼"
-                                            else -> " · 持平"
-                                        }
-                                    else "",
-                                13,
-                                c.muted,
-                                Medium,
-                            )
+                            Row(
+                                Modifier.height(21.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                FitLabel(name, 13, c.muted, Medium)
+                                if (before != null && i < 2 && rows.isNotEmpty() && !b.hidden) {
+                                    Space(4)
+                                    val ink =
+                                        if (delta == 0L) c.muted
+                                        else if (delta > 0) c.income else c.expense
+                                    AmountText(
+                                        if (delta == 0L) "持平"
+                                        else (if (delta < 0) "▼ " else "▲ ") + compact(abs(delta)),
+                                        11,
+                                        ink,
+                                        Medium,
+                                        Modifier.background(ink.copy(.1f), round(7))
+                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
                             Gap(3)
-                            Amount(values[i], 16, color, align = TextAlign.Center)
+                            RollingAmount(values[i], 16, color, center = true)
                         }
                     }
                 }
@@ -315,7 +221,7 @@ fun ReportScreen() {
                                 c.muted,
                                 modifier = Modifier.weight(1f),
                             )
-                            Amount(abs(left), 17, if (left < 0) c.red else c.ink)
+                            RollingAmount(abs(left), 17, if (left < 0) c.red else c.ink)
                         }
                         if (!b.hidden) {
                             Gap(9)
@@ -325,7 +231,8 @@ fun ReportScreen() {
                 }
                 Gap(6)
             }
-            Section("${o}分类", "收支趋势  ›") {
+            val level = motion
+            Section(selected?.let { it.name + "明细" } ?: "${o}分类", "收支趋势  ›") {
                 s.open(
                     "trend",
                     item =
@@ -336,47 +243,68 @@ fun ReportScreen() {
                         ),
                 )
             }
-            CardBox {
-                if (parts.isEmpty()) Placeholder("本期暂无$o", "记账后可在这里查看分类占比", "ChartPie")
-                for (part in parts) {
-                    val percent =
-                        if (total > 0 && part.cents > 0) part.cents.toFloat() / total else 0f
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .hit { focus = if (focus == part.name) "" else part.name }
-                            .background(if (selected == part) c.soft else Color.Transparent)
-                            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Tile(part.name, 37)
-                        Space(11)
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                T(
-                                    b.categoryName(o, "", part.name),
-                                    16,
-                                    c.ink,
-                                    Semi,
-                                    Modifier.weight(1f),
-                                )
-                                if (!b.hidden)
+            AnimatedVisibility(
+                selected == null,
+                enter =
+                    fadeIn(tween(level.ms(Motion.focus))) +
+                        expandVertically(tween(level.ms(Motion.focus))),
+                exit =
+                    fadeOut(tween(level.ms(Motion.focus))) +
+                        shrinkVertically(tween(level.ms(Motion.focus))),
+            ) {
+                CardBox {
+                    if (parts.isEmpty()) Placeholder("本期暂无$o", "记账后可在这里查看分类占比", "ChartPie")
+                    for (part in parts) {
+                        val percent =
+                            if (total > 0 && part.cents > 0) part.cents.toFloat() / total else 0f
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .hit { focus = if (focus == part.name) "" else part.name }
+                                .background(if (selected == part) c.soft else Color.Transparent)
+                                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Tile(part.name, 37)
+                            Space(11)
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     T(
-                                        String.format(Locale.ROOT, "%.1f%%", percent * 100),
-                                        12,
-                                        c.muted,
+                                        b.categoryName(o, "", part.name),
+                                        16,
+                                        c.ink,
+                                        Semi,
+                                        Modifier.weight(1f),
                                     )
+                                    if (!b.hidden)
+                                        T(
+                                            String.format(Locale.ROOT, "%.1f%%", percent * 100),
+                                            12,
+                                            c.muted,
+                                        )
+                                }
+                                Gap(5)
+                                if (!b.hidden) Progress(part.cents, total, part.color)
                             }
-                            Gap(5)
-                            if (!b.hidden) Progress(part.cents, total, part.color)
-                        }
-                        Space(10)
-                        Amount(part.cents, 16, kindColor, Modifier.weight(1.1f), TextAlign.End)
-                        IconTap("ChevronRight", "查看${part.name}明细", ink = c.muted, size = 17) {
-                            s.showList(part.name, part.bills, part.name, income)
+                            Space(10)
+                            Amount(part.cents, 16, kindColor, Modifier.weight(1.1f), TextAlign.End)
+                            IconTap("ChevronRight", "查看${part.name}明细", ink = c.muted, size = 17) {
+                                s.showList(part.name, part.bills, part.name, income)
+                            }
                         }
                     }
                 }
             }
+            if (selected != null)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FitLabel(
+                        "全部分类",
+                        15,
+                        pal.tint,
+                        Medium,
+                        Modifier.weight(1f).hit { focus = "" }.padding(12.dp),
+                    )
+                    RollingAmount(selected.cents, 17, kindColor)
+                }
             Gap()
             Section(selected?.name ?: "本期明细", "全部 ${filtered.size} 笔  ›") {
                 s.showList(title, filtered, selected?.name.orEmpty(), income)
@@ -393,120 +321,6 @@ fun ReportScreen() {
 }
 
 private fun Long?.orZero() = this ?: 0L
-
-@Composable
-private fun BarChart(ym: YearMonth, annual: Boolean, income: Boolean, focus: String, height: Dp) {
-    val s = rz
-    val b = bk
-    val c = pal
-    val periods =
-        remember(ym, annual) {
-            if (annual) (1..12).map { YearMonth.of(ym.year, it) }
-            else (5 downTo 0).map { ym.minusMonths(it.toLong()) }
-        }
-    val groups =
-        remember(periods, b, income, focus) {
-            periods.map { p ->
-                s.groups(b.period(p.toString()), income).filter {
-                    focus.isEmpty() || it.name == focus
-                }
-            }
-        }
-    val numbers = groups.map { it.sumOf { g -> g.cents } }
-    val max = numbers.maxOfOrNull { abs(it) }?.coerceAtLeast(1) ?: 1L
-    var cursor by rememberSaveable(ym, annual) { mutableStateOf(ym.toString()) }
-    val selected =
-        periods.indexOfFirst { it.toString() == cursor }.takeIf { it >= 0 } ?: periods.indexOf(ym)
-    val graphH = height - 74.dp
-    var growth by remember { mutableFloatStateOf(1f) }
-    var lastBars by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(groups) {
-        val chart = "$ym/$annual/$income/$focus"
-        if (lastBars == chart) return@LaunchedEffect
-        lastBars = chart
-        if (b.raw.optInt("androidMotion") == 2) growth = 1f
-        else animate(0f, 1f, animationSpec = tween(300)) { v, _ -> growth = v }
-    }
-    Column(Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(if (annual) "${ym.year}年" else "近六个月", 16, c.ink, Semi, Modifier.weight(1f))
-            T(
-                "${periods[selected].monthValue}月 · " +
-                    focus.ifBlank { if (income) "收入" else "支出" } +
-                    "  ",
-                13,
-                c.muted,
-                modifier = Modifier.weight(1f, false),
-            )
-            Amount(numbers[selected], 15)
-        }
-        Row(
-            Modifier.fillMaxWidth().weight(1f).pointerInput(periods) {
-                detectHorizontalDragGestures { change, _ ->
-                    val index =
-                        (change.position.x / size.width.coerceAtLeast(1) * periods.size)
-                            .toInt()
-                            .coerceIn(periods.indices)
-                    cursor = periods[index].toString()
-                    change.consume()
-                }
-            }
-        ) {
-            periods.forEachIndexed { index, period ->
-                val n = numbers[index]
-                val fraction = abs(n.toFloat()) / max
-                val segments = groups[index].filter { it.cents > 0 }
-                val total = segments.sumOf { it.cents }.coerceAtLeast(1)
-                val active = selected == index
-                Column(
-                    Modifier.weight(1f)
-                        .fillMaxHeight()
-                        .clip(round(8))
-                        .background(if (active) c.soft else Color.Transparent)
-                        .hit {
-                            if (selected == index)
-                                s.showList(
-                                    period.toString(),
-                                    groups[index].flatMap { it.bills },
-                                    focus,
-                                    income,
-                                )
-                            else cursor = period.toString()
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
-                    if (!b.hidden && n != 0L)
-                        AmountText(compact(n), if (annual) 9 else 11, c.ink, Semi)
-                    Gap(5)
-                    Box(
-                        Modifier.fillMaxWidth(.52f)
-                            .height(maxOf(2.dp, (graphH - 20.dp) * fraction * growth))
-                            .clip(round(6))
-                            .background(if (n < 0) c.red else c.line)
-                    ) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            var y = size.height
-                            for (piece in segments) {
-                                val h = size.height * piece.cents / total
-                                drawRect(piece.color, Offset(0f, y - h), Size(size.width, h))
-                                y -= h
-                            }
-                        }
-                    }
-                    Gap(7)
-                    T(
-                        "${period.monthValue}月",
-                        if (annual) 10 else 12,
-                        if (active) c.tint else c.muted,
-                        Medium,
-                    )
-                    Gap(7)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun CategoryTrend(filter: ListFilter?) {
@@ -559,6 +373,7 @@ fun CategoryTrend(filter: ListFilter?) {
                     else b.categoryName(kind, if (second) category else "", it)
                 },
                 mark = { it },
+                tiles = true,
             ) {
                 if (second) child = it
                 else {
@@ -711,8 +526,10 @@ fun WorthHistory(account: String) {
     val points =
         remember(account, range, b) { b.worthSeries(account, listOf(30, 90, 365, 0)[range]) }
     var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
-    val low = points.minOf { it.second }
-    val high = points.maxOf { it.second }
+    val low = remember(points) { points.minOf { it.second } }
+    val high = remember(points) { points.maxOf { it.second } }
+    val view = LocalView.current
+    LaunchedEffect(selected) { view.pulse() }
     val current = points[selected]
     val involved =
         if (account == "") b.accounts.filter { b.balance(it) != null && it !in b.excluded }
@@ -732,7 +549,14 @@ fun WorthHistory(account: String) {
         CardBox {
             Column(Modifier.padding(16.dp)) {
                 T(current.first.toString(), 14, c.muted)
-                Amount(current.second, 31)
+                RollingAmount(current.second, 36, duration = Motion.tap)
+                val diff = current.second - points.first().second
+                AmountText(
+                    "较期初  " + (if (diff > 0) "+" else "") + money(diff),
+                    14,
+                    if (diff >= 0) c.income else c.expense,
+                    Medium,
+                )
                 Gap()
                 Box(Modifier.fillMaxWidth().height(246.dp)) {
                     Column(
@@ -746,9 +570,62 @@ fun WorthHistory(account: String) {
                             Medium,
                         )
                     }
+                    val trace =
+                        remember(points, low, high, c) {
+                            Modifier.drawWithCache {
+                                fun spot(i: Int) =
+                                    Offset(
+                                        size.width * i / points.lastIndex,
+                                        if (high == low) size.height / 2
+                                        else
+                                            size.height * (high - points[i].second).toFloat() /
+                                                (high - low),
+                                    )
+                                val path = Path()
+                                var previous = spot(0)
+                                path.moveTo(previous.x, previous.y)
+                                for (i in 1..points.lastIndex) {
+                                    if (
+                                        i < points.lastIndex &&
+                                            points[i].second == points[i - 1].second
+                                    )
+                                        continue
+                                    val p = spot(i)
+                                    path.lineTo(p.x, previous.y)
+                                    path.lineTo(p.x, p.y)
+                                    previous = p
+                                }
+                                val fill =
+                                    Path().apply {
+                                        addPath(path)
+                                        lineTo(size.width, size.height)
+                                        lineTo(0f, size.height)
+                                        close()
+                                    }
+                                val brush =
+                                    Brush.verticalGradient(
+                                        listOf(c.tint.copy(.20f), c.tint.copy(.01f))
+                                    )
+                                onDrawBehind {
+                                    for (i in 0..4) drawLine(
+                                        c.line,
+                                        Offset(0f, size.height * i / 4),
+                                        Offset(size.width, size.height * i / 4),
+                                        .7.dp.toPx(),
+                                    )
+                                    drawPath(fill, brush)
+                                    drawPath(
+                                        path,
+                                        c.tint,
+                                        style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round),
+                                    )
+                                }
+                            }
+                        }
                     Canvas(
                         Modifier.fillMaxSize()
                             .padding(start = 70.dp, top = 8.dp, end = 5.dp, bottom = 8.dp)
+                            .then(trace)
                             .pointerInput(points) {
                                 detectTapGestures {
                                     selected =
@@ -775,32 +652,6 @@ fun WorthHistory(account: String) {
                                 else
                                     size.height * (high - points[i].second).toFloat() / (high - low),
                             )
-                        for (i in 0..4) drawLine(
-                            c.line,
-                            Offset(0f, size.height * i / 4),
-                            Offset(size.width, size.height * i / 4),
-                            1.dp.toPx(),
-                        )
-                        val path = Path()
-                        val every = maxOf(1, points.size / 1200)
-                        for (i in points.indices step every) {
-                            val p = point(i)
-                            if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
-                        }
-                        val end = point(points.lastIndex)
-                        path.lineTo(end.x, end.y)
-                        drawPath(
-                            path,
-                            c.tint,
-                            style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round),
-                        )
-                        path.lineTo(size.width, size.height)
-                        path.lineTo(0f, size.height)
-                        path.close()
-                        drawPath(
-                            path,
-                            Brush.verticalGradient(listOf(c.tint.copy(.20f), c.tint.copy(.01f))),
-                        )
                         val p = point(selected)
                         drawLine(
                             c.tint.copy(.5f),
@@ -815,6 +666,17 @@ fun WorthHistory(account: String) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     T(points.first().first.toString(), 11, c.muted)
                     T(points.last().first.toString(), 11, c.muted)
+                }
+                Gap()
+                Row {
+                    Column(Modifier.weight(1f)) {
+                        T("区间最低", 13, c.muted)
+                        Amount(low, 17)
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                        T("区间最高", 13, c.muted)
+                        Amount(high, 17)
+                    }
                 }
             }
         }

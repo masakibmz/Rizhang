@@ -17,7 +17,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -50,7 +49,7 @@ class Palette(val dark: Boolean, b: Book) {
                 Color.hsv(
                     b.raw.optInt("hue").coerceIn(0, 360).toFloat(),
                     if (dark) .32f else .81f,
-                    if (dark) 1f else .72f,
+                    if (dark) 1f else .43f,
                 )
             else rgb((if (dark) nights else accents).getOrElse(i) { accents.first() })
         }
@@ -80,7 +79,7 @@ val pal: Palette
 val bk: Book
     @Composable get() = rz.book
 
-fun round(n: Int) = RoundedCornerShape(n.dp)
+fun round(n: Int) = ContinuousCorner(n)
 
 val Medium = FontWeight.Medium
 val Semi = FontWeight.SemiBold
@@ -181,14 +180,27 @@ fun Tile(name: String, size: Int = 39, fallback: String = "", modifier: Modifier
             .size(size.dp)
             .clip(radius)
             .background(
-                if (asset == null) pal.soft
+                if (asset == null && name.isNotBlank())
+                    rgb(accents[Math.floorMod(name.hashCode(), accents.size)])
+                else if (asset == null) pal.soft
                 else if (asset.startsWith("bm")) Color.White else Color.Transparent
             ),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null)
             Image(bitmap, null, Modifier.fillMaxSize(if (asset!!.startsWith("bm")) .87f else 1f))
-        else if (name.isNotBlank()) T(name.take(1), (size * .46).toInt(), pal.tint, Bold)
+        else if (name.isNotBlank())
+            Glyph(
+                when {
+                    name.contains("车") -> "ArrowRightLeft"
+                    name.contains("餐") -> "Utensils"
+                    name.contains("费") -> "ReceiptText"
+                    name.contains("卡") -> "CreditCard"
+                    else -> "Tag"
+                },
+                (size * .56f).roundToInt(),
+                Color.White,
+            )
         else Glyph("Wallet", (size * .56).toInt(), pal.tint)
     }
 }
@@ -198,11 +210,12 @@ fun Modifier.hit(
     label: String? = null,
     enabled: Boolean = true,
     vibrate: Boolean = true,
+    pulse: Pulse = Pulse.Select,
     click: () -> Unit,
 ): Modifier {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     return this.clickable(enabled = enabled, onClickLabel = label, role = Role.Button) {
-        if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (vibrate) view.pulse(pulse)
         click()
     }
 }
@@ -218,7 +231,11 @@ fun IconTap(
     click: () -> Unit,
 ) {
     Box(
-        modifier.size(44.dp).clip(CircleShape).background(fill).hit(label, click = click),
+        modifier
+            .size(Design.action)
+            .clip(CircleShape)
+            .background(fill)
+            .hit(label, pulse = Pulse.Light, click = click),
         contentAlignment = Alignment.Center,
     ) {
         Glyph(name, size, ink, description = label)
@@ -229,7 +246,7 @@ fun IconTap(
 fun CardBox(
     modifier: Modifier = Modifier,
     fill: Color = pal.paper,
-    radius: Int = 22,
+    radius: Int = Design.card,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -237,14 +254,16 @@ fun CardBox(
             .fillMaxWidth()
             .clip(round(radius))
             .background(fill)
-            .border(.6.dp, pal.line, round(radius)),
+            .border(Design.stroke, pal.line, round(radius)),
         content = content,
     )
 }
 
 @Composable
 fun Line(inset: Int = 16) {
-    Box(Modifier.fillMaxWidth().padding(start = inset.dp).height(.6.dp).background(pal.line))
+    Box(
+        Modifier.fillMaxWidth().padding(start = inset.dp).height(Design.stroke).background(pal.line)
+    )
 }
 
 @Composable
@@ -304,7 +323,7 @@ fun Option(
     Row(
         Modifier.fillMaxWidth()
             .then(if (click != null) Modifier.hit { click() } else Modifier)
-            .heightIn(min = 56.dp)
+            .heightIn(min = Design.form)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -337,8 +356,12 @@ fun Option(
 fun Toggle(title: String, checked: Boolean, subtitle: String = "", onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
+            .semantics {
+                role = Role.Switch
+                stateDescription = if (checked) "已开" else "已关"
+            }
             .hit { onChange(!checked) }
-            .heightIn(min = 56.dp)
+            .heightIn(min = Design.form)
             .padding(horizontal = 16.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -347,20 +370,7 @@ fun Toggle(title: String, checked: Boolean, subtitle: String = "", onChange: (Bo
             if (subtitle.isNotEmpty()) T(subtitle, 12, pal.muted, lines = 3)
         }
         Space()
-        val progress by animateFloatAsState(if (checked) 1f else 0f, label = "开关")
-        Box(
-            Modifier.semantics { stateDescription = if (checked) "已开" else "已关" }
-                .size(50.dp, 30.dp)
-                .clip(CircleShape)
-                .background(lerp(pal.muted.copy(alpha = .22f), pal.tint, progress))
-        ) {
-            Box(
-                Modifier.offset { IntOffset((2 + progress * 20).dp.roundToPx(), 2.dp.roundToPx()) }
-                    .size(26.dp)
-                    .shadow(2.dp, CircleShape)
-                    .background(Color.White, CircleShape)
-            )
-        }
+        SwitchTrack(checked, onChange)
     }
 }
 
@@ -400,7 +410,7 @@ fun Segments(
     set: (Int) -> Unit,
 ) {
     val theme = pal
-    val x by animateFloatAsState(selected.toFloat(), spring(stiffness = 600f), label = "选择")
+    val x by animateFloatAsState(selected.toFloat(), tween(motion.ms(Motion.focus)), label = "选择")
     BoxWithConstraints(
         modifier
             .height(36.dp)
