@@ -125,7 +125,7 @@ fun Book.post(item: Bill, editing: Boolean = false): JSONObject {
     }
     val returns = refunded(item.id)
     require(returns == 0L || (item.type == "支出" && item.amount >= returns)) { "已有退款，请先核对原支出" }
-    require(item.from !in removed && item.to !in removed) { "所选账户已删除" }
+    require(!unavailable(item.from) && !unavailable(item.to)) { "所选账户已删除" }
     checkFunds(prior, item)
     val row =
         item
@@ -207,6 +207,29 @@ fun Book.markPending(r: Bill): JSONObject {
     )
 }
 
+// An old account keeps its ledger key. A replacement only shares the
+// display title, including when that title was the old key itself.
+internal fun Book.freshAccountKey(title: String): String {
+    var key = title
+    var n = 1
+    val taken = allAccounts.toSet() + accounts.map(::accountName)
+    while (key in taken || purged.has(key)) key = "$title（${++n}）"
+    return key
+}
+
+internal fun Book.restoredTitle(key: String): String {
+    val used = accounts.map(::accountName).toSet()
+    val base = accountName(key)
+    if (base !in used) return base
+    var n = 1
+    while (true) {
+        val tail = if (n == 1) "（已恢复）" else "（已恢复$n）"
+        val next = base.take(40 - tail.length).trimEnd() + tail
+        if (next !in used) return next
+        n++
+    }
+}
+
 fun Book.saveAccount(
     id: String?,
     title: String,
@@ -214,15 +237,15 @@ fun Book.saveAccount(
     actual: Long?,
 ): JSONObject {
     val name = title.trim()
-    val key = id ?: name
+    val key = id ?: freshAccountKey(name)
     require(
         name.length in 1..40 &&
             name.isNotBlank() &&
-            allAccounts.none { it != id && (it == name || accountName(it) == name) }
+            accounts.none { it != id && accountName(it) == name }
     ) {
         "请填写不重复的账户名称"
     }
-    require(id == null || key in allAccounts)
+    require(id == null || key in accounts)
     val credit = definition.optInt("type") in listOf(2, 4)
     val stored = wallet.dict(key)
     val protectAmount = hidden && id != null && balance(key) != null
@@ -287,6 +310,7 @@ fun Book.calibrate(key: String, actual: Long): JSONObject {
 }
 
 fun Book.setRemoved(key: String, remove: Boolean): JSONObject {
+    require(if (remove) key in accounts else key in removed) { "账户已变化，请重新选择" }
     require(
         !remove ||
             ((held[key] ?: 0L) == 0L && (retained[key] ?: 0L) == 0L && (earmarked[key] ?: 0L) == 0L)
@@ -299,10 +323,38 @@ fun Book.setRemoved(key: String, remove: Boolean): JSONObject {
                 it.patched("enabled" to false, "reason" to "来源账户已删除")
             else it
         }
+    val restored = if (remove) wallet else {
+        val label = restoredTitle(key)
+        val spec = wallet.dict(key).patched("label" to label.takeUnless { it == key })
+        wallet.patched(key to spec)
+    }
     return raw.patched(
+        "wallet" to restored,
         "removedAccounts" to (if (remove) removed + key else removed - key).array(),
         "account" to if (remove && defaultAccount == key) "" else raw.str("account"),
         "savingPlans" to plansNow.array(),
+    )
+}
+
+internal fun Book.purgeRemovedAccount(key: String): JSONObject {
+    require(key in removed && !purged.has(key)) { "该账户已恢复或删除" }
+    require(listOf(held, retained, earmarked).all { (it[key] ?: 0L) == 0L }) {
+        "该账户仍有关联的留存金额，请先恢复账户并取回留存"
+    }
+    val referenced = key in accountRows || key in setOf("微信支付", "支付宝", "招商银行", "现金") ||
+        trash.any { it.from == key || it.to == key } || journal.any { it.str("account") == key } ||
+        raw.objects("adjustments").any { it.str("account") == key }
+    return raw.patched(
+        "purgedAccounts" to if (referenced) purged.patched(key to accountName(key)) else purged,
+        "removedAccounts" to (removed - key).array(),
+        "wallet" to wallet.patched(key to null),
+        "balances" to balances.patched(key to null),
+        "debtBases" to debts.patched(key to null),
+        "cardOrder" to raw.strings("cardOrder").filterNot { it == key }.array(),
+        "hiddenCards" to (hiddenCards - key).array(),
+        "worthExcluded" to (excluded - key).array(),
+        "account" to raw.str("account").takeUnless { it == key }.orEmpty(),
+        "savingPlans" to plans.filterNot { it.str("account") == key }.array(),
     )
 }
 

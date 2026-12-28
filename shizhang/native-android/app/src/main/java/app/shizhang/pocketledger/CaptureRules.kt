@@ -459,7 +459,7 @@ private fun voicePayment(text: String, b: Book, lib: JSONObject): VoicePayment? 
                 if (key == name || b.accountName(key) == name || key == bank) 2 else 1
             }
     val canonical = if (type == 2) bank + "信用卡" else bank
-    val method = existing ?: canonical.takeUnless { it in b.removed || name in b.removed }.orEmpty()
+    val method = existing ?: canonical.takeUnless { b.unavailable(it) || b.unavailable(name) }.orEmpty()
     val prefix = Regex("(?:使用|用了|通过|转入|转到|用|从|刷)$").find(text.take(start))
     return VoicePayment(
         (prefix?.range?.first ?: start) until start + name.length + suffix.length,

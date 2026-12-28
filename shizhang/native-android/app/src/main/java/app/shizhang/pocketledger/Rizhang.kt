@@ -163,6 +163,7 @@ data class Route(
     val serial: String = uuid(),
 ) {
     var closing by mutableStateOf(false)
+    var deletedBill by mutableStateOf<Bill?>(null)
     var progress by mutableFloatStateOf(0f)
     var topY by mutableFloatStateOf(0f)
     var side by mutableFloatStateOf(0f)
@@ -220,7 +221,10 @@ data class ListFilter(
     val income: Boolean = false,
 )
 
-data class Banner(val text: String, val undo: (() -> Unit)? = null, val id: String = uuid(), val receipt: Bill? = null)
+data class Banner(
+    val text: String, val undo: (() -> Unit)? = null, val id: String = uuid(),
+    val receipt: Bill? = null, val removedCard: String? = null,
+)
 
 class RzState(val app: Application) {
     val files = BookFiles(File(app.noBackupFilesDir, "Shizhang"))
@@ -365,6 +369,8 @@ class RzState(val app: Application) {
         )
     }
 
+    private val widgetUpdates = Dispatchers.IO.limitedParallelism(1)
+
     private fun publish(next: Book) {
         val theme = next.raw.str("theme")
         if (appearance.getString("theme", "auto") != theme)
@@ -374,7 +380,8 @@ class RzState(val app: Application) {
         active = files.active
         if (preferredMotion < 0) setMotion(next.raw.optInt("androidMotion"))
         if (next.muted) sounds.stop() else sounds.prepare(next)
-        runCatching { TodayWidget.refresh(app, next) }
+        // Binder calls and month aggregation must not stall a closing sheet.
+        scope.launch(widgetUpdates) { runCatching { TodayWidget.refresh(app, next) } }
     }
 
     fun <T> runJob(job: () -> T, done: (T) -> Unit) {
@@ -397,6 +404,7 @@ class RzState(val app: Application) {
         back: Boolean = false,
         undoable: Boolean = false,
         receipt: Bill? = null,
+        removedCard: String? = null,
         after: () -> Unit = {},
         transform: Book.() -> JSONObject,
     ) {
@@ -419,7 +427,7 @@ class RzState(val app: Application) {
                                 if (book !== published) say("已发生其他更改，无法撤销")
                                 else
                                     change(
-                                        if (prior.removed != published.removed) "账户已恢复" else "已撤销",
+                                        if (prior.removed != published.removed) "" else "已撤销",
                                         after = {
                                             if (prior.removed == published.removed) {
                                                 day = dateBefore
@@ -439,6 +447,7 @@ class RzState(val app: Application) {
                                     }
                             }),
                         receipt = receipt,
+                        removedCard = removedCard,
                     )
             }
         }

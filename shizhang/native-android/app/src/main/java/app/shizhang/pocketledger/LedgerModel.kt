@@ -385,6 +385,8 @@ class Book(val raw: JSONObject) {
     val balances = raw.dict("balances")
     val debts = raw.dict("debtBases")
     val removed = raw.strings("removedAccounts").toSet()
+    val purged = raw.dict("purgedAccounts")
+    fun unavailable(key: String) = key in removed || purged.has(key)
     val hiddenCards = raw.strings("hiddenCards").toSet()
     val excluded = raw.strings("worthExcluded").toSet()
     val goals = raw.objects("savingGoals")
@@ -401,6 +403,7 @@ class Book(val raw: JSONObject) {
         }
         names += removed
         names.remove("")
+        names.removeAll { purged.has(it) }
         (raw.strings("cardOrder").filter { it in names } + names).distinct()
     }
     val accounts by lazy { allAccounts.filterNot { it in removed } }
@@ -429,7 +432,9 @@ class Book(val raw: JSONObject) {
         journal.groupBy { it.str("account") }.mapValues { (_, v) -> v.sumOf { it.long("delta") } }
     }
 
-    fun accountName(key: String) = wallet.dict(key).str("label").ifEmpty { key }
+    fun accountName(key: String) =
+        if (purged.has(key)) purged.str(key) + "（已删除）"
+        else wallet.dict(key).str("label").ifEmpty { key }
 
     fun accountType(key: String): Int =
         wallet
@@ -484,7 +489,7 @@ class Book(val raw: JSONObject) {
                 it.type == kind &&
                     it.category == category &&
                     it.from.isNotBlank() &&
-                    it.from !in removed
+                    !unavailable(it.from)
             }
             .maxWithOrNull(
                 compareBy<Bill> { sub.isNotEmpty() && it.sub == sub }

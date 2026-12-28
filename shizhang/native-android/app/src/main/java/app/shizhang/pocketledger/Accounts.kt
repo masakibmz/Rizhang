@@ -186,22 +186,23 @@ fun AccountEditor(existing: String) {
             complete = complete.patched("statement" to base)
         } else complete = complete.patched("statement" to null)
         val name = title.trim()
+        val key = existing.ifEmpty { b.freshAccountKey(name) }
         val arrival = if (editing || !fullMotion || callback != null || s.tab != 4) null
         else preview?.takeIf { it.isAttached }?.let {
             val pos = it.positionInRoot() / density
             val size = Size(it.size.width / density, it.size.height / density)
-            WalletArrival(name, Rect(pos, size), page, b.cards)
+            WalletArrival(key, Rect(pos, size), page, b.cards)
         }
         s.change(
-            "账户已保存",
+            if (editing) "账户已保存" else "",
             back = true,
             after = {
                 if (!editing) {
                     if (s.tab == 4 && callback == null) {
-                        s.newCard = name
+                        s.newCard = key
                         s.arrival = arrival
                     }
-                    callback?.apply?.invoke(name)
+                    callback?.apply?.invoke(key)
                 }
                 Reminder.schedule(context, s.book)
             },

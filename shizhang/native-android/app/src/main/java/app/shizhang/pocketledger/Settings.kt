@@ -36,6 +36,62 @@ fun RzState.budgetDialog() {
 }
 
 @Composable
+internal fun RemovedAccountsScreen() {
+    val s = rz
+    val b = bk
+    Column {
+        SheetHeader("已删除账户")
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (b.removed.isEmpty()) item { Placeholder("没有已删除账户") }
+            items(b.removed.toList().asReversed(), key = { it }) { key ->
+                val name = b.accountName(key)
+                val next = b.restoredTitle(key)
+                val balance = b.balance(key)?.let { money(it, b.hidden) } ?: "未填写"
+                CardBox {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Tile(s.badge(key), 36)
+                        Space(12)
+                        Column(Modifier.weight(1f)) {
+                            FitLabel(name, 16, pal.ink, Semi)
+                            T("${s.typeName(b.accountType(key))} · ${b.activityCounts[key] ?: 0} 笔", 13, pal.muted)
+                        }
+                        Space(10)
+                        T(balance, 15, pal.ink, Medium)
+                    }
+                    Line()
+                    Row(Modifier.fillMaxWidth()) {
+                        Box(Modifier.weight(1f).height(48.dp).hit("恢复账户") {
+                            val detail = if (name == next) "恢复原余额、卡面和关联流水。"
+                                else "已有同名账户，恢复后将命名为「$next」。"
+                            s.ask("恢复「$name」？", detail, "恢复账户") {
+                                s.change("已恢复账户", back = b.removed.size == 1) {
+                                    require(this === b) { "账户已变化，请重新选择" }
+                                    setRemoved(key, false)
+                                }
+                            }
+                        }, contentAlignment = Alignment.Center) { T("恢复账户", 15, pal.tint, Semi) }
+                        Box(Modifier.weight(1f).height(48.dp).hit("永久删除") {
+                            s.ask("永久删除「$name」？",
+                                "该账户、余额、卡面和关联的自动存钱计划将无法恢复。历史账单会保留，同名账户不受影响。",
+                                "永久删除", true) {
+                                s.change("账户已永久删除", back = b.removed.size == 1) {
+                                    require(this === b) { "账户已变化，请重新选择" }
+                                    purgeRemovedAccount(key)
+                                }
+                            }
+                        }, contentAlignment = Alignment.Center) { T("永久删除", 15, pal.red, Medium) }
+                    }
+                }
+            }
+            item { Gap(20) }
+        }
+    }
+}
+
+@Composable
 fun SettingsScreen() {
     val s = rz
     val b = bk
@@ -117,11 +173,7 @@ fun SettingsScreen() {
             Gap()
             CardBox {
                 Option("已删除账户", "${b.removed.size} 个", "Undo2") {
-                    s.choose(
-                        Choice("恢复账户", b.removed.toList(), show = b::accountName) { key ->
-                            s.change("已恢复账户") { setRemoved(key, false) }
-                        }
-                    )
+                    s.open("removedAccounts")
                 }
             }
         }

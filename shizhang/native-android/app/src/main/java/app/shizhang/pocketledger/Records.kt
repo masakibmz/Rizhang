@@ -244,7 +244,7 @@ fun BillList(spec: ListFilter) {
 fun BillDetail(id: String) {
     val s = rz
     val b = bk
-    val r = b.byId[id]
+    val r = b.byId[id] ?: LocalRoute.current.deletedBill
     if (r == null) {
         SheetPage("账单详情") { Placeholder("账单已移除") }
         return
@@ -269,6 +269,7 @@ fun BillDetail(id: String) {
 private fun BillFields(r: Bill, modifier: Modifier) {
     val s = rz
     val b = bk
+    val page = LocalRoute.current
     val id = r.id
     Column(modifier) {
         if (r.type == "支出") {
@@ -368,7 +369,12 @@ private fun BillFields(r: Bill, modifier: Modifier) {
         Gap(20)
         CTA("移入回收站", danger = true, secondary = true) {
             s.ask("移入回收站？", "该账单退出收支和账户余额，30 天内可以恢复。", "移入", true) {
-                s.change("已移入回收站", back = true, after = { s.sounds.play(3, s.book) }) {
+                s.change("账单已移入回收站", back = true, undoable = true, after = {
+                    // Keep the real bill on the closing sheet. Its source row no longer exists.
+                    page.deletedBill = r
+                    page.reversible = false
+                    s.sounds.play(3, s.book)
+                }) {
                     moveToTrash(id)
                 }
             }

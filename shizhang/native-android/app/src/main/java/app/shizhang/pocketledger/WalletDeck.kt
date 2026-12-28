@@ -285,7 +285,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                             } catch(e:CancellationException){throw e} catch(_:Exception){null}
                             else null
                             if(!s.foreground||s.book !== b||s.busy||s.stack.isNotEmpty())return@launch
-                            s.change("已移出钱包 · "+b.accountName(account),undoable=true,after={
+                            s.change(b.accountName(account),undoable=true,removedCard=account,after={
                                 if(s.foreground&&s.tab==4){
                                     s.removal=dust
                                     s.drop=if(dust==null)WalletDrop.Idle else WalletDrop.Removing
@@ -296,7 +296,6 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                             while(s.busy)withFrameNanos {}
                             return@launch
                         }
-                        if(visited&&s.foreground)s.say("已取消移出")
                         val rear = !grid && order.rank(to) > 0 && level.full
                         frames(level.ms(if (rear) Motion.tap + Motion.settle else Motion.settle)) {
                             returned = it

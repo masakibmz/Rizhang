@@ -44,7 +44,8 @@ internal fun DriveSheet(s: RzState, page: Route, level: Movement) {
         val travel = abs(end - from)
         val speed = page.releaseSpeed * (if (page.closing) 1 else -1)
         val seconds =
-            if (s.arrival?.page === page && page.closing) CardFlight * .52f
+            if (page.deletedBill != null) .20f
+            else if (s.arrival?.page === page && page.closing) CardFlight * .52f
             else if (page.item is WalletFlight) max(.105f, travel * if (page.closing) .59f else .72f)
             else if (page.name == "detail") max(.155f, travel * if (page.closing) .42f else .5f)
             else if (speed > 0f) min(.135f + .18f * travel, max(.11f, 2.7f * travel / speed))

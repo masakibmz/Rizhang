@@ -199,7 +199,20 @@ fun WalletScreen() {
                     Modifier.fillMaxWidth().height(toolbar.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
+                    val undo = s.banner?.takeIf {
+                        it.removedCard != null && s.drop == WalletDrop.Idle && s.removal == null
+                    }
+                    if (undo != null) {
+                        Row(Modifier.weight(1f).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FitLabel(undo.text, 15, pal.muted, Medium, Modifier.weight(1f))
+                            Box(Modifier.width(92.dp).height(48.dp).hit("撤销移出") {
+                                if (!s.busy && s.banner === undo) {
+                                    s.banner = null
+                                    undo.undo?.invoke()
+                                }
+                            }, contentAlignment = Alignment.Center) { T("撤销移出", 15, pal.tint, Semi) }
+                        }
+                    } else Row(
                         Modifier.weight(1f).height(48.dp).hit("管理账户") { s.open("accounts") },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -217,7 +230,7 @@ fun WalletScreen() {
                                 if (expanded) "Layers" else "LayoutGrid",
                                 if (expanded) "收拢卡片" else "展开全部账户",
                                 size = 21,
-                            ) { grid = !grid; s.say(if (grid) "已展开全部卡片" else "已收起卡片") }
+                            ) { grid = !grid }
                         }
                     Space(8)
                     IconTap("Plus", "新建账户", size = 26) { s.open("account") }

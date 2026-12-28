@@ -24,7 +24,7 @@ internal fun OperationResult(message: Banner, modifier: Modifier) {
     val value = message.receipt?.takeIf { enabled }
     val enter = remember { Animatable(if (level.full) 0f else 1f) }
     LaunchedEffect(message.id) {
-        if (message.undo != null && enabled && !message.text.startsWith("已移出钱包"))
+        if (message.undo != null && enabled)
             view.pulse(Pulse.Save)
         enter.animateTo(1f, tween(level.ms(Motion.tap)))
         delay(if (message.undo == null) 2600 else 5000)

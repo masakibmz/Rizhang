@@ -94,6 +94,7 @@ fun checkedBook(raw: JSONObject): Book {
     for (k in
         listOf(
             "wallet",
+            "purgedAccounts",
             "debtBases",
             "fxRates",
             "pendingExpenses",
@@ -120,6 +121,8 @@ fun checkedBook(raw: JSONObject): Book {
         for (name in b.keys()) b.intField(name, -9_007_199_254_740_991L, 9_007_199_254_740_991L)
     }
     val result = Book(raw)
+    for (key in result.purged.keys())
+        require(key.isNotBlank() && result.purged.str(key).isNotBlank() && key !in result.removed)
     for (account in result.wallet.keys()) {
         val w = result.wallet.getJSONObject(account)
         require(account.isNotBlank() && (!w.has("cardArtwork") || isId(w.str("cardArtwork"))))
@@ -401,6 +404,7 @@ class BookFiles(private val root: File) {
             b.rows.isEmpty() &&
                 b.trash.isEmpty() &&
                 b.allAccounts.isEmpty() &&
+                b.purged.length() == 0 &&
                 b.goals.isEmpty() &&
                 b.journal.isEmpty() &&
                 b.plans.isEmpty() &&

@@ -79,6 +79,7 @@ internal fun elementCenter(a: Offset, b: Offset, p: Float, index: Int, d: Float)
 // same font, baseline, fitted size and constraints, even with system font scaling.
 @Composable
 internal fun Modifier.recordTarget(page: Route, index: Int): Modifier {
+    if (page.deletedBill != null) return this
     val source = page.item as? RecordSource ?: return this
     if (!motion.full) return this
     val layer = rememberGraphicsLayer()
@@ -108,6 +109,7 @@ internal fun fieldsOffset(from: Float, to: Float, p: Float, density: Float): Flo
 
 @Composable
 internal fun Modifier.recordFields(page: Route): Modifier {
+    if (page.deletedBill != null) return this
     val source = page.item as? RecordSource ?: return this
     if (!motion.full) return this
     return graphicsLayer {

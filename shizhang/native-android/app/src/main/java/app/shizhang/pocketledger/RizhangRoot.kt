@@ -207,7 +207,10 @@ fun RizhangRoot(s: RzState) {
                                             translationY = 0f
                                             alpha = phase(page.progress, 0f, .85f)
                                         }
-                                        if (page.item is RecordSource && level.full) {
+                                        if (page.deletedBill != null) {
+                                            translationY = 24.dp.toPx() * shift
+                                            alpha = page.progress
+                                        } else if (page.item is RecordSource && level.full) {
                                             alpha = fraction(page.progress * 1.82f)
                                             translationY = shift * shift * 26.dp.toPx()
                                             translationX = 0f
@@ -246,7 +249,7 @@ fun RizhangRoot(s: RzState) {
                                 LayerBody(page)
                             }
                             if (level.full && page.item is WalletFlight) WalletTurn(page, page.item)
-                            if (level.full && page.item is RecordSource)
+                            if (level.full && page.item is RecordSource && page.deletedBill == null)
                                 RecordFlight(page, page.item)
                         }
                     }
@@ -268,7 +271,12 @@ fun RizhangRoot(s: RzState) {
                     s.removal?.let { WalletDustOverlay(it) }
                     if (s.arrival == null && s.removal == null && s.drop == WalletDrop.Idle) {
                         s.banner?.let { message ->
-                            key(message.id) {
+                            if (message.removedCard != null) {
+                                LaunchedEffect(message.id, s.tab) {
+                                    if (s.tab == 4) delay(5000)
+                                    if (s.banner === message) s.banner = null
+                                }
+                            } else if (layers.none { it.closing && it.deletedBill != null }) key(message.id) {
                                 OperationResult(message, Modifier.align(Alignment.BottomCenter)
                                     .navigationBarsPadding().imePadding()
                                     .padding(bottom = if (depth > 0) 24.dp else 91.dp)
@@ -679,6 +687,7 @@ private fun LayerBody(page: Route) {
             "trend" -> CategoryTrend(page.item as? ListFilter)
             "worth" -> WorthHistory(page.key)
             "trash" -> TrashScreen()
+            "removedAccounts" -> RemovedAccountsScreen()
             "exchange" -> ExchangeScreen(page.key)
             "diff" -> DifferenceScreen(page.item as Difference)
             "import" -> ImportScreen(page.item as ImportReview)
