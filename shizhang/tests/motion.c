@@ -215,8 +215,13 @@ static void checkDirectReel(void){
                 VERIFY_MOTION(goal>=0&&goal<=limit&&fabs(goal/step-round(goal/step))<1e-7);
                 RZReelGlide g=reelGlide(from,goal,speed,step,1);
                 double last=from;
+                int pulses=0,pending=round(from/step)!=round(goal/step);
                 for(int k=0;k<=hz;k++){
                     double offset=reelAt(g,1+k/(double)hz);
+                    if(pending&&reelLandingFrame(g,1+k/(double)hz,offset,step)){
+                        VERIFY_MOTION(fabs(offset-goal)<=step*.01);
+                        pending=0;pulses++;
+                    }
                     VERIFY_MOTION((offset-last)*(goal-from)>=-1e-5);
                     VERIFY_MOTION(offset>=lo(from,goal)-1e-6&&offset<=hi(from,goal)+1e-6);
                     // A second finger-down during a coast preserves the displayed position.
@@ -226,6 +231,7 @@ static void checkDirectReel(void){
                     last=offset;
                 }
                 VERIFY_MOTION(last==goal);
+                VERIFY_MOTION(pulses==(round(from/step)!=round(goal/step)));
             }
         }
     }
@@ -645,6 +651,13 @@ static void checkFoldedWallet(void){
         for(long depth=1;depth<=s.peers;depth++)for(int side=-1;side<=1;side+=2){
             double lip=walletFoldBoundary(s,depth,side*s.card*.8);
             VERIFY_MOTION(lip>0&&lip<s.card);
+            RZStackPose clear=walletFoldClearance(s,0,depth,s.end);
+            VERIFY_MOTION(clear.alpha==1&&clear.face==1&&clear.roll==0);
+            for(long d=0;d<depth;d++){
+                RZStackPose q=walletPose(s,walletSeat(s,0,d),0,1);
+                double corner=q.center+.5*s.card*q.scale*(side*1.605*sin(q.roll)-cos(q.roll));
+                VERIFY_MOTION(clear.center+.5*s.card*clear.scale<corner);
+            }
         }
     }
     VERIFY_MOTION(!walletDetailPan((CGPoint){310,5},0,0)&&!walletDetailPan((CGPoint){-310,5},0,1));

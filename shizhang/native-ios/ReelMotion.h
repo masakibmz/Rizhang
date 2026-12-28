@@ -81,3 +81,6 @@ static double reelAt(RZReelGlide g,double now){
     // zero velocity at the final receipt. No subsequent correction pass.
     return g.goal+(g.start-g.goal)*u*u*(1+(2-g.slope)*t);
 }
+static int reelLandingFrame(RZReelGlide g,double now,double position,double step){
+    return g.began+g.duration-now<=.010&&fabs(position-g.goal)<=step*.01;
+}

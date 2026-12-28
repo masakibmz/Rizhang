@@ -15,6 +15,9 @@
     BOOL authorized,requested,holding,tapped,network,finishing,sessionOwned;
     NSInteger serial;
     long ledgerEpoch;
+@public
+    NSString *captureCode;
+    NSDictionary *captureQuote;
 }
 - (void)cancelCapture;
 @end
@@ -59,8 +62,8 @@ static __weak RZVoiceRecorder *activeVoice;
     double y=top+20,w=width-2*RZInset;
     UIView *panel=block(scroll,box(RZInset,y,w,180),PAPER,RZRadiusCard);
     glyph(panel,box(12,11,38,34),@"waveform",20,ORANGE);
-    label(panel,box(54,10,w-69,36),@"实时转写",RZTypeBody,RZSemibold,INK,0);
-    transcript=label(panel,box(18,52,w-36,110),spoken.length?spoken:@"试试说「昨晚吃火锅花了 128 块 5，用微信」",19,RZMedium,spoken.length?INK:MUTED,0);
+    label(panel,box(54,10,w-69,36),F(@"实时转写 · %@",captureCode),RZTypeBody,RZSemibold,INK,0);
+    transcript=label(panel,box(18,52,w-36,110),spoken.length?spoken:@"试试说「微信买咖啡花了十三，备注给小李」",19,RZMedium,spoken.length?INK:MUTED,0);
     transcript.numberOfLines=4;y+=192;
     hint=label(scroll,box(RZInset+4,y,w-8,62),message,14,RZRegular,MUTED,1);hint.numberOfLines=3;y+=74;
     hold=button(scroll,box(RZInset,y,w,64),holding?@"松开结束":@"按住说话",onAccent(),19,self,@selector(releaseVoice),0);
@@ -70,7 +73,7 @@ static __weak RZVoiceRecorder *activeVoice;
     y+=76;
     button(scroll,box(RZInset,y,w,48),@"输入或修正文字",ORANGE,RZTypeBody,self,@selector(typeInstead),0);
     y+=58;
-    UILabel *info=label(scroll,box(RZInset+4,y,w-8,55),@"每次最多 30 秒。识别后请核对金额、账户和时间，点「完成」才会入账。",RZTypeCaption,RZRegular,MUTED,1);
+    UILabel *info=label(scroll,box(RZInset+4,y,w-8,55),@"每次最多 30 秒，不保存音频。草稿里可直接点备注修改，核对后点「完成」才会入账。",RZTypeCaption,RZRegular,MUTED,1);
     info.numberOfLines=3;[self finish:y+70];
 }
 - (void)stopAudio{
@@ -101,9 +104,9 @@ static __weak RZVoiceRecorder *activeVoice;
 - (void)usePhrase:(NSString *)phrase{
     if(ledgerEpoch!=BookEpoch||!self.view.window||self.presentedViewController)return;
     spoken=captureTrim(phrase);transcript.text=spoken;transcript.textColor=INK;
-    NSDictionary *draft=parseVoiceText(spoken,stamp([NSDate date]));
+    NSDictionary *draft=voiceDraftInUnit(spoken,stamp([NSDate date]),captureCode,captureQuote);
     if(!draft){
-        [self status:@"没有识别出有效的人民币金额。可说「打车二十元」，也可以修改文字。"];return;
+        [self status:F(@"请核对 %@ 金额。若有多个金额，用「实付」或「改成」指定一个，或点「输入或修正文字」。",captureCode)];return;
     }
     [self status:@"请在下一页核对并保存。"];
     showCapturedEntry(self,draft,@"语音识别");
@@ -202,6 +205,9 @@ static __weak RZVoiceRecorder *activeVoice;
     });
 }
 @end
-static void openVoice(UIViewController *owner){
-    if(!owner.presentedViewController)showSheet(owner,[RZVoiceRecorder new]);
+static void openVoice(UIViewController *owner,NSString *unit,NSDictionary *quote){
+    if(owner.presentedViewController)return;
+    RZVoiceRecorder *recorder=[RZVoiceRecorder new];
+    recorder->captureCode=unit;recorder->captureQuote=quote;
+    showSheet(owner,recorder);
 }

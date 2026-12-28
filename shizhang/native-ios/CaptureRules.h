@@ -35,6 +35,45 @@ static NSString *captureNormalize(NSString *raw){
         s=[s stringByReplacingOccurrencesOfString:piece(wide,i,1) withString:piece(plain,i,1)];
     return captureTrim(s);
 }
+// Preserve the selected unit in the editor. Normalize only matching currency
+// labels for the existing amount scanners. Never reinterpret a conflicting price.
+static NSString *captureUnitText(NSString *raw,NSString *unit){
+    NSString *s=captureNormalize(raw);
+    NSDictionary *labels=@{@"人民币":@"CNY",@"RMB":@"CNY",@"美元":@"USD",@"美金":@"USD",@"US$":@"USD",
+        @"港币":@"HKD",@"港元":@"HKD",@"HK$":@"HKD",@"日元":@"JPY",@"日币":@"JPY",@"日圆":@"JPY",
+        @"欧元":@"EUR",@"€":@"EUR",@"英镑":@"GBP",@"£":@"GBP",@"台币":@"TWD",@"新台币":@"TWD",
+        @"澳门元":@"MOP",@"新加坡元":@"SGD",@"新币":@"SGD",@"澳元":@"AUD",@"澳币":@"AUD",
+        @"加元":@"CAD",@"韩元":@"KRW",@"韩币":@"KRW",@"₩":@"KRW",@"泰铢":@"THB",@"林吉特":@"MYR",
+        @"瑞士法郎":@"CHF",@"新西兰元":@"NZD"};
+    NSString *pattern=@"(?i)新加坡元|新台币|新西兰元|瑞士法郎|林吉特|澳门元|人民币|美元|美金|港元|港币|欧元|日元|日币|日圆|英镑|台币|新币|澳元|澳币|加元|韩元|韩币|泰铢|US\\$|HK\\$|[¥$€£₩]|(?<![a-z])[a-z]{3}(?![a-z])";
+    NSRegularExpression *regex=[NSRegularExpression regularExpressionWithPattern:pattern options:0 error:0];
+    NSMutableString *result=[NSMutableString new];
+    NSUInteger at=0;
+    for(NSTextCheckingResult *match in [regex matchesInString:s options:0 range:(NSRange){0,s.length}]){
+        NSRange r=[match rangeAtIndex:0];
+        NSString *token=[s substringWithRange:r].uppercaseString;
+        NSString *code=labels[token];
+        if(EQ(token,@"¥"))code=EQ(unit,@"JPY")?@"JPY":@"CNY";
+        if(EQ(token,@"$"))code=[@[@"USD",@"HKD",@"CAD",@"AUD",@"SGD",@"TWD",@"NZD"] containsObject:unit]?unit:@"USD";
+        if(!code){
+            if(![cardCurrencies() containsObject:token])continue;
+            code=token;
+        }
+        if(!EQ(code,unit))return nil;
+        [result appendString:[s substringWithRange:(NSRange){at,r.location-at}]];
+        [result appendString:captureMatch(result,@"[0-9零〇一二两三四五六七八九十百千万亿][ \\t]*$")?@"元":@"¥"];
+        at=r.location+r.length;
+    }
+    if(!at)return s;
+    [result appendString:[s substringFromIndex:at]];
+    return result;
+}
+static void setCaptureUnit(NSMutableDictionary *draft,NSString *code,NSDictionary *quote){
+    if(!draft||EQ(code,@"CNY"))return;
+    draft[@"currency"]=code;
+    draft[@"originalAmount"]=draft[@"amount"];
+    if(validFXRate(quote))draft[@"fxRate"]=quote;
+}
 static NSString *relativeDay(NSString *day,int previous){
     NSInteger y=N(prefix(day,4)),m=N(piece(day,5,2)),d=N(piece(day,8,2));
     while(previous-->0)if(--d<1){

@@ -136,7 +136,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.41',CFBundleVersion='58',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.42',CFBundleVersion='59',
     NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
     NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
     CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],

@@ -97,6 +97,11 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     badge.userInteractionEnabled=NO;
     glyph(badge,badge.bounds,@"square.grid.2x2.fill",frame.size.width*.56,ORANGE);
 }
+static NSString *const lastEntryUnitKey=@"RZLastEntryUnit";
+static NSString *lastEntryUnit(void){
+    NSString *code=[[NSUserDefaults standardUserDefaults] stringForKey:bookPreference(lastEntryUnitKey)];
+    return !Demo&&code&&[cardCurrencies() containsObject:code]?code:@"CNY";
+}
 @interface Entry:LedgerScreen{
 @public
     NSMutableDictionary *item;
@@ -130,6 +135,8 @@ static void entryMark(UIView *v,CGRect frame,NSString *name,BOOL all){
     UILabel *rateValue,*rateDetail;
 }
 - (void)pressKey:(NSString *)key;
+- (void)drawCurrencyBarFrom:(BOOL)wasForeign;
+- (void)refreshQuote;
 - (void)readScreenshot;
 - (void)save;
 @end
@@ -140,7 +147,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
 }
 #import "VoiceRecorder.h"
 @implementation Entry
-- (void)voice{[self endNote];if(!readingScreenshot&&!photoRequest.busy)openVoice(self);}
+- (void)voice{[self endNote];if(!readingScreenshot&&!photoRequest.busy)openVoice(self,unit,quote);}
 - (void)scanPayment:(id)source{
     if(!self.view.window||readingScreenshot||committed)return;
     if(!source){notice(self,@"未读到截图",@"请先复制付款截图并允许粘贴，或使用「识别截图」从相册选择。");return;}
@@ -151,8 +158,8 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         if(!current||current->committed||epoch!=BookEpoch)return;
         current->readingScreenshot=NO;[current drawCurrencyBar];[current showConversion];
         if(!current.view.window||current.presentedViewController)return;
-        NSDictionary *draft=parseOCRText(raw,stamp([NSDate date]));
-        if(!draft){notice(current,@"未识别出唯一金额",@"请选择只包含一笔交易、实付金额清晰的人民币截图，或手动记账。");return;}
+        NSDictionary *draft=ocrDraftInUnit(raw,stamp([NSDate date]),current->unit,current->quote);
+        if(!draft){notice(current,@"未识别出唯一金额",F(@"请核对币种，选择一张实付金额清晰的 %@ 截图，或手动记账。",current->unit));return;}
         showCapturedEntry(current,draft,@"截图识别");
     });
 }
@@ -175,7 +182,8 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
 - (void)viewDidLoad{
     [super viewDidLoad];
     if(!editing)prepareCues();
-    if(!item)item=freshEntry(defaultCategory(NO));
+    BOOL blank=!item;
+    if(blank)item=freshEntry(defaultCategory(NO));
     drafts=[NSMutableDictionary new];
     photoItems=arrayOrEmpty(item[@"receiptPhotos"]);
     photoRequest=[RZPhotoRequest new];
@@ -183,7 +191,8 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     savingsPhysical=editing&&savingsDirection(item)&&!reserveChange(item);
     [self suggestAccount];
     originalTime=item[@"date"];
-    unit=item[@"currency"]?:@"CNY";quote=item[@"fxRate"];fxStatus=@"已锁定";
+    unit=blank?lastEntryUnit():item[@"currency"]?:@"CNY";quote=item[@"fxRate"];fxStatus=@"已锁定";
+    if(!editing&&!EQ(unit,@"CNY")&&!quote)fxStatus=@"待刷新";
     NSInteger original=entryOriginalAmount(item);
     digits=(editing||original>0)?decimal(original):[Review hasSuffix:@"-entry"]?@"26.80":@"";
     NSArray *kinds=[self availableKinds];
@@ -201,6 +210,10 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
+    if(EQ(fxStatus,@"待刷新")){
+        quote=fxFallback(Book[@"fxRates"],unit,nil);
+        [self refreshQuote];
+    }
     if(EQ(initialAction,@"ocr")){initialAction=nil;[self readScreenshot];}
 }
 - (void)endNote{[note resignFirstResponder];}
@@ -712,6 +725,8 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     }
     NSDictionary *savedBook=Book;
     committed=YES;
+    if(!Demo&&!editing&&!moveRow(item)&&!text(item[@"ref"]).length)
+        [[NSUserDefaults standardUserDefaults] setObject:unit forKey:bookPreference(lastEntryUnitKey)];
     savedFeedback(RZRecorded,!previous);
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;

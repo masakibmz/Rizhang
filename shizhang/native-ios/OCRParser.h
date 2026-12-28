@@ -22,9 +22,10 @@ static NSString *ocrType(NSString *all,NSString *best){
        [best hasPrefix:@"+"]||[best containsString:@"+¥"]||[best containsString:@"¥+"])return @"收入";
     return @"支出";
 }
-static NSMutableDictionary *parseOCRText(NSString *raw,NSString *now){
+static NSMutableDictionary *ocrDraftInUnit(NSString *raw,NSString *now,NSString *unit,NSDictionary *quote){
     if(!raw.length||raw.length>20000)return nil;
-    NSString *all=captureNormalize(raw);
+    NSString *all=captureUnitText(raw,unit);
+    if(!all)return nil;
     if(mentions(all,@[@"支付失败",@"交易失败",@"已取消支付",@"交易关闭",@"待付款",@"等待付款"]))return nil;
     NSMutableArray *lines=[NSMutableArray new];
     for(NSString *part in [all componentsSeparatedByString:@"\n"]){
@@ -81,8 +82,15 @@ static NSMutableDictionary *parseOCRText(NSString *raw,NSString *now){
     if(!time.length||![time containsString:@":"])time=captureMatch(all,@"[12][0-9]{3}[-/.年][0-9]{1,2}[-/.月][0-9]{1,2}日?(?:\\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?")[0];
     if(!merchant.length)merchant=ocrField(lines,@[@"商户名称:",@"交易说明:",@"商品:",@"消费商户",@"交易摘要",@"商家全称"]);
     NSString *kind=ocrType(all,winner);
-    return captureDraft(kind,cents,captureTime(time.length?time:all,now),merchant,method.length?method:all);
+    NSMutableDictionary *draft=captureDraft(kind,cents,captureTime(time.length?time:all,now),merchant,method.length?method:all);
+    setCaptureUnit(draft,unit,quote);
+    return draft;
 }
+#ifdef GNUSTEP
+static NSMutableDictionary *parseOCRText(NSString *raw,NSString *now){
+    return ocrDraftInUnit(raw,now,@"CNY",nil);
+}
+#endif
 
 #ifndef GNUSTEP
 static void recognizePaymentImage(id source,void (^done)(NSString *)){

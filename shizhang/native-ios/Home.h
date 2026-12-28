@@ -102,7 +102,8 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     CADisplayLink *reelClock;
     RZReelDrag drag;
     RZReelGlide glide;
-    BOOL trackingReel,elastic;
+    BOOL trackingReel,elastic,reelLandingPending;
+    long reelOrigin;
     double lastInteraction;
     NSMutableDictionary *iconCache;
     UIPanGestureRecognizer *datePan;
@@ -481,13 +482,19 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  if(page.frontSlot!=place){[page.wheel bringSubviewToFront:page->papers[place%RZReelCapacity]];page.frontSlot=place;}
 }
 - (void)stopClock{
-    [reelClock invalidate];reelClock=nil;
+    [reelClock invalidate];reelClock=nil;reelLandingPending=NO;
 }
 - (void)cancelReel{
     trackingReel=NO;[self stopClock];
     if(page.displayed.count&&page.selected>=0)[self placeReel:page.selected*step];
 }
+- (void)reelLanded{
+    if(!reelLandingPending)return;
+    reelLandingPending=NO;
+    if(page.wheel.window&&cueForeground&&!self.presentedViewController)feedback();
+}
 - (void)finishReel:(double)position{
+    [self reelLanded];
     [self stopClock];[self placeReel:position];
     lastInteraction=CACurrentMediaTime();
     if(trace)[trace finish];
@@ -498,10 +505,14 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     if(!page.wheel.window){[self cancelReel];return;}
     if(trackingReel)return; // touch events paint immediately, without a frame queue
     if(!easeOn()||link.targetTimestamp>=glide.began+glide.duration){[self finishReel:glide.goal];return;}
-    [self placeReel:reelAt(glide,link.targetTimestamp)];
+    double position=reelAt(glide,link.targetTimestamp);
+    if(reelLandingPending&&reelLandingFrame(glide,link.targetTimestamp,position,step))[self reelLanded];
+    [self placeReel:position];
 }
-- (void)coastTo:(double)goal speed:(double)speed{
+- (void)coastTo:(double)goal speed:(double)speed from:(long)origin{
     trackingReel=NO;
+    reelLandingPending=step>0&&origin!=(long)round(goal/step);
+    if(reelLandingPending)[HapticsManager prepareSelection];
     if(!easeOn()||fabs(goal-page.reelOffset)<.25){[self finishReel:goal];return;}
     glide=reelGlide(page.reelOffset,goal,speed,step,CACurrentMediaTime());
     if(!reelClock)reelClock=motionClock(self,@selector(advanceReel:));
@@ -510,7 +521,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     if(!b||b.hidden||b.tag<0||b.tag>=page.displayed.count)return;
     if(page.selected==b.tag){
         [self cancelReel];openDetailFrom(self,page.displayed[page.selected],b.badge,b.caption,b.amount);
-    }else [self coastTo:b.tag*step speed:0];
+    }else [self coastTo:b.tag*step speed:0 from:page.selected];
 }
 - (void)reelTouch:(UITouch *)touch phase:(NSInteger)phase{
     if(!page.displayed.count||step<=0)return;
@@ -519,7 +530,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     if(phase==0){
         lastInteraction=CACurrentMediaTime();
         BOOL stopping=reelClock&&fabs(page.reelOffset-glide.goal)>.5;
-        [self stopClock];trackingReel=YES;elastic=easeOn();
+        [self stopClock];trackingReel=YES;elastic=easeOn();reelOrigin=page.selected;
         drag=reelBegin(p.x,p.y,page.reelOffset,now,stopping);
         if(trace)[trace touchAt:now offset:page.reelOffset];
         return;
@@ -559,7 +570,7 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
         return;
     }
     double v=reelReleaseVelocity(drag,now,(count-1)*step);
-    [self coastTo:reelDestination(page.reelOffset,v,step,count) speed:v];
+    [self coastTo:reelDestination(page.reelOffset,v,step,count) speed:v from:reelOrigin];
 }
 - (void)hideRulesAround:(long)row hidden:(BOOL)hidden{
  if(row<0)return;

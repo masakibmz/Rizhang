@@ -301,7 +301,7 @@ static __weak LedgerSceneDelegate *activeScene;
     }
     NSString *action=pendingAction;pendingAction=nil;
     [saveConfirmation expire];
-    if(EQ(action,@"voice")){openVoice(Tabs);return;}
+    if(EQ(action,@"voice")){openVoice(Tabs,lastEntryUnit(),nil);return;}
     Entry *entry=[Entry new];entry->initialAction=action;showSheet(Tabs,entry);
 }
 - (void)scene:(id)scene openURLContexts:(NSSet *)contexts{
@@ -328,7 +328,11 @@ static __weak LedgerSceneDelegate *activeScene;
     self.window.rootViewController=Tabs;
     [self.window makeKeyAndVisible];
     UIOpenURLContext *context=((UISceneConnectionOptions *)options).URLContexts.anyObject;
-    pendingAction=ledgerURLAction(context.URL.absoluteString);linkAttempt=0;
+    // Queue this only at scene creation. Resuming, changing books and
+    // dismissing a warning must never create a second blank entry.
+    BOOL autoEntry=!Demo&&!ReadError&&personalized&&!claimNotice&&
+        !((UISceneConnectionOptions *)options).notificationResponse&&entryOnLaunch();
+    pendingAction=ledgerLaunchAction(context.URL.absoluteString,autoEntry);linkAttempt=0;
     if(!Demo){billingDay=today();creditScheduleChanged=refreshCreditReminders;refreshCreditReminders();}
     if(ReadError)notice(Tabs,@"已暂停写入",ReadError);
     else if(!personalized){

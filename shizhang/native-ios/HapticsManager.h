@@ -3,6 +3,7 @@ typedef enum { RZLight,RZSelection,RZSuccess,RZWarning } RZHaptic;
 @interface HapticsManager:NSObject
 + (void)prepareSuccess;
 + (void)prepareSave;
++ (void)prepareSelection;
 + (void)prepareLanding;
 + (void)send:(RZHaptic)type;
 + (void)amountKey:(id)sender;
@@ -24,9 +25,12 @@ typedef enum { RZLight,RZSelection,RZSuccess,RZWarning } RZHaptic;
     if(!selection)selection=[UISelectionFeedbackGenerator new];
     return selection;
 }
++ (void)prepareSelection{
+    if(!Demo)[[self selection] prepare];
+}
 + (void)prepareLanding{
     prepareCues();
-    if(!Demo)[[self selection] prepare];
+    [self prepareSelection];
 }
 + (void)send:(RZHaptic)type{
     if(Demo)return;

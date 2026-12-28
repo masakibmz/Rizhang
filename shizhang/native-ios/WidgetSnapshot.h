@@ -31,6 +31,10 @@ static NSDictionary *widgetSnapshot(NSDictionary *snapshot,NSString *day,BOOL hi
         @"budget":@(budget),@"budgetSpent":@(used),@"budgetRemaining":@(budget-used),@"recent":[recent copy]}];
     return [result copy];
 }
+static NSString *const skipLaunchEntryKey=@"RZSkipLaunchEntry";
+static BOOL entryOnLaunch(void){
+    return ![[NSUserDefaults standardUserDefaults] integerForKey:skipLaunchEntryKey];
+}
 static NSString *ledgerURLAction(NSString *url){
     NSString *key=text(url).lowercaseString;
     for(NSString *action in @[@"entry",@"ocr",@"voice"]){
@@ -38,6 +42,11 @@ static NSString *ledgerURLAction(NSString *url){
         if(EQ(key,link)||EQ(key,[link stringByAppendingString:@"/"]))return action;
     }
     return nil;
+}
+static NSString *ledgerLaunchAction(NSString *url,BOOL openEntryOnLaunch){
+    // An invalid URL must not fall through to the normal app-icon action.
+    if(url)return ledgerURLAction(url);
+    return openEntryOnLaunch?@"entry":nil;
 }
 #ifndef GNUSTEP
 // The native Xcode host contains the Swift refresh bridge. The standalone

@@ -433,16 +433,18 @@ static char volumeObservation;
         }
         y+=87;
     }
-    UIView *toggles=block(scroll,box(18,y,w,230),PAPER,RZRadiusCard);
-    for(int i=0;i<4;i++){
+    NSArray *options=@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振",@"启动时打开记一笔"];
+    BOOL switchValues[]={!N(Book[@"fixedOrder"]),Hidden,saveFeedbackEnabled(),!N(Book[@"muteKeys"]),entryOnLaunch()};
+    UIView *toggles=block(scroll,box(18,y,w,54*options.count+14),PAPER,RZRadiusCard);
+    for(int i=0;i<options.count;i++){
        double ty=54*i+(i>=3?14:0);
        if(i)separator(toggles,16,ty);
-       NSString *name=(@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振"])[i];
+       NSString *name=options[i];
        label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
        if(i==2)label(toggles,box(16,141,w-98,25),@"记账庆祝、存钱进度和触感",13,.06,MUTED,0);
        UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
-       sw.on=i==3?!N(Book[@"muteKeys"]):i==2?saveFeedbackEnabled():i?Hidden:!N(Book[@"fixedOrder"]);sw.onTintColor=ORANGE;
-       [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
+       sw.on=switchValues[i];sw.onTintColor=ORANGE;
+       [sw addTarget:self action:i==4?@selector(launchChanged:):@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
     y=[self soundPanel:y+H(toggles)+14];
     label(scroll,box(24,y,width-48,26),@"默认保存在本机。换机或卸载前请先完整备份。",13,.09,MUTED,0);
@@ -460,6 +462,9 @@ static char volumeObservation;
 - (void)tint:(UIButton *)b{[self update:@{@"tint":@(b.tag)}];}
 - (void)swap:(UIButton *)b{[self update:@{@"greenOut":@(b.tag)}];}
 - (void)hue:(UISlider *)b{[self update:@{@"hue":@((long)round(b.value*360))}];}
+- (void)launchChanged:(UISwitch *)b{
+    if(!Demo)[[NSUserDefaults standardUserDefaults] setInteger:!b.on forKey:skipLaunchEntryKey];
+}
 - (void)toggle:(UISwitch *)b{
     if(b.tag==2||b.tag==3||b.tag==4){
         NSString *key=b.tag==4?@"muteEffects":b.tag==3?@"muteKeys":@"muteSaveFeedback";

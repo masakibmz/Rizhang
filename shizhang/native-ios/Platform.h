@@ -228,6 +228,7 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 @class NSSet;
 @interface UISceneConnectionOptions:NSObject
 @property(readonly) NSSet *URLContexts;
+@property(readonly) id notificationResponse;
 @end
 @interface NSFileManager : NSObject
 - (NSURL *)containerURLForSecurityApplicationGroupIdentifier:(NSString *)group;
@@ -262,6 +263,8 @@ extern NSUInteger CGImageGetHeight(CGImageRef);
 @interface NSRegularExpression:NSObject
 + (instancetype)regularExpressionWithPattern:(NSString *)pattern options:(NSUInteger)options error:(NSError **)error;
 - (NSTextCheckingResult *)firstMatchInString:(NSString *)s options:(NSUInteger)options range:(NSRange)range;
+- (NSArray *)matchesInString:(NSString *)s options:(NSUInteger)options range:(NSRange)range;
+- (NSString *)stringByReplacingMatchesInString:(NSString *)s options:(NSUInteger)options range:(NSRange)range withTemplate:(NSString *)replacement;
 @end
 @class AVAudioPCMBuffer;
 @interface SFTranscription:NSObject

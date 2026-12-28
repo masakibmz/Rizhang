@@ -166,6 +166,19 @@ static RZStackPose walletDrawnPose(RZWalletStack s,long index,double position,in
 static RZStackPose walletPose(RZWalletStack s,long index,double position,int motion){
     return walletDrawnPose(s,index,position,motion,(RZWalletPull){0});
 }
+// Before changing z-order, clear the highest corner of every nearer card.
+// The moving pass stays opaque. Only the cards in front hide it as it slides in.
+static RZStackPose walletFoldClearance(RZWalletStack s,long front,long depth,double releaseY){
+    RZStackPose p=walletPose(s,walletSeat(s,front,depth),front,1);
+    double y=releaseY;
+    for(long d=0;d<depth;d++){
+        RZStackPose q=walletPose(s,walletSeat(s,front,d),front,1);
+        double edge=q.center-.5*s.card*q.scale*(cos(q.roll)+1.605*fabs(sin(q.roll)));
+        y=lo(y,edge-.5*s.card*p.scale-6);
+    }
+    p.center=y;p.roll=0;p.lift=.5;p.face=1;
+    return p;
+}
 static double walletDrag(RZWalletStack s,double start,double delta){
     if(s.count<2)return 0;
     if(s.count>=3){

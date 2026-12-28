@@ -50,15 +50,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double firstY,cardH,scrollY;
     RZWalletGrid grid;
     RZCardPlane *pile;
-    RZPass *held,*seating;
-    double seatStart,seatReveal;
-    long seatDepth;
+    RZPass *held;
     long destination;
     CGPoint finger,anchor,lastFinger,grip;
     double previousTime,liftTime,sortOrigin,scrollAfter,gripScale;
     double pitch,roll,yaw,pitchRate,rollRate,yawRate;
     BOOL dragBegan;
-    UIView *insertion;
     CADisplayLink *edgeClock;
     RZWalletStack stack;
     RZWalletPull pull;
@@ -215,7 +212,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [debris removeFromSuperview];debris=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;
     scroll.userInteractionEnabled=YES;
     [self stopDeck];[trash removeFromSuperview];trash=nil;overTrash=NO;
-    [edgeClock invalidate];edgeClock=nil;held=nil;seating=nil;settling=NO;insertion=nil;
+    [edgeClock invalidate];edgeClock=nil;held=nil;settling=NO;
     [self showHeader:RZWalletTab title:@"钱包"];names=visibleWalletAccounts();passes=[NSMutableArray new];
     if(opened&&![names containsObject:opened])opened=nil;
     BOOL insert=added&&[names containsObject:added];
@@ -766,7 +763,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(close)feedback();[self settleTurn:!close];
 }
 // A lifted rear card stays in its own view. Uncover it from the actual
-// tilted edge of its nearer neighbour; close the same edge on release.
+// tilted edge of its nearer neighbour while lifting.
 - (void)expose:(RZPass *)card depth:(long)depth portion:(double)t{
     card->revealed=t;
     if(depth<=0||depth>stack.peers||t>=1||!easeOn()){
@@ -787,12 +784,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [path addLineToPoint:(CGPoint){0,pad+walletMix(l,h+pad,t)}];[path closePath];
     edge.path=path.CGPath;
 }
-- (void)seatEdge:(CADisplayLink *)clock{
-    if(!seating||clock!=edgeClock)return;
-    double t=walletRange((clock.targetTimestamp-seatStart)/MotionSpec.expand,.10,.94);
-    [self expose:seating depth:seatDepth portion:seatReveal*(1-t)];
-    if(t>=1){[clock invalidate];edgeClock=nil;}
-}
 - (void)placeHeld{
     if(!held)return;
     double lift=walletEase((CACurrentMediaTime()-liftTime)/MotionSpec.tap);
@@ -809,10 +800,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     long from=dragFolded?walletRank(stack,held.tag,front):held.tag;
     long focus=dragFolded?walletFoldFocus(stack,front,destination):front;
     if(dragFolded){
-        long target=walletSeat(stack,front,destination);
-        RZStackPose pose=walletPose(stack,target,focus,easeOn());
-        insertion.center=(CGPoint){width*.5+pose.dx,pose.center+stack.span/3.21+8};
-        insertion.alpha=dragBegan&&!overTrash&&!visitedTrash?1:0;
         for(long depth=stack.peers;depth>=0;depth--){
             long slot=walletSeat(stack,focus,depth);
             long original=walletFoldSlot(stack,front,slot,destination,from);
@@ -839,7 +826,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     BOOL hover=walletTouchesDrop(held.transform3D,center,cardH,trashCenter,trashWidth);
     if(hover!=overTrash){
         overTrash=hover;trashTitle.text=hover?@"松开确认删除":@"拖至此处删除";
-        if(hover){visitedTrash=YES;insertion.alpha=0;[HapticsManager send:RZWarning];}
+        if(hover){visitedTrash=YES;[HapticsManager send:RZWarning];}
         UIColor *red=rgb(0xC52634);
         trashTitle.textColor=hover?WHITE:INK;
         trashIcon.tintColor=hover?WHITE:dark?rgb(0xff797a):red;
@@ -912,7 +899,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(dragFolded){
         RZStackPose pose=b->pose;
         pitch=pose.pitch;yaw=pose.yaw;roll=pose.roll;gripScale=pose.scale;
-        insertion=block(scroll,box(0,0,38,4),ORANGE,2);insertion.userInteractionEnabled=NO;insertion.alpha=0;
     }else{pitch=0;gripScale=grid.w/(width-38);}
     trashWidth=lo(190,width-60);overTrash=visitedTrash=NO;
     trashCenter=(CGPoint){width*.5,dragFolded||point.y>height*.46?top+RZPageTop+38:height-hi(82,bottom)-43};
@@ -1076,7 +1062,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)releaseCard:(BOOL)save{
     [edgeClock invalidate];edgeClock=nil;
     if(!held)return;
-    [insertion removeFromSuperview];insertion=nil;
     BOOL folded=dragFolded;
     double y=finger.y+scroll.contentOffset.y;
     BOOL inList=folded?(y>=stack.top-50&&y<=height-bottom+15):
@@ -1101,28 +1086,17 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         for(long i=0;i<passes.count;i++)((RZPass *)passes[i]).tag=i;
     }
     settling=YES;scrollY=scroll.contentOffset.y;
+    long depth=0;
     if(folded){
         front=walletFoldFocus(stack,savedFront,to);
         focused=((RZPass *)passes[front]).key;
         deckPosition=front;[self updateCount];[self orderStack];
-        seatDepth=walletRank(stack,b.tag,front);
-        if(easeOn()&&seatDepth>0&&seatDepth<=stack.peers){
-            // Stay above the pile while settling. Reorder only after the
-            // occluded area has collapsed behind the neighbouring card.
-            seating=b;seatStart=CACurrentMediaTime();seatReveal=b->revealed;
-            [pile bringSubviewToFront:b];
-            edgeClock=motionClock(self,@selector(seatEdge:));
-        }else b.layer.mask=nil;
+        depth=walletRank(stack,b.tag,front);
+        b.layer.mask=nil;
     }
     NSArray *ordered=passes;
-    rzAnimate(easeOn()?MotionSpec.expand:0,0,^{
-       for(RZPass *v in ordered)[self position:v compact:!folded inspecting:NO];
-    },^(BOOL ok){
+    void (^finish)(BOOL)=^(BOOL ok){
         if(self->passes!=ordered)return;
-        if(self->seating==b){
-            [self->edgeClock invalidate];self->edgeClock=nil;
-            [self orderStack];b.layer.mask=nil;self->seating=nil;
-        }
        if(from!=to){
            NSMutableArray *order=[NSMutableArray new];for(RZPass *v in ordered)[order addObject:v.key];
            if(setWalletOrder(order,YES)){
@@ -1142,7 +1116,23 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
        }
        if(self->passes==ordered||[self->passes containsObject:b])self->settling=NO;
        [self queueCards:.08];
-    });
+    };
+    if(folded&&dragBegan&&easeOn()&&depth>0&&depth<=stack.peers){
+        RZStackPose edge=walletFoldClearance(stack,front,depth,b.center.y);
+        [pile bringSubviewToFront:b];
+        rzAnimate(MotionSpec.tap,0,^{
+            for(RZPass *v in ordered)if(v!=b)[self position:v compact:NO inspecting:NO];
+            [self renderPass:b pose:edge mini:0 back:NO];
+        },^(BOOL ok){
+            if(self->passes!=ordered)return;
+            [self orderStack];
+            rzAnimate(ok?MotionSpec.settle:0,0,^{[self position:b compact:NO inspecting:NO];},finish);
+        });
+    }else{
+        rzAnimate(easeOn()?MotionSpec.expand:0,0,^{
+            for(RZPass *v in ordered)[self position:v compact:!folded inspecting:NO];
+        },finish);
+    }
 }
 - (void)reorder:(UILongPressGestureRecognizer *)g{
     if(opened)return;

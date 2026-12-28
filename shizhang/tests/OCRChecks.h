@@ -19,6 +19,10 @@ static int checkOCR(void){
     TEST(!parseOCRText(@"实付 ¥4.55\n实付 ¥40.55",now)&&!parseOCRText(@"支付失败\n￥88",now));
     TEST(!parseOCRText(@"收款金额 $11.50",now)&&!parseOCRText(@"实付 0.001元",now)&&!parseOCRText(@"",now));
     TEST(!parseOCRText(@"余额\n¥1980.50\n卡号 4377",now));
+    NSDictionary *rate=fxParse(@"7.25",now);
+    NSMutableDictionary *usd=ocrDraftInUnit(@"实付金额：$12.38",now,@"USD",rate);
+    TEST(entryOriginalAmount(usd)==1238&&EQ(usd[@"currency"],@"USD")&&usd[@"fxRate"]==rate);
+    TEST(!ocrDraftInUnit(@"实付金额：￥12.38",now,@"USD",rate));
     TEST(Book==unchanged&&!ROWS.count);
     puts("OCR PASS: payment priority, merchant, banks, date, income, refund, rejection and no write before confirmation");
     return 0;

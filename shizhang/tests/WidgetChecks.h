@@ -25,6 +25,11 @@ static int checkWidget(void){
     TEST(EQ(ledgerURLAction(@"shizhang://entry"),@"entry")&&EQ(ledgerURLAction(@"SHIZHANG://ocr/"),@"ocr"));
     TEST(EQ(ledgerURLAction(@"shizhang://voice"),@"voice")&&!ledgerURLAction(@"shizhang://entry?amount=10"));
     TEST(!ledgerURLAction(@"https://entry")&&!ledgerURLAction(@"shizhang://delete")&&!ledgerURLAction(nil));
+    TEST(EQ(ledgerLaunchAction(nil,YES),@"entry")&&!ledgerLaunchAction(nil,NO));
+    TEST(EQ(ledgerLaunchAction(@"shizhang://voice",YES),@"voice"));
+    TEST(EQ(ledgerLaunchAction(@"shizhang://ocr",YES),@"ocr"));
+    TEST(EQ(ledgerLaunchAction(@"shizhang://entry",NO),@"entry"));
+    TEST(!ledgerLaunchAction(@"shizhang://delete",YES));
     puts("Widget PASS: daily/monthly totals, budget, newest three, redaction and exact link allowlist");
     return 0;
 }

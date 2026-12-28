@@ -20,6 +20,74 @@ static int checkVoice(void){
     r=parseVoiceText(@"昨晚八点半买日用品消费了16块",now);
     TEST(CENTS(r)==1600&&EQ(r[@"date"],@"2025-12-31 20:30:00")&&[r[@"note"] containsString:@"日用品"]);
     TEST(!parseVoiceText(@"午饭15元，晚饭30元",now)&&CENTS(parseVoiceText(@"原价十五块实付十块",now))==1000);
+    // A spoken amount can stand alone. Keep the reference time when the
+    // recognizer uses a colon for the decimal separator after an amount verb.
+    r=parseVoiceText(@"花了十三",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"note"],@""));
+    r=parseVoiceText(@"十二点三八",now);
+    TEST(CENTS(r)==1238&&EQ(r[@"date"],now));
+    r=parseVoiceText(@"花了12:38",now);
+    TEST(CENTS(r)==1238&&EQ(r[@"date"],now));
+    r=parseVoiceText(@"昨天中午12:38买咖啡花了13",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"date"],@"2025-12-31 12:38:00")&&EQ(r[@"note"],@"咖啡"));
+    r=parseVoiceText(@"咖啡十二点三八",now);
+    TEST(CENTS(r)==1238&&EQ(r[@"note"],@"咖啡"));
+    r=parseVoiceText(@"花了12.38买咖啡",now);
+    TEST(CENTS(r)==1238&&EQ(r[@"note"],@"咖啡"));
+    r=parseVoiceText(@"招商储存卡￥12.38买的咖啡",now);
+    TEST(CENTS(r)==1238&&EQ(r[@"from"],@"招商银行")&&EQ(r[@"note"],@"咖啡"));
+    r=parseVoiceText(@"招商储蓄卡￥12.38买的咖啡",now);
+    TEST(CENTS(r)==1238&&EQ(r[@"from"],@"招商银行")&&EQ(r[@"note"],@"咖啡"));
+    r=parseVoiceText(@"微信花了十三买咖啡",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"from"],@"微信支付")&&EQ(r[@"note"],@"咖啡"));
+    // Preserve the object, recipient and quantity. An explicit note wins.
+    r=parseVoiceText(@"给小李买了两杯冰拿铁花了十三",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"note"],@"给小李买了两杯冰拿铁"));
+    r=parseVoiceText(@"花了13买两杯咖啡",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"note"],@"两杯咖啡"));
+    r=parseVoiceText(@"花了13买咖啡，备注：给小李",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"note"],@"给小李"));
+    for(NSString *phrase in @[@"十三",@"13",@"花了十三"]){
+        r=parseVoiceText(phrase,now);
+        TEST(CENTS(r)==1300&&EQ(r[@"note"],@"")&&EQ(r[@"date"],now));
+    }
+    for(NSString *phrase in @[@"12:38",@"花了12：38",@"１２．３８",@"花了十三，不对，改成十二点三八",
+                              @"花了13，改成：￥12.38",@"13元，实付12:38"]){
+        r=parseVoiceText(phrase,now);
+        TEST(CENTS(r)==1238&&EQ(r[@"date"],now)&&EQ(r[@"note"],@""));
+    }
+    for(NSString *phrase in @[@"咖啡原价十五实付十三",@"咖啡实付13，原价15",@"咖啡15元，改成十三",@"咖啡十三，备注："]){
+        r=parseVoiceText(phrase,now);
+        TEST(CENTS(r)==1300&&EQ(r[@"note"],@"咖啡"));
+    }
+    for(NSString *lead in @[@"备注，",@"备注是",@"备注：",@"备注写成",@"备 注 改成 "]){
+        r=parseVoiceText(F(@"花了13买咖啡，%@客户招待，A 组 12:38",lead),now);
+        TEST(CENTS(r)==1300&&EQ(r[@"date"],now)&&EQ(r[@"note"],@"客户招待，A 组 12:38")&&EQ(r[@"category"],@"饮品"));
+    }
+    r=parseVoiceText(@"微信买咖啡花了十三，备注给小李，支付宝实付20元",now);
+    TEST(CENTS(r)==1300&&EQ(r[@"note"],@"给小李，支付宝实付20元")&&EQ(r[@"from"],@"微信支付"));
+    TEST(EQ(parseVoiceText(@"花了13买13杯咖啡",now)[@"note"],@"13杯咖啡"));
+    for(NSString *phrase in @[@"咖啡12，面包15，总共27",@"原价十五合计十三",@"花了13一共15",@"十五，实际支付十三",
+          @"花了十三，不对，十二点三八",@"花了十三，改为十二点三八",@"十三还是十二点三八",@"花了十三，十二点三八",
+          @"花了13 12.38",@"花了13，12:38",@"花了13改成",@"实付12，实付15",@"改成十三，改成十五",
+          @"实付十三，改成十五",@"咖啡12，面包15，备注实付27",@"付款失败13元",@"花了13欧元",@"花了20美元",
+          @"两份咖啡",@"咖啡2杯",@"十二点三八五",@"12月28日",@"下午三点",@"三万万",@"花了13，128",@"咖啡十二面包十五"]){
+        TEST(!parseVoiceText(phrase,now));
+    }
+    TEST(!parseVoiceText(@"咖啡12，面包15",now));
+    TEST(CENTS(parseVoiceText(@"原价十五实付十三",now))==1300);
+    TEST(!parseVoiceText(@"2026-01-01",now)&&!parseVoiceText(@"昨天中午12:38",now));
+    TEST(!parseVoiceText(@"昨晚八点半",now)&&!parseVoiceText(@"花了12.385",now));
+    TEST(!parseVoiceText(@"银行卡尾号1234",now)&&!parseVoiceText(@"订单号987654",now));
+    NSDictionary *rate=fxParse(@"7.25",now);
+    for(NSString *phrase in @[@"花了十三",@"咖啡13美元",@"咖啡USD 13",@"原价20美元，实付13美元"]){
+        NSMutableDictionary *draft=voiceDraftInUnit(phrase,now,@"USD",rate);
+        TEST(EQ(draft[@"currency"],@"USD")&&entryOriginalAmount(draft)==1300&&draft[@"fxRate"]==rate);
+        TEST(CENTS(fxPreparedRow(draft,entryOriginalAmount(draft),draft[@"currency"],draft[@"fxRate"]))==9425);
+    }
+    TEST(!voiceDraftInUnit(@"花了十三欧元",now,@"USD",rate));
+    NSMutableDictionary *pending=voiceDraftInUnit(@"花了十三",now,@"USD",nil);
+    TEST(pending&&!pending[@"fxRate"]&&!fxPreparedRow(pending,entryOriginalAmount(pending),@"USD",nil));
     TEST(Book==unchanged&&!ROWS.count);
     NSMutableDictionary *b=[blankBook() mutableCopy];
     b[@"wallet"]=@{@"卡A":@{@"label":@"旅行卡",@"issuer":@"旅行银行",@"type":@1}};
