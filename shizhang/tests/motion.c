@@ -1037,8 +1037,22 @@ int main(void){
             VERIFY_MOTION(fabs(walletSlot(g,0).x-g.w*.5-19)<.001);
             VERIFY_MOTION(fabs(walletSlot(g,1).x+g.w*.5-width+19)<.001);
             double end=walletSlot(g,n-1).y+g.h*.5;
-            double offset=hi(0,end+bottom+18-height);
-            VERIFY_MOTION(end-offset<=height-bottom-16.99);
+            double offset=walletGridOffset(g,n-1,height,bottom);
+            VERIFY_MOTION(end-offset<=height-bottom-15.99);
+            for(int active=0;active<n;active++){
+                double y=walletGridOffset(g,active,height,bottom);
+                double center=walletSlot(g,active).y-y;
+                VERIFY_MOTION(y>=0&&y<=offset);
+                VERIFY_MOTION(center-g.h*.5>=g.y-.001&&center+g.h*.5<=height-bottom-15.99);
+                // Open on the last row, scroll, then collapse: the overview
+                // and toggle must stay at the same screen coordinates.
+                for(int frame=0;frame<=24;frame++){
+                    double scroll=y*walletEase(frame/24.);
+                    VERIFY_MOTION(walletHeaderOffset(g,scroll,height,bottom)-scroll==0);
+                }
+                if(n==7&&active==6&&width==440)VERIFY_MOTION(y>0);
+            }
+            VERIFY_MOTION(!walletPinsHeader(g,g.y+g.h-1,0));
             for(int i=0;i<n;i++)for(int j=0;j<n;j++){
                 CGPoint a=walletSlot(g,i),b=walletSlot(g,j);
                 VERIFY_MOTION(a.x-g.w*.5>=18&&a.x+g.w*.5<width-18);

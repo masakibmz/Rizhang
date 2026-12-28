@@ -82,7 +82,7 @@ static NSMutableDictionary *ocrDraftInUnit(NSString *raw,NSString *now,NSString 
     if(!time.length||![time containsString:@":"])time=captureMatch(all,@"[12][0-9]{3}[-/.年][0-9]{1,2}[-/.月][0-9]{1,2}日?(?:\\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?")[0];
     if(!merchant.length)merchant=ocrField(lines,@[@"商户名称:",@"交易说明:",@"商品:",@"消费商户",@"交易摘要",@"商家全称"]);
     NSString *kind=ocrType(all,winner);
-    NSMutableDictionary *draft=captureDraft(kind,cents,captureTime(time.length?time:all,now),merchant,method.length?method:all);
+    NSMutableDictionary *draft=captureDraft(kind,cents,captureTime(time.length?time:all,now),merchant,method.length?method:all,nil);
     setCaptureUnit(draft,unit,quote);
     return draft;
 }

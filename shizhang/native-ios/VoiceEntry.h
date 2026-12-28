@@ -116,6 +116,38 @@ static NSString *voiceNote(NSString *s){
     return captureTrim(voiceReplace(s,@"(?:支付了?|付款|付了|花了|用了|消费了|实付|一共|合计|总共|通过|使用)$",@""));
 }
 
+// Protect the complete title before scanning money (三角洲, 绝区零, 崩坏3).
+// Matching happens on the purchase text, never on an explicit dictated note.
+static NSString *maskVoiceGames(NSString *s,NSMutableArray *words){
+    NSString *pattern=RZLibrary[@"voiceGames"][@"pattern"];
+    if(!pattern.length||[s containsString:@"\uFFFC"])return s;
+    NSRegularExpression *regex=voicePattern(pattern);
+    NSRange all={0,s.length};
+    for(NSTextCheckingResult *match in [regex matchesInString:s options:0 range:all])
+        [words addObject:[s substringWithRange:[match rangeAtIndex:0]]];
+    return words.count?[regex stringByReplacingMatchesInString:s options:0 range:all withTemplate:@"\uFFFC"]:s;
+}
+static NSString *voiceGameNote(NSString *item,NSArray *words,NSString **game){
+    if(!words.count)return item;
+    NSDictionary *rules=RZLibrary[@"voiceGames"];
+    BOOL context=mentions(item,rules[@"cues"])||[item hasSuffix:@"充"]||[item hasSuffix:@"冲"];
+    NSArray *parts=[item componentsSeparatedByString:@"\uFFFC"];
+    NSMutableString *note=[NSMutableString new];
+    [note appendString:parts[0]];
+    for(NSUInteger i=1;i<parts.count;i++){
+        NSString *spoken=words[i-1],*key=spoken.lowercaseString,*title=rules[@"titles"][key];
+        BOOL guarded=[rules[@"guarded"] containsObject:key]||
+            ([rules[@"standalone"] containsObject:key]&&!EQ(item,@"\uFFFC"));
+        if(title.length&&(context||!guarded)){
+            // Distinct titles in one payment allow only the parent category.
+            *game=(!*game||EQ(*game,title))?title:@"游戏";
+            if([rules[@"corrections"] containsObject:key])spoken=title;
+        }
+        [note appendString:spoken];[note appendString:parts[i]];
+    }
+    return note;
+}
+
 static NSMutableDictionary *voiceDraftInUnit(NSString *raw,NSString *now,NSString *unit,NSDictionary *quote){
     if(!raw.length||raw.length>512)return nil;
     // Keep explicitly dictated notes verbatim, outside number and account matching.
@@ -140,6 +172,8 @@ static NSMutableDictionary *voiceDraftInUnit(NSString *raw,NSString *now,NSStrin
     working=voiceReplace(working,F(@"(?:[12][0-9]{3}[-/.年])?[0-9]{1,2}月[0-9]{1,2}[日号]?|[12][0-9]{3}[-/.][0-9]{1,2}[-/.][0-9]{1,2}|%@月%@[日号]|(?:周|星期)[一二三四五六日天]|[0-9]{1,2}:[0-9]{2}:[0-9]{2}",number,number),@",");
     working=voiceReplace(working,@"(?:银行卡尾号|尾号|后四位|卡号|订单号?|单号|编号|电话|手机号?|流水号|验证码|取件码)(?:为|是)?[:#]?[0-9零〇一二两三四五六七八九十百千万亿-]+",@",");
     working=voiceReplace(working,@"(?:请)?(?:帮我)?记一笔",@",");
+    NSMutableArray *gameWords=[NSMutableArray new];
+    working=maskVoiceGames(working,gameWords);
     NSString *fraction=F(@"%@[角毛](?:%@分?)?|%@{1,2}分?",digit,digit,digit);
     NSString *pattern=F(@"%@(?:[.:点]%@)*(?:点半|点钟?|分|[角毛](?:%@分?)?|(?:元钱?|块钱?)(?:%@)?)?",number,number,digit,fraction);
     NSArray *tokens=[voicePattern(pattern) matchesInString:working options:0 range:(NSRange){0,working.length}];
@@ -204,10 +238,11 @@ static NSMutableDictionary *voiceDraftInUnit(NSString *raw,NSString *now,NSStrin
     }
     NSString *type=mentions(s,@[@"退款",@"退回",@"退了",@"退钱"])?@"退款":
         mentions(s,@[@"收入",@"收到",@"到账",@"收款",@"工资",@"赚了",@"入账",@"奖金"])?@"收入":@"支出";
-    NSString *content=voiceNote(note);
-    NSMutableDictionary *draft=captureDraft(type,cents,date,content,s);
+    NSString *content=voiceNote(note),*game=nil;
+    NSString *restored=voiceGameNote(content,gameWords,&game);
+    NSMutableDictionary *draft=captureDraft(type,cents,date,content,s,game);
     if(account)draft[@"from"]=account;
-    if(explicitNote.length)draft[@"note"]=prefix(explicitNote,160);
+    draft[@"note"]=prefix(explicitNote.length?explicitNote:restored,160);
     setCaptureUnit(draft,unit,quote);
     return draft;
 }

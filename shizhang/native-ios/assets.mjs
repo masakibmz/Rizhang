@@ -28,6 +28,51 @@ if(existsSync(target)&&existsSync(cached)&&readFileSync(cached,'utf8')===key){
 }
 const {library,accountTypes,bankNames,cardPaint,gameLibrary,seededGames}=data
 const m={accountTypes,bankNames,paint:cardPaint.map(x=>parseInt(x.slice(1),16)),gameLibrary,seededGames,marks:{},colors:{},logos:{},tints:{},subs:{},keywords:{}}
+// Both speech parsers use the same catalogue keys. Do not add homophones
+// to general keyword scoring: an OCR merchant or a book title is not a game.
+const gameNames={
+ '鸣潮':'明朝 明潮 鸣朝 鸣超 鸣巢 wuwa wutheringwaves',
+ '绝区零':'绝区 绝区0 绝区灵 绝区玲 zzz zenlesszonezero',
+ '燕云十六声':'燕云 燕云16声 烟云 烟云十六声 燕云十六生 wherewindsmeet',
+ '无畏契约':'瓦 打瓦 瓦罗兰特 瓦洛兰特 valorant',
+ '原神':'原神手游 原神游戏 genshin genshinimpact',
+ '星穹铁道':'星铁 崩铁 崩坏星穹铁道 星穹 铁道 hsr honkaistarrail',
+ '王者荣耀':'王者 王者农药 农药 honorofkings hok',
+ '游戏王':'yugioh ygo', '明日方舟':'方舟 舟游 arknights',
+ '崩坏3':'崩三 崩崩崩 崩坏三 崩3 hi3', '无限暖暖':'无暖 暖暖 infinitynikki',
+ '光遇':'光遇手游 sky光遇', '火影忍者手游':'火影 火影手游 火影忍者',
+ '金铲铲之战':'金铲铲 铲铲 金铲铲之站', '英雄联盟手游':'联盟手游 英雄联盟 lol手游 lolm wildrift',
+ '和平精英':'吃鸡 和平暖暖', '三角洲行动':'三角洲 三角州 三角州行动 三角粥 deltaforce',
+ '决战平安京':'平安京', '阴阳师':'痒痒鼠 yys', '我的世界':'minecraft mc',
+ '忍者必须死3':'忍三 忍3 忍者必须死三', '重返未来1999':'重返未来 重返未来一九九九',
+ '尘白禁区':'尘白', '碧蓝航线':'碧蓝 舰B azurlane', '迷你世界':'迷你世界手游',
+ '第五人格':'第五 第5人格 idv', '蛋仔派对':'蛋仔 蛋崽派对', '荒野乱斗':'荒野乱斗手游 brawlstars',
+ '部落冲突':'部落冲突手游 coc', '穿越火线枪战王者':'穿越火线 穿越火线手游 cf手游 cfm cf',
+ '元梦之星':'元梦 圆梦之星', '炉石传说':'炉石 hearthstone', 'FC足球世界':'fc足球 fifa足球世界',
+ 'QQ飞车':'qq飞车手游 扣扣飞车', '永劫无间手游':'永劫 永劫无间 永劫手游',
+ '逆水寒手游':'逆水寒', '梦幻西游':'梦幻手游 梦幻西游手游',
+ '恋与深空':'恋深 恋与', '王者万象棋':'万象棋', '星露谷物语':'星露谷 stardewvalley',
+}
+const titles={}
+for(const title of gameLibrary){
+ for(const name of [title,...(gameNames[title]||'').split(' ').filter(Boolean)]){
+    const word=name.toLowerCase()
+    if(titles[word]&&titles[word]!==title)throw new Error('Duplicate game alias: '+word)
+    titles[word]=title
+ }
+}
+// Longest first: 王者万象棋 / 王者, 三角洲行动 / 三角洲. Bound Latin
+// abbreviations and trailing numerals so "mc" in a brand or "崩30" cannot match.
+const pattern=Object.keys(titles).sort((a,b)=>b.length-a.length).map(word=>{
+ const start=/^[a-z]/.test(word)?'(?<![a-z])':''
+ const end=word==='游戏王'?'(?!者)':/[a-z]$/.test(word)?'(?![a-z])':/\d$/.test(word)?'(?![0-9])':''
+ return start+word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+end
+}).join('|')
+m.voiceGames={titles,pattern:'(?i)'+pattern,
+ cues:'游戏 充值 冲值 充了 冲了 充钱 冲钱 氪 月卡 通行证 皮肤 战令 抽卡 点券 礼包 首充 续费'.split(' '),
+ guarded:'农药 吃鸡 第五 铁道 暖暖 碧蓝'.split(' '),
+ standalone:'明朝 烟云 王者 瓦 方舟 火影 三角洲'.split(' '),
+ corrections:'明朝 明潮 鸣朝 鸣超 鸣巢 绝区灵 绝区玲 烟云 烟云十六声 燕云十六生 三角州 三角州行动'.split(' ')}
 m.dialPalette=data.dialPalette.map(x=>parseInt(x.slice(1),16))
 m.dialOrder=Object.fromEntries(library.flatMap((g,id)=>g?[[g.name,id]]:[]))
 for(const t of ['spend','income']){

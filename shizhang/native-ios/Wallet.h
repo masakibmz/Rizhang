@@ -30,7 +30,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 @end
 @implementation RZFragment @end
 // The plane spans the entire scroll view, with no mask or background.
-// Only real cards intercept touches. Buttons below the plane remain live.
+// Empty space passes touches through to the controls below the plane.
 @interface RZCardPlane:UIView
 @end
 @implementation RZCardPlane
@@ -40,10 +40,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 @end
 
-@interface LedgerWallet:LedgerScreen<UIGestureRecognizerDelegate,RZSavingsResult,RZWalletPreferenceTarget> {
+@interface LedgerWallet:LedgerScreen<UIGestureRecognizerDelegate,UIScrollViewDelegate,RZSavingsResult,RZWalletPreferenceTarget> {
     NSArray *names;
     NSMutableArray *passes;
-    UIView *worth,*panel;
+    UIView *overviewBar,*worth,*panel;
     UIButton *fold,*footer;
     NSString *opened,*added,*focused,*walletDate;
     BOOL expanded,settling,hasFooter;
@@ -101,6 +101,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 @end
 @implementation LedgerWallet
 - (BOOL)scrollBelowStatusBar{return YES;}
+- (void)scrollViewDidScroll:(UIScrollView *)v{
+    if(v!=scroll||!expanded||opened||turnStage||!overviewBar)return;
+    double y=walletHeaderOffset(grid,v.contentOffset.y,height,bottom);
+    overviewBar.center=(CGPoint){width*.5,firstY*.5+y};
+    if(v.dragging||v.decelerating)scrollY=v.contentOffset.y;
+}
 - (void)contents:(RZPass *)b{
     NSString *a=b.key,*name=accountDisplay(a),*value=cardBalance(a),*unit=cardCurrency(a);
     NSDictionary *spec=accountInfo(a);
@@ -227,7 +233,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     stack=walletStack(firstY,cardH,height,bottom,(long)names.count);
     if(![names containsObject:focused?:@""])focused=names.firstObject;
     front=focused?(long)[names indexOfObject:focused]:0;
-    worth=block(scroll,box(19,top+RZPageTop,w,firstY-top-RZPageTop),CLEAR,0);
+    // A solid stationary header covers the scrolling rows. Keep it in the
+    // same plane so a lifted card and the detail transition can pass above it.
+    overviewBar=block(nil,box(0,0,width,firstY),pageTint(),0);
+    worth=block(overviewBar,box(19,top+RZPageTop,w,firstY-top-RZPageTop),CLEAR,0);
     [self overview:layout];
     double actionX=pageActionsX(width)-worth.frame.origin.x;
     UIButton *manage=tap(worth,box(0,layout.actions,actionX-RZSpaceXS,RZAction),@"我的账户，管理显示、排序和默认账户",self,@selector(manageCards),0);
@@ -240,6 +249,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     panel=block(scroll,box(0,0,width,1),pageTint(),0);panel.hidden=YES;panel.alpha=0;
     pile=[[RZCardPlane alloc]initWithFrame:scroll.bounds];
     [scroll addSubview:pile];pile.clipsToBounds=NO;
+    [pile addSubview:overviewBar];scroll.delegate=self;
     for(long i=0;i<names.count;i++){
        RZPass *b=[[RZPass alloc]initWithFrame:box(19,firstY,w,cardH)];
        b.key=names[i];b.tag=i;[b addTarget:self action:@selector(tapped:) forControlEvents:tapEvent];
@@ -550,13 +560,21 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     BOOL foldMotion=!on&&panel.hidden&&animate;
     long last=(long)hi(0,(long)names.count-1);
     if(focused&&[names containsObject:focused])front=(long)[names indexOfObject:focused];
-    deckPosition=front;[self updateCount];
+    deckPosition=front;
+    if(foldMotion&&motionLevel()!=RZMotionOff){
+        CATransition *fade=[CATransition animation];fade.type=kCATransitionFade;fade.duration=fadeTime();
+        [accountCount.layer addAnimation:fade forKey:@"rz.fold"];
+        [fold.layer addAnimation:fade forKey:@"rz.fold"];
+    }
+    [self updateCount];
     double end=deck?walletSlot(grid,last).y+grid.h*.5:stack.end;
     double oldY=scroll.contentOffset.y;
+    double oldHeaderY=overviewBar.center.y-oldY;
+    double targetOffset=on||folded?0:scrollY;
     hasFooter=deck&&end+bottom+16>height;
     [self finish:on?top+82+cardH+H(panel):end+(hasFooter?54:0)];
     scroll.scrollEnabled=on||!folded;
-    placeScroll(scroll,on||folded?0:scrollY);
+    placeScroll(scroll,targetOffset);
     double shiftY=scroll.contentOffset.y-oldY;
     footer.frame=box(19,end+5,width-38,46);
     [fold setImage:symbol(deck?@"rectangle.stack":@"square.grid.2x2",18) forState:0];
@@ -566,8 +584,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double time=animate&&easeOn()?(foldMotion?MotionSpec.period:MotionSpec.expand):0;
     [self queueCards:time?.61:.12];
     pile.frame=box(0,0,width,hi(height,scroll.contentSize.height));
+    if(!on&&(deck||foldMotion))[pile bringSubviewToFront:overviewBar];
+    double headerY=firstY*.5+(deck&&!on?walletHeaderOffset(grid,scroll.contentOffset.y,height,bottom):0);
+    if(foldMotion&&time)overviewBar.center=(CGPoint){width*.5,oldHeaderY+scroll.contentOffset.y};
     rzAnimate(time,0,^{
-        self->worth.alpha=on?0:1;
+        self->overviewBar.center=(CGPoint){self->width*.5,headerY};
+        self->overviewBar.alpha=on?0:1;
         self->footer.alpha=self->hasFooter&&!on?1:0;
         self->panel.alpha=on?1:0;
         self->panel.transform=transform(0,1,0,on?0:24);
@@ -588,7 +610,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)toggleDeck{
     if(held||settling||opened||names.count<2)return;
     expanded=!expanded;
-    scrollY=expanded?hi(0,walletSlot(grid,front).y+grid.h*.5+bottom+18-height):0;
+    scrollY=expanded?walletGridOffset(grid,front,height,bottom):0;
     [self arrange:YES];feedback();
 }
 // The selected pass stays in the same plane, under the original recognizer.
@@ -704,6 +726,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
     if(held||settling)return NO;
+    if([touch.view isDescendantOfView:overviewBar])return NO;
     if([g isKindOfClass:[UIPanGestureRecognizer class]]&&!expanded&&!opened&&passes.count>1){
         // A failed pan (tap, second finger or a cancelled long press) must
         // never freeze the stack halfway between seats.
@@ -879,7 +902,8 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             [self moveHeld];scrollAfter=previousTime+.32;
         }
     }else if(scrollLimit(scroll)>0){
-        double speed=hi(0,finger.y-(height-bottom-50))-hi(0,top+RZPageTop+50-finger.y);
+        double edge=walletPinsHeader(grid,height,bottom)?firstY:top+RZPageTop;
+        double speed=hi(0,finger.y-(height-bottom-50))-hi(0,edge+50-finger.y);
         if(speed){
             placeScroll(scroll,scroll.contentOffset.y+lo(.10,dt)*lo(680,hi(-680,speed*8)));
             [self moveHeld];
@@ -1097,6 +1121,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSArray *ordered=passes;
     void (^finish)(BOOL)=^(BOOL ok){
         if(self->passes!=ordered)return;
+        if(!folded)[self->pile bringSubviewToFront:self->overviewBar];
        if(from!=to){
            NSMutableArray *order=[NSMutableArray new];for(RZPass *v in ordered)[order addObject:v.key];
            if(setWalletOrder(order,YES)){

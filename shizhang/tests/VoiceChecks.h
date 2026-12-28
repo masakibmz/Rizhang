@@ -86,6 +86,32 @@ static int checkVoice(void){
         TEST(CENTS(fxPreparedRow(draft,entryOriginalAmount(draft),draft[@"currency"],draft[@"fxRate"]))==9425);
     }
     TEST(!voiceDraftInUnit(@"花了十三欧元",now,@"USD",rate));
+    // A game title wins over 游戏, 充值, 月卡 or 通行证, even when a
+    // different subcategory has been used more often.
+    for(NSArray *example in @[
+        @[@"明朝花了十三",@"鸣潮"],@[@"游戏明朝充值13",@"鸣潮"],@[@"明潮月卡十三元",@"鸣潮"],@[@"给明朝充13",@"鸣潮"],
+        @[@"给鸣潮买通行证13",@"鸣潮"],@[@"WuWa月卡13",@"鸣潮"],@[@"星铁充值13",@"星穹铁道"],
+        @[@"崩铁月卡13",@"星穹铁道"],@[@"游戏王者皮肤13",@"王者荣耀"],@[@"王者万象棋13",@"王者万象棋"],
+        @[@"瓦皮肤13",@"无畏契约"],@[@"铲铲通行证13",@"金铲铲之战"],@[@"燕云十六声月卡13",@"燕云十六声"],
+        @[@"绝区零花了13",@"绝区零"],@[@"三角洲行动充值13",@"三角洲行动"],@[@"崩坏3月卡13",@"崩坏3"],
+        @[@"重返未来1999月卡13",@"重返未来1999"],@[@"蛋仔充值13",@"蛋仔派对"]]){
+        r=parseVoiceText(example[0],now);
+        TEST(CENTS(r)==1300&&EQ(r[@"category"],@"游戏")&&EQ(r[@"sub"],example[1]));
+        TEST(![r[@"note"] containsString:@"\uFFFC"]);
+    }
+    r=parseVoiceText(@"微信游戏明朝月卡花了十三，备注明朝那些事",now);
+    TEST(EQ(r[@"sub"],@"鸣潮")&&EQ(r[@"note"],@"明朝那些事")&&EQ(r[@"from"],@"微信支付"));
+    r=parseVoiceText(@"明朝月卡30",now);
+    TEST(EQ(r[@"note"],@"鸣潮月卡")&&CENTS(r)==3000);
+    for(NSString *phrase in @[@"明朝历史书花了13",@"买瓦片花了13",@"吃鸡蛋花了13",@"买农药花了13",@"咖啡13备注鸣潮"]){
+        r=parseVoiceText(phrase,now);
+        TEST(CENTS(r)==1300&&!EQ(r[@"category"],@"游戏"));
+    }
+    TEST(!parseVoiceText(@"崩坏3",now)&&!parseVoiceText(@"三角洲行动",now));
+    TEST(!parseVoiceText(@"明朝30，星铁18",now));
+    r=parseVoiceText(@"鸣潮和星铁充值13",now);
+    TEST(EQ(r[@"category"],@"游戏")&&EQ(r[@"sub"],@""));
+    TEST(!Book[@"myGames"]);
     NSMutableDictionary *pending=voiceDraftInUnit(@"花了十三",now,@"USD",nil);
     TEST(pending&&!pending[@"fxRate"]&&!fxPreparedRow(pending,entryOriginalAmount(pending),@"USD",nil));
     TEST(Book==unchanged&&!ROWS.count);

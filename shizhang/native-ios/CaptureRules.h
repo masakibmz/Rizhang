@@ -152,11 +152,14 @@ static void suggestCaptureCategory(NSMutableDictionary *draft,NSString *phrase){
     }
     draft[@"category"]=category;draft[@"sub"]=child;
 }
-static NSMutableDictionary *captureDraft(NSString *type,NSInteger cents,NSString *when,NSString *note,NSString *payment){
+static NSMutableDictionary *captureDraft(NSString *type,NSInteger cents,NSString *when,NSString *note,NSString *payment,NSString *game){
     if(cents<=0||cents>999999999999LL||!validLedgerStamp(when))return nil;
     NSMutableDictionary *draft=freshEntry(@"");
     draft[@"amount"]=@(cents);draft[@"type"]=type;draft[@"date"]=when;draft[@"note"]=prefix(captureTrim(note),160);
-    suggestCaptureCategory(draft,note);
+    if(game.length&&!EQ(type,@"收入")&&!categoryRemoved(@"支出",nil,@"游戏")){
+        draft[@"category"]=@"游戏";
+        draft[@"sub"]=EQ(game,@"游戏")||categoryRemoved(@"支出",@"游戏",game)?@"":game;
+    }else suggestCaptureCategory(draft,note);
     draft[@"from"]=captureAccount(payment)?:entryAccount(rowCategoryKind(draft),draft[@"category"],draft[@"sub"]);
     return draft;
 }

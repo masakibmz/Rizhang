@@ -18,6 +18,17 @@ static RZWalletGrid walletGrid(double width,double first){
 static CGPoint walletSlot(RZWalletGrid g,long index){
     return (CGPoint){g.x+g.w*.5+(index%2)*(g.w+g.gap),g.y+g.h*.5+(index/2)*(g.h+g.gap)};
 }
+// Reveal the whole selected row with the smallest scroll. Keep the summary
+// pinned whenever at least one row fits below the account toolbar.
+static double walletGridOffset(RZWalletGrid g,long index,double height,double bottom){
+    return hi(0,walletSlot(g,index).y+g.h*.5+bottom+16-height);
+}
+static int walletPinsHeader(RZWalletGrid g,double height,double bottom){
+    return height-bottom-16-g.y>=g.h;
+}
+static double walletHeaderOffset(RZWalletGrid g,double offset,double height,double bottom){
+    return walletPinsHeader(g,height,bottom)?offset:0;
+}
 static long walletDestination(RZWalletGrid g,long count,long old,CGPoint center){
     CGPoint first=walletSlot(g,0);
     double x=(center.x-first.x)/(g.w+g.gap),y=(center.y-first.y)/(g.h+g.gap);
