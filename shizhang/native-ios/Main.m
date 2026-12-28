@@ -31,13 +31,14 @@ static void warmDisplayIndexes(void){
     if(Demo||list.count<RZWarmRowThreshold||(scheduled==list&&excluded==removed))return;
     if(!displayQueue){displayQueue=[NSOperationQueue new];displayQueue.maxConcurrentOperationCount=1;}
     scheduled=list;excluded=removed;
+    NSArray *blocked=unavailableAccountKeys();
     BOOL needAccounts=accountRows!=list,needCatalog=catalogRows!=list,needSavings=savingsRows!=list;
     [displayQueue cancelAllOperations];
     [displayQueue addOperationWithBlock:^{
         @autoreleasepool{
             NSDictionary *accounts=needAccounts?buildAccountIndex(list):nil;
             NSDictionary *reserves=needSavings?buildSavingsIndex(list):nil;
-            NSDictionary *picks=buildEntryHistory(list,arrayOrEmpty(removed));
+            NSDictionary *picks=buildEntryHistory(list,blocked);
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
                 if(epoch!=BookEpoch||ROWS!=list)return;
                 if(accounts&&accountRows!=list){cachedAccounts=accounts;accountRows=list;}

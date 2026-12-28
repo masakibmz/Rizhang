@@ -241,7 +241,7 @@ static BOOL canRestorePortableBackup(void){
     if(ReadError||!Book||(Book[@"wallet"]&&![Book[@"wallet"] isKindOfClass:[NSDictionary class]]))return NO;
     if(N(Book[@"budget"])||text(Book[@"account"]).length)return NO;
     for(NSString *field in @[@"rows",@"trash",@"adjustments",@"history",@"savingJournal",@"savingGoals",@"savingPlans",
-                             @"removedAccounts",@"pendingExpenses",@"balances",@"extraCats",@"extraItems",@"categoryPrefs",
+                             @"removedAccounts",@"purgedAccounts",@"pendingExpenses",@"balances",@"extraCats",@"extraItems",@"categoryPrefs",
                              @"myGames",@"cardOrder",@"hiddenCards",@"worthExcluded"]){
         id value=Book[field];
         if(value&&(![value respondsToSelector:@selector(count)]||[value count]))return NO;

@@ -325,22 +325,23 @@ static void loadLedger(void){
     }
     if(!openBookDirectory())ReadError=@"账本或索引无法读取。已停止写入以保护原文件，请检查可用空间，勿卸载应用。";
 }
-static BOOL publishLedger(NSDictionary *patch,BOOL replace){
-    if(ReadError||![patch isKindOfClass:[NSDictionary class]])return NO;
-    NSMutableDictionary *next=replace?[patch mutableCopy]:[Book mutableCopy];
+// Preparation only reads the captured snapshot. Publishing remains serialized on the main queue.
+static NSDictionary *preparedLedger(NSDictionary *base,NSDictionary *patch,BOOL replace){
+    if(![patch isKindOfClass:[NSDictionary class]])return nil;
+    NSMutableDictionary *next=replace?[patch mutableCopy]:[base mutableCopy];
     if(!replace)[next addEntriesFromDictionary:patch];
     long rev;
-    if(__builtin_add_overflow(N(Book[@"revision"]),1,&rev)||rev<1)return NO;
+    if(__builtin_add_overflow(N(base[@"revision"]),1,&rev)||rev<1)return nil;
     next[@"revision"]=@(rev);
     if(replace)applyDisplaySoundDefaults(next);
     if(!next[@"baseCurrency"])next[@"baseCurrency"]=@"CNY";
     if(!next[@"fxRates"])next[@"fxRates"]=[NSDictionary new];
     // Validate payloads before indexing them. Check row/clock consistency
     // only after local changes have received their new per-ID versions.
-    if(!validBookFields(next))return NO;
+    if(!validBookFields(next))return nil;
     if(!replace&&!patch[@"syncVersions"]&&(patch[@"rows"]||patch[@"trash"]))
-        trackCloudChanges(Book,next,rev);
-    if(!validSyncIndex(next))return NO;
+        trackCloudChanges(base,next,rev);
+    if(!validSyncIndex(next))return nil;
     if(replace&&[next[@"syncVersions"] count]){
         // A restored book starts another local revision sequence. Preserve
         // the cross-device edit clocks, but rebase private export cursors.
@@ -351,6 +352,20 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
         }
         next[@"syncVersions"]=[versions copy];
     }
+    return [next copy];
+}
+static void publishPreparedLedger(NSDictionary *next,NSDictionary *patch,BOOL replace){
+    Book=next;Generation++;
+    // Update the UI only after durable publication, before widget export.
+    if(replace||patch[@"maskAmounts"])Hidden=amountsHidden(Book);
+    if(!Demo&&ledgerPublished)ledgerPublished(replace);
+    if(!Demo&&creditScheduleChanged&&(patch[@"wallet"]||patch[@"rows"]||patch[@"removedAccounts"]))creditScheduleChanged();
+}
+static BOOL publishLedger(NSDictionary *patch,BOOL replace){
+    if(ReadError)return NO;
+    NSDictionary *next=preparedLedger(Book,patch,replace);
+    if(!next)return NO;
+    long rev=N(next[@"revision"]);
     if(!Demo){
         NSData *data=[NSJSONSerialization dataWithJSONObject:next options:0 error:0];
         if(!data||![data writeToURL:slot(rev) atomically:YES])return NO;
@@ -368,11 +383,7 @@ static BOOL publishLedger(NSDictionary *patch,BOOL replace){
             }
         }
     }
-    Book=next;Generation++;
-    // Update the UI only after durable publication, before widget export.
-    if(replace||patch[@"maskAmounts"])Hidden=amountsHidden(Book);
-    if(!Demo&&ledgerPublished)ledgerPublished(replace);
-    if(!Demo&&creditScheduleChanged&&(patch[@"wallet"]||patch[@"rows"]||patch[@"removedAccounts"]))creditScheduleChanged();
+    publishPreparedLedger(next,patch,replace);
     return YES;
 }
 static BOOL commit(NSDictionary *patch){return publishLedger(patch,NO);}
@@ -383,28 +394,29 @@ static BOOL setAmountsHidden(BOOL hidden){
 // A restore replaces the whole snapshot. Never carry optional fields from
 // the initial device setup into an older backup that did not contain them.
 static BOOL replaceLedger(NSDictionary *snapshot){return publishLedger(snapshot,YES);}
-static BOOL saveRow(NSDictionary *item,BOOL remove){
-    if(!text(item[@"id"]).length)return NO;
-    NSMutableArray *rows=[NSMutableArray new];
+static NSDictionary *trashPatch(NSDictionary *base,NSDictionary *item){
+    if(!text(item[@"id"]).length)return nil;
+    NSMutableArray *rows=[NSMutableArray new],*trash=[base[@"trash"] mutableCopy]?:[NSMutableArray new];
     NSDictionary *deleted=nil;NSUInteger at=0;
-    if(!remove)[rows addObject:[item copy]];
-    for(NSDictionary *r in ROWS){
-        if(remove&&EQ(r[@"ref"],item[@"id"]))return NO;
+    for(NSDictionary *r in base[@"rows"]){
+        if(EQ(r[@"ref"],item[@"id"]))return nil;
         if(!EQ(r[@"id"],item[@"id"]))[rows addObject:r];
-        else if(remove){deleted=r;at=rows.count;}
+        else {deleted=r;at=rows.count;}
     }
-    if(remove){
-        if(![deleted isEqual:item])return NO;
-        NSMutableArray *trash=[Book[@"trash"] mutableCopy]?:[NSMutableArray new];
-        for(NSDictionary *r in trash)if(EQ(r[@"ref"],item[@"id"]))return NO;
-        NSMutableDictionary *copy=[deleted mutableCopy];copy[@"deletedAt"]=stamp([NSDate date]);
-        // Preserve the ordering of imports sharing the same second, even
-        // when a newer entry is saved before the user restores this one.
-        NSString *previous=at?rows[at-1][@"id"]:@"",*next=at<rows.count?rows[at][@"id"]:@"";
-        copy[@"trashPosition"]=@{@"index":@(at),@"previous":previous,@"next":next};
-        [trash insertObject:[copy copy] atIndex:0];
-        return commit(@{@"rows":[rows copy],@"trash":[trash copy]});
-    }
+    if(![deleted isEqual:item])return nil;
+    for(NSDictionary *r in trash)if(EQ(r[@"ref"],item[@"id"]))return nil;
+    NSMutableDictionary *copy=[deleted mutableCopy];copy[@"deletedAt"]=stamp([NSDate date]);
+    // Preserve the order of imports sharing the same second.
+    NSString *previous=at?rows[at-1][@"id"]:@"",*next=at<rows.count?rows[at][@"id"]:@"";
+    copy[@"trashPosition"]=@{@"index":@(at),@"previous":previous,@"next":next};
+    [trash insertObject:[copy copy] atIndex:0];
+    return @{@"rows":[rows copy],@"trash":[trash copy]};
+}
+static BOOL saveRow(NSDictionary *item,BOOL remove){
+    if(remove)return commit(trashPatch(Book,item));
+    if(!text(item[@"id"]).length)return NO;
+    NSMutableArray *rows=[NSMutableArray new];[rows addObject:[item copy]];
+    for(NSDictionary *r in ROWS)if(!EQ(r[@"id"],item[@"id"]))[rows addObject:r];
     NSMutableDictionary *patch=[@{@"rows":sortedRows(rows)} mutableCopy];
     // The first credit into an unconfigured account starts from zero,
     // without turning its pre-existing imported movement into spendable funds.

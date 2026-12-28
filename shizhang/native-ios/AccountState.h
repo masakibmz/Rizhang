@@ -1,6 +1,7 @@
 #pragma once
 // Keep the original key, opening balance and all historic movements.
 // Tombstones also cover suggestions derived from imports and default cards.
+static NSString *restoredTitle(NSString *key);
 static BOOL setAccountRemoved(NSString *key,BOOL remove){
     if(!key.length||accountRemoved(key)==remove||![allAccountKeys() containsObject:key])return NO;
     NSMutableArray *removed=[removedAccounts() mutableCopy];
@@ -9,9 +10,12 @@ static BOOL setAccountRemoved(NSString *key,BOOL remove){
     if(remove&&savingPlans().count)patch[@"savingPlans"]=pauseAccountPlans(key);
     if(remove&&EQ(Book[@"account"],key))patch[@"account"]=@"";
     // A derived account can lose its final transaction before restoration.
-    if(!remove&&!dictOrEmpty(Book[@"wallet"])[key]){
+    if(!remove){
         NSMutableDictionary *wallet=[dictOrEmpty(Book[@"wallet"]) mutableCopy];
-        wallet[key]=accountInfo(key);patch[@"wallet"]=wallet;
+        NSMutableDictionary *spec=[accountInfo(key) mutableCopy];
+        NSString *label=restoredTitle(key);
+        if(!EQ(label,accountDisplay(key)))spec[@"label"]=label;
+        wallet[key]=spec;patch[@"wallet"]=wallet;
     }
     return commit(patch);
 }
@@ -29,6 +33,8 @@ static BOOL undoSavedEntry(NSDictionary *before,NSDictionary *after){
     if(![arrayOrEmpty(before[@"removedAccounts"]) isEqual:arrayOrEmpty(after[@"removedAccounts"])])
         return commit(@{@"removedAccounts":arrayOrEmpty(before[@"removedAccounts"]),
             @"account":text(before[@"account"]),@"savingPlans":arrayOrEmpty(before[@"savingPlans"])});
+    if([arrayOrEmpty(after[@"trash"]) count]==[arrayOrEmpty(before[@"trash"]) count]+1)
+        return commit(@{@"rows":before[@"rows"],@"trash":arrayOrEmpty(before[@"trash"])});
     if(after[@"savingJournal"]!=before[@"savingJournal"]){
         return commit(@{@"savingJournal":arrayOrEmpty(before[@"savingJournal"]),@"savingPlans":arrayOrEmpty(before[@"savingPlans"])});
     }

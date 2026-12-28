@@ -132,8 +132,16 @@ static NSArray *rowsForAccount(NSString *key){
 static NSArray *removedAccounts(void){
     return [Book[@"removedAccounts"] isKindOfClass:[NSArray class]]?Book[@"removedAccounts"]:[NSArray array];
 }
+// A historical row (or one of the four built-in cards) can infer a key
+// even after the wallet entry is gone. Never infer a live account from it.
+static NSDictionary *purgedAccounts(void){return Book[@"purgedAccounts"]?:[NSDictionary new];}
 static BOOL accountRemoved(NSString *name){
-    return name.length&&[removedAccounts() containsObject:name];
+    return name.length&&([removedAccounts() containsObject:name]||purgedAccounts()[name]);
+}
+static NSArray *unavailableAccountKeys(void){
+    if(!purgedAccounts().count)return removedAccounts();
+    NSMutableArray *keys=[removedAccounts() mutableCopy];
+    [keys addObjectsFromArray:purgedAccounts().allKeys];return keys;
 }
 static NSArray *orderedAccountKeys(void){
     NSDictionary *index=accountIndex();
@@ -146,6 +154,7 @@ static NSArray *orderedAccountKeys(void){
     if(!preferred.length)for(NSDictionary *r in ROWS)if(text(r[@"from"]).length&&!accountRemoved(r[@"from"])){preferred=r[@"from"];break;}
     for(NSString *key in removedAccounts())if(text(key).length&&![names containsObject:key])[names addObject:key];
     if(preferred.length&&([names containsObject:preferred]||!N(index[@"imported"]))){[names removeObject:preferred];[names insertObject:preferred atIndex:0];}
+    for(NSString *key in purgedAccounts())[names removeObject:key];
     if([Book[@"cardOrder"] isKindOfClass:[NSArray class]]){
         NSMutableArray *p=[NSMutableArray new];
         for(NSString *n in Book[@"cardOrder"])if([names containsObject:n]&&![p containsObject:n])[p addObject:n];

@@ -498,10 +498,28 @@ static char volumeObservation;
 - (void)profile{openProfile(self);}
 - (void)recoverAccounts{
     choices(self,@"已删除账户",removedAccounts(),@"",YES,^(NSString *key){
-        choose(self,F(@"恢复「%@」？",accountDisplay(key)),@[@"恢复账户"],^(NSString *s){
-            if(setAccountRemoved(key,NO)){[self reload];refreshPage();feedback();showResult(@"账户已恢复");}
-            else notice(self,@"未能恢复",ReadError);
-        });
+        NSString *name=accountDisplay(key),*next=restoredTitle(key);
+        NSString *note=EQ(name,next)?F(@"历史账单 %lu 笔",rowsForAccount(key).count):
+            F(@"已有同名账户，恢复后将命名为「%@」。",next);
+        UIAlertController *menu=[UIAlertController alertControllerWithTitle:name message:note preferredStyle:0];
+        NSDictionary *selected=Book;
+        [menu addAction:[UIAlertAction actionWithTitle:@"恢复账户" style:0 handler:^(UIAlertAction *action){
+            if(selected==Book&&setAccountRemoved(key,NO)){[self reload];refreshPage();feedback();showResult(@"账户已恢复");}
+            else notice(self,@"未能恢复",ReadError?:@"账户已变化，请重新选择。");
+        }]];
+        [menu addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *action){
+            UIAlertController *ask=[UIAlertController alertControllerWithTitle:F(@"永久删除「%@」？",name)
+                message:@"该账户、余额、卡面和关联的自动存钱计划将无法恢复。历史账单会保留，同名账户不受影响。" preferredStyle:1];
+            [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+            [ask addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *yes){
+                if(selected==Book&&purgeRemovedAccount(key)){
+                    [self reload];refreshPage();feedback();showResult(@"账户已永久删除");
+                }else notice(self,@"未能永久删除",ReadError?:@"请核对账户和留存金额，再重新选择。");
+            }]];
+            [self presentViewController:ask animated:easeOn() completion:nil];
+        }]];
+        [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+        [self presentViewController:menu animated:easeOn() completion:nil];
     });
 }
 - (void)motionChanged:(UISegmentedControl *)s{

@@ -57,7 +57,7 @@ static NSDictionary *cachedHistory;
 static NSDictionary *entryHistory(void){
     NSArray *removed=Book[@"removedAccounts"];
     if(!cachedHistory||!ROWS||historyRows!=ROWS||removed!=historyRemoved){
-        cachedHistory=buildEntryHistory(ROWS,removedAccounts());historyRows=ROWS;historyRemoved=removed;
+        cachedHistory=buildEntryHistory(ROWS,unavailableAccountKeys());historyRows=ROWS;historyRemoved=removed;
     }
     return cachedHistory;
 }
@@ -138,6 +138,7 @@ static NSDictionary *accountInfo(NSString *name){
 static NSArray *typeNames(void){return arrayOrEmpty(RZLibrary[@"accountTypes"]);}
 static NSString *accountDisplayIn(NSString *name,NSDictionary *wallet){
     if(!name.length)return @"";
+    if(wallet==Book[@"wallet"]&&purgedAccounts()[name])return F(@"%@（已删除）",purgedAccounts()[name]);
     if(!wallet)return name;
     NSString *alias=text(dictOrEmpty(dictOrEmpty(wallet)[name])[@"label"]);
     return alias.length?alias:name;
@@ -177,6 +178,51 @@ static NSString *fundText(NSString *a){
 #import "AccountState.h"
 #import "Savings.h"
 #import "GoalData.h"
+// Keys are immutable. Reusing a display name must not reattach old rows,
+// statement rules, card art or opening balances to the new account.
+static BOOL accountTitleUsed(NSString *title,NSString *except){
+    for(NSString *key in accounts())if(!EQ(key,except)&&EQ(accountDisplay(key),title))return YES;
+    return NO;
+}
+static NSString *freshAccountKey(NSString *title){
+    NSString *key=title;long n=1;
+    while([allAccountKeys() containsObject:key]||purgedAccounts()[key]||
+          Book[@"balances"][key]||Book[@"debtBases"][key]||accountTitleUsed(key,nil))
+        key=F(@"%@（%ld）",title,++n);
+    return key;
+}
+static NSString *restoredTitle(NSString *key){
+    NSString *base=accountDisplay(key),*name=base;long n=0;
+    while(accountTitleUsed(name,key)){
+        ++n;name=n==1?F(@"%@（已恢复）",base):F(@"%@（已恢复%ld）",base,n);
+    }
+    return name;
+}
+static BOOL purgeRemovedAccount(NSString *key){
+    if(![removedAccounts() containsObject:key]||savedAt(key)||savedIn(key)||goalHeld(key))return NO;
+    NSMutableDictionary *patch=[NSMutableDictionary new],*deleted=[purgedAccounts() mutableCopy];
+    // Keep a caption only for historical references or inferred built-in cards.
+    BOOL referenced=rowsForAccount(key).count||[@[@"微信支付",@"支付宝",@"招商银行",@"现金"] containsObject:key];
+    for(NSDictionary *row in arrayOrEmpty(Book[@"trash"]))
+        if(EQ(row[@"from"],key)||EQ(row[@"to"],key)){referenced=YES;break;}
+    for(NSString *field in @[@"savingJournal",@"adjustments"])
+        for(NSDictionary *event in arrayOrEmpty(Book[field]))
+            if(EQ(event[@"account"],key)){referenced=YES;break;}
+    if(referenced){deleted[key]=accountDisplay(key);patch[@"purgedAccounts"]=deleted;}
+    for(NSString *field in @[@"wallet",@"balances",@"debtBases"]){
+        NSMutableDictionary *map=[dictOrEmpty(Book[field]) mutableCopy];
+        [map removeObjectForKey:key];patch[field]=map;
+    }
+    for(NSString *field in @[@"removedAccounts",@"cardOrder",@"hiddenCards",@"worthExcluded"]){
+        NSMutableArray *keys=[arrayOrEmpty(Book[field]) mutableCopy];
+        [keys removeObject:key];patch[field]=keys;
+    }
+    if(EQ(Book[@"account"],key))patch[@"account"]=@"";
+    NSMutableArray *plans=[NSMutableArray new];
+    for(NSDictionary *plan in savingPlans())if(!EQ(plan[@"account"],key))[plans addObject:plan];
+    patch[@"savingPlans"]=plans;
+    return commit(patch);
+}
 typedef struct { long cents,count,missing; } RZFundGroup;
 typedef struct { RZFundGroup balance,credit,savings; } RZWalletTotals;
 static RZWalletTotals walletTotals(NSArray *names){

@@ -395,7 +395,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [self paintInsertion:elapsed];
     if(elapsed>=walletInsertEnd){
         [self stopInsertion];[self queueCards:.08];
-        if(self.view.window&&cueForeground)showResult(F(@"已添加%@",accountDisplay(focused)));
     }
 }
 - (void)hide{
@@ -729,7 +728,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(held||settling||opened||names.count<2)return;
     expanded=!expanded;
     scrollY=expanded?walletGridOffset(grid,front,height,bottom):0;
-    [self arrange:YES];feedback();showResult(expanded?@"已展开全部卡片":@"已收起卡片");
+    [self arrange:YES];feedback();
 }
 // The selected pass stays in the same plane, under the original recognizer.
 // Only the detail panel changes parents, and only at transition boundaries.
@@ -1115,12 +1114,11 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSString *departingKey=departing.key;
     [departing removeFromSuperview];departing=nil;removalImpact=NO;
     [trash removeFromSuperview];trash=nil;trashTitle=trashDetail=nil;trashIcon=nil;trashBadge=nil;
-    NSString *title=F(@"已移出%@",accountDisplay(departingKey));
+    NSString *title=accountDisplay(departingKey);
     NSDictionary *prior=beforeRemoval,*saved=afterRemoval;
     beforeRemoval=afterRemoval=nil;
     [self reload];
-    if(self.view.window&&saved==Book)showSaveConfirmation(title,prior,saved,Day,nil,@"撤销移出");
-    else if(self.view.window)showResult(@"已移出，可在已删除账户中恢复");
+    if(self.view.window&&saved==Book)showWalletUndo(accountCount.superview,title,prior,saved);
 }
 - (void)animateRemoval:(CADisplayLink *)clock{
     if(removalClock!=clock)return;
@@ -1194,7 +1192,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     UIView *zone=trash;trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;overTrash=NO;
     rzAnimate(fadeTime(),0,^{zone.alpha=0;},^(BOOL ok){[zone removeFromSuperview];});
     save=action==RZWalletSort;
-    if(!save&&visitedTrash&&self.view.window&&cueForeground)showResult(@"已取消移出");
     long savedFront=front;
     long from=folded?walletRank(stack,b.tag,front):b.tag,to=save?destination:from;
     NSArray *prior=passes;

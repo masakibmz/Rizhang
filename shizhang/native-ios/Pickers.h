@@ -423,8 +423,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  if(saving||requesting)return;
  NSString *name=[text(nameField.text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
  if(!name.length){notice(self,@"请输入账户名称",nil);return;}
- for(NSString *a in allAccountKeys())if(!EQ(a,original)&&(EQ(a,name)||EQ(accountDisplay(a),name))){
-    notice(self,@"已有同名账户",accountRemoved(a)?@"可在设置的「已删除账户」中恢复。":nil);return;
+ if(accountTitleUsed(name,original)){
+    notice(self,@"已有同名账户",@"请换一个账户名称。");return;
  }
  NSString *input=[self amountInput];
  if(fundsEdited&&amountField.text.length&&parseAmount(input)<0){notice(self,@"请检查金额",@"最多保留两位小数");return;}
@@ -448,7 +448,7 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
     }
  }
  nameField.text=name;
- NSString *uid=original?:name;
+ NSString *uid=original?:freshAccountKey(name);
  NSMutableDictionary *config=[[self spec] mutableCopy];
  NSString *key=nil;
  if([draftCover isKindOfClass:[NSData class]]){
@@ -465,7 +465,7 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  if(arrival)prepareArrival(previewCard,self.navigationController.view);else impact();
  [self dismissViewControllerAnimated:!arrival&&easeOn() completion:^{
     if(fn)fn(uid);refreshPage();
-    if(!arrival)showResult(self->original?@"账户已保存":@"账户已添加");
+    if(self->original)showResult(@"账户已保存");
  }];
 }
 @end
@@ -563,6 +563,13 @@ static void wrapTrendCaption(UILabel *caption){
 }
 - (NSString *)display:(NSString *)key{
     if(trendChoices)return [trendChoices titleForKey:key];
+    if(account&&[removedAccounts() containsObject:key]){
+        NSString *title=accountDisplay(key);long n=0,total=0;
+        for(NSString *other in removedAccounts())if(EQ(title,accountDisplay(other))){
+            ++total;if(EQ(key,other))n=total;
+        }
+        return total>1?F(@"%@ · %ld/%ld",title,n,total):title;
+    }
     if([key hasPrefix:@"＋ "])return [key substringFromIndex:2];
     if(!categoryKind)return account?accountDisplay(key):key;
     if(!key.length)return F(@"只记%@",categoryTitle(categoryKind,nil,parent));

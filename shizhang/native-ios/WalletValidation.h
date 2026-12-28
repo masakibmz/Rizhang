@@ -11,6 +11,10 @@ static BOOL walletNumber(id value,NSInteger minimum,NSInteger maximum){
     return number>=minimum&&number<=maximum&&number==(double)N(value);
 }
 static BOOL validWalletFields(NSDictionary *book){
+    NSDictionary *purged=book[@"purgedAccounts"];
+    if(purged&&![purged isKindOfClass:[NSDictionary class]])return NO;
+    for(NSString *key in purged)if(!text(key).length||!text(purged[key]).length||
+        ([book[@"removedAccounts"] isKindOfClass:[NSArray class]]&&[book[@"removedAccounts"] containsObject:key]))return NO;
     for(NSString *field in @[@"hiddenCards",@"worthExcluded"]){
         NSArray *names=book[field];if(!names)continue;
         if(![names isKindOfClass:[NSArray class]])return NO;

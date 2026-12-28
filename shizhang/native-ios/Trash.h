@@ -56,6 +56,7 @@ static BOOL restoreTrashRecord(NSDictionary *deleted,NSString **reason){
     }
     for(NSString *key in @[text(row[@"from"]),text(row[@"to"])]){
         if(!key.length)continue;
+        if(purgedAccounts()[key])continue;
         if(accountRemoved(key))return trashFailure(reason,F(@"请先在设置中恢复账户「%@」。",accountDisplay(key)));
         // Legacy imports can have no starting balance. Restore their original
         // unknown state without applying saveRow's first-credit initialization.

@@ -50,9 +50,24 @@ static void showResult(NSString *message);
     if(!undoSavedEntry(before,after)){notice(page?:Tabs,@"未能撤销",ReadError?:@"原记录仍已保存。");return;}
     if(!removal){Day=previousDay;lastSavedRecord=nil;}
     [self expire];[page reload];refreshPage();if(saveFeedbackEnabled())feedback();
-    showResult(removal?@"账户已恢复":@"已撤销");
+    if(!removal)showResult(@"已撤销");
 }
 @end
+// Keep navigation usable during the undo window. Use the wallet's own
+// section header, which scrolls and disappears with this particular wallet.
+static void showWalletUndo(UIView *header,NSString *title,NSDictionary *prior,NSDictionary *saved){
+    if(!header.superview||!prior||saved!=Book)return;
+    [saveConfirmation expire];
+    RZSaveBanner *row=[[RZSaveBanner alloc]initWithFrame:header.frame];
+    row->before=prior;row->after=saved;row->removal=YES;row->deadline=CACurrentMediaTime()+5;
+    saveConfirmation=row;row.backgroundColor=pageTint();
+    [header.superview addSubview:row];
+    double w=W(row),h=H(row);
+    label(row,box(0,0,w-95,h),title,15,RZMedium,MUTED,0);
+    UIButton *undo=button(row,box(w-92,0,92,h),@"撤销移出",ORANGE,15,row,@selector(undo),0);
+    undo.accessibilityLabel=F(@"撤销移出%@",title);
+    [row performSelector:@selector(expire) withObject:nil afterDelay:5];
+}
 // A single non-modal result row leaves the wallet and keypad visible.
 // Only its trailing button can undo. Amounts follow the ledger privacy switch.
 static void presentResult(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,
@@ -788,17 +803,51 @@ static void openCycleRepayment(UIViewController *vc,NSString *recipient,NSDictio
 @protocol RZRecordClosing
 - (void)returnFromDetail;
 @end
+// A potentially large JSON snapshot is prepared and checked outside the
+// animation thread. Only an unchanged book can promote it to its next slot.
+extern int rename(const char *,const char *);
+static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^finish)(BOOL)){
+    static NSOperationQueue *writer;
+    if(!writer){writer=[NSOperationQueue new];writer.maxConcurrentOperationCount=1;}
+    NSURL *folder=activeLedgerDirectory();
+    NSURL *stage=[folder URLByAppendingPathComponent:F(@".trash-%@",[[NSUUID UUID] UUIDString])];
+    BOOL demo=Demo;
+    [writer addOperationWithBlock:^{@autoreleasepool{
+        NSDictionary *patch=trashPatch(base,record),*next=preparedLedger(base,patch,NO);
+        NSData *data=next&&!demo?[NSJSONSerialization dataWithJSONObject:next options:0 error:0]:nil;
+        BOOL ready=next&&(demo||(stage&&[data writeToURL:stage atomically:YES]&&
+            [data isEqualToData:[NSData dataWithContentsOfURL:stage]]));
+        NSArray *rows=next[@"rows"];
+        NSDictionary *summary=ready?profileRows(rows):nil;
+        NSDictionary *index=ready?buildAccountIndex(rows):nil;
+        NSDictionary *reserves=ready?buildSavingsIndex(rows):nil;
+        [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            BOOL current=ready&&Book==base&&!ReadError&&demo==Demo&&
+                (demo||[folder isEqual:activeLedgerDirectory()]);
+            if(current&&!demo){
+                NSURL *target=slotIn(folder,N(next[@"revision"]));
+                current=rename([stage.path fileSystemRepresentation],[target.path fileSystemRepresentation])==0;
+            }
+            if(current){
+                cachedCatalog=summary;catalogRows=rows;cachedAccounts=index;accountRows=rows;
+                cachedSavings=reserves;savingsRows=rows;
+                publishPreparedLedger(next,patch,NO);
+            }else if(stage&&!demo)[[NSFileManager defaultManager] removeItemAtURL:stage error:0];
+            finish(current);
+        }];
+    }}];
+}
 @interface Detail:LedgerScreen{
 @public NSDictionary *record;
     UIView *mark,*metaPanel;
     UILabel *nameLabel,*priceLabel;
-    BOOL claimChanged;
+    BOOL claimChanged,deleting;
 }
 @property(weak) id<RZRecordClosing> flightOwner;
 @property(weak) LedgerScreen *originPage;
 @end
 @implementation Detail
-- (BOOL)canSwipeBack{return !self.flightOwner&&[super canSwipeBack];}
+- (BOOL)canSwipeBack{return !deleting&&!self.flightOwner&&[super canSwipeBack];}
 - (void)viewDidLoad{
     [super viewDidLoad];self.title=@"账单详情";
     if(self.flightOwner)self.navigationItem.leftBarButtonItem=navButton(@"chevron.left",self,@selector(close));
@@ -915,16 +964,37 @@ static void openCycleRepayment(UIViewController *vc,NSString *recipient,NSDictio
 }
 - (void)edit{openEntry(self,record);}
 - (void)askDelete{
+    if(deleting)return;
     NSString *error=trashProblem(record);
     if(error){notice(self,@"暂时不能删除",error);return;}
     [HapticsManager send:RZWarning];
     UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"移入回收站？" message:@"本笔账单将从余额与统计中移除，可在设置的账单回收站中恢复，保留 30 天。" preferredStyle:0];
     [ask addAction:[UIAlertAction actionWithTitle:@"移入回收站" style:2 handler:^(UIAlertAction *a){
+        if(self->deleting)return;
+        NSString *problem=trashProblem(self->record);
+        if(problem){notice(self,@"未能移入回收站",problem);return;}
         NSDictionary *err=shortfall(self->record,nil);
         if(err){warnBalance(self,err,nil,nil);return;}
-        NSString *why=nil;
-        if(trashRecord(self->record,&why)){impact();dismissToRoot();}
-        else notice(self,@"未能移入回收站",why);
+        NSDictionary *prior=Book;NSString *day=Day;
+        UIViewController *host=self.navigationController?:self;
+        BOOL locked=host.modalInPresentation;
+        self->deleting=YES;host.modalInPresentation=YES;host.view.userInteractionEnabled=NO;
+        self.title=@"正在移入回收站…";
+        stageTrashRecord(prior,self->record,^(BOOL ok){
+            self->deleting=NO;host.modalInPresentation=locked;host.view.userInteractionEnabled=YES;
+            if(!ok){
+                self.title=@"账单详情";
+                notice(self,@"未能移入回收站",ReadError?:(Book!=prior?@"账本已变化，请重新打开账单。":@"原账单仍在，请检查本机空间。"));
+                return;
+            }
+            NSDictionary *saved=Book;
+            self->claimChanged=NO;impact();refreshPage();
+            [Tabs dismissViewControllerAnimated:easeOn() completion:^{
+                [Tabs setNeedsStatusBarAppearanceUpdate];
+                if(saved==Book)showSaveConfirmation(@"账单已移入回收站",prior,saved,day,nil,@"撤销删除");
+                else showResult(@"账单已移入回收站");
+            }];
+        });
     }]];
     [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[self presentViewController:ask animated:easeOn() completion:nil];
 }
