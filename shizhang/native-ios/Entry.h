@@ -130,6 +130,29 @@ static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionar
 #import "Pickers.h"
 #import "TransferAccounts.h"
 
+// One live label, one baseline. The old price is never drawn over the
+// toolbar. A new keystroke discards the previous mask immediately.
+static void revealEntryDigits(UILabel *label,NSString *previous){
+    if(!easeOn()||Hidden||!label.window||W(label)<=0)return;
+    NSString *value=label.text;
+    NSRange span=entryChangedDigits(previous,value);
+    if(!span.length)return;
+    NSDictionary *font=@{NSFontAttributeName:label.font};
+    double w=W(label),h=H(label),width=[value sizeWithAttributes:font].width;
+    double scale=lo(1,w/hi(1,width));
+    if(scale<label.minimumScaleFactor)return;
+    double left=hi(0,w-[[value substringFromIndex:span.location] sizeWithAttributes:font].width*scale);
+    double right=w-[[value substringFromIndex:span.location+span.length] sizeWithAttributes:font].width*scale;
+    if(right<=left)return;
+    UIView *mask=[[UIView alloc]initWithFrame:label.bounds];
+    if(left>0)block(mask,box(0,0,left,h),WHITE,0);
+    if(right<w)block(mask,box(right,0,w-right,h),WHITE,0);
+    UIView *digits=block(mask,box(left,0,right-left,h),WHITE,0);
+    digits.alpha=.42;label.maskView=mask;
+    rzAnimate(.105,0,^{digits.alpha=1;},^(BOOL ok){
+        if(label.maskView==mask)label.maskView=nil;
+    });
+}
 static void entryArrival(UIView *view,double dx){
     if(motionLevel()==RZMotionOff||!view)return;
     view.transform=transform(0,1,easeOn()?dx:0,0);view.alpha=.45;
@@ -331,7 +354,9 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     NSString *symbol=EQ(unit,@"CNY")?@"¥":F(@"%@ ",unit);
     NSString *value=op?F(@"%@%@ %@ %@",symbol,decimal(accumulator),op,s):F(@"%@%@",symbol,s);
     [self showConversion];
-    rollAmount(amount,value,value.length>=amount.text.length);
+    NSString *previous=amount.text;
+    amount.maskView=nil;
+    amount.text=value;
     amount.textColor=digits.length?rowColor(item):MUTED;
     double name=[captionText sizeThatFits:(CGSize){4096,layout.head}].width+1;
     double price=[amount sizeThatFits:(CGSize){4096,layout.head}].width+1;
@@ -344,6 +369,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     captionText.frame=box(r.icon+8,0,r.name,h);
     caret.frame=box(r.caret,0,14,h);
     amount.frame=box(layout.pad+r.amountX,top,layout.w-r.amountX,h);
+    revealEntryDigits(amount,previous);
     [self showPaymentAmount];
 }
 - (void)updateCaption{

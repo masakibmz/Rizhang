@@ -778,7 +778,14 @@ static int checkDrafts(void){
     TEST(quick.count<=n&&[quick containsObject:last]);
     TEST([entryQuickNames(list,@"自定义",n) containsObject:@"自定义"]);
   }
-  puts("PASS: transfer/repayment drafts, switching, cancel, account order, fees, coupon, dates, source, balances, categories.");
+  NSRange lastDigit=entryChangedDigits(@"¥1217.3",@"¥1217.33");
+  TEST(lastDigit.location==7&&lastDigit.length==1);
+  NSRange beforeZeroes=entryChangedDigits(@"USD 12.00",@"USD 1200.00");
+  TEST(beforeZeroes.location==6&&beforeZeroes.length==2);
+  TEST(!entryChangedDigits(@"¥1217.33",@"¥1217.3").length);
+  TEST(!entryChangedDigits(@"¥••••",@"¥1217.33").length);
+  TEST(!entryChangedDigits(@"¥123.00",@"USD 123.00").length);
+  puts("PASS: entry digit ranges, transfer/repayment drafts, switching, cancel, account order, fees, coupon, dates, source, balances, categories.");
   return 0;
 }
 static int checkCategoriesAndFeedback(void){

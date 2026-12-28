@@ -368,6 +368,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property NSInteger overrideUserInterfaceStyle;
 @property NSUInteger autoresizingMask;
 @property(readonly) UIView *superview;
+@property(strong) UIView *maskView;
 - (void)insertSubview:(UIView *)v belowSubview:(UIView *)other;
 - (UIView *)snapshotViewAfterScreenUpdates:(BOOL)updates;
 - (void)removeFromSuperview;
@@ -482,6 +483,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 + (id)JSONObjectWithData:(NSData *)data options:(NSUInteger)opts error:(NSError **)err;
 @end
 @interface NSString (Native)
+- (CGSize)sizeWithAttributes:(NSDictionary *)attrs;
 - (const char *)fileSystemRepresentation;
 - (unichar)characterAtIndex:(NSUInteger)i;
 - (instancetype)initWithData:(NSData *)data encoding:(NSUInteger)enc;

@@ -2,6 +2,20 @@
 // Session-only values. The ledger row keeps the original id, source fields,
 // note, tags and timestamps. No draft state is serialized.
 static NSArray *entryKinds(void){return @[@"支出",@"收入",@"转账",@"还款"];}
+// The amount is right-aligned. Match the prefix first so typing another
+// identical digit highlights the new one. Ignore unchanged suffixes like .00.
+static NSRange entryChangedDigits(NSString *old,NSString *next){
+    NSRange none={0,0};
+    if(!old.length||!next.length||[old containsString:@"•"]||[next containsString:@"•"])return none;
+    NSUInteger a=0,b=old.length,c=next.length;
+    while(a<b&&a<c&&[old characterAtIndex:a]==[next characterAtIndex:a])a++;
+    while(b>a&&c>a&&[old characterAtIndex:b-1]==[next characterAtIndex:c-1]){b--;c--;}
+    if(c==a)return none;
+    for(NSUInteger i=a;i<c;i++){
+        unichar ch=[next characterAtIndex:i];if(ch<'0'||ch>'9')return none;
+    }
+    return (NSRange){a,c-a};
+}
 // The date being browsed is not a transaction timestamp. Keep the single
 // clock reading from newRow(), including when opening around midnight.
 static NSMutableDictionary *freshEntry(NSString *category){
