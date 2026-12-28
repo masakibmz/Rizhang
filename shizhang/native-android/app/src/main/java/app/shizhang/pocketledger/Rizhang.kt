@@ -369,6 +369,7 @@ class RzState(val app: Application) {
         )
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val widgetUpdates = Dispatchers.IO.limitedParallelism(1)
 
     private fun publish(next: Book) {

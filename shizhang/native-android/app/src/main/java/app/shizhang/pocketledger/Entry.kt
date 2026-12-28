@@ -663,36 +663,10 @@ fun EntryScreen(draft: Draft) {
                         val price = (if (currency == BASE) "¥" else "$currency ") + figure
                         val size = min(42, (layout.head * .69f).roundToInt())
                         val ink = if (digits.isBlank()) pal.muted else pal.bill(row)
-                        if (maskedPrefill || !level.full)
-                            AmountText(
-                                price,
-                                size,
-                                ink,
-                                Heavy,
-                                Modifier.widthIn(max = priceWidth),
-                                TextAlign.End,
-                            )
-                        else
-                            AnimatedContent(
-                                price,
-                                Modifier.widthIn(max = priceWidth),
-                                contentAlignment = Alignment.CenterEnd,
-                                transitionSpec = {
-                                    val direction =
-                                        if (targetState.length >= initialState.length) -1 else 1
-                                    (slideInVertically(tween(Motion.tap)) { direction * it } +
-                                            fadeIn(tween(Motion.tap)))
-                                        .togetherWith(
-                                            slideOutVertically(tween(Motion.tap)) {
-                                                -direction * it
-                                            } + fadeOut(tween(Motion.fade))
-                                        )
-                                        .using(null)
-                                },
-                                label = "金额按键",
-                            ) { value ->
-                                AmountText(value, size, ink, Heavy, align = TextAlign.End)
-                            }
+                        EntryAmountText(
+                            price, size, ink, Modifier.widthIn(max = priceWidth),
+                            animate = level.full && !maskedPrefill && !b.hidden,
+                        )
                     }
                     val canCapture = draft.source.isBlank() && !draft.edit && row.ref.isEmpty()
                     val fxProgress by animateFloatAsState(
