@@ -227,6 +227,7 @@ private fun suggestedDraft(
     date: String,
     note: String,
     method: String,
+    game: String? = null,
 ): Bill {
     val type = if (kind == "收入") "收入" else "支出"
     val groups =
@@ -288,6 +289,13 @@ private fun suggestedDraft(
                 note.hasAny("买", "商店") -> "购物"
                 else -> "其他"
             }
+    if (game != null && type == "支出" &&
+        !b.raw.dict("categoryPrefs").dict(type).dict("游戏").flag("removed")) {
+        top = "游戏"
+        child = game.takeUnless {
+            it == top || b.raw.dict("categoryPrefs").dict("$type/$top").dict(it).flag("removed")
+        }.orEmpty()
+    }
     val account =
         b.accounts
             .map { key ->
@@ -459,6 +467,41 @@ private fun voicePayment(text: String, b: Book, lib: JSONObject): VoicePayment? 
     )
 }
 
+// Keep digits and money words inside a game title out of the price scanner.
+// Both platforms receive the same longest-first expression and aliases.
+private class VoiceGames(private val rules: JSONObject) {
+    private val words = mutableListOf<String>()
+    var title: String? = null
+        private set
+
+    fun mask(text: String): String {
+        val pattern = rules.str("pattern")
+        if (pattern.isEmpty() || '\uFFFC' in text) return text
+        return Regex(pattern).replace(text) {
+            words.add(it.value)
+            "\uFFFC"
+        }
+    }
+
+    fun restore(item: String): String {
+        if (words.isEmpty()) return item
+        val context = rules.strings("cues").any { it in item } || item.endsWith("充") || item.endsWith("冲")
+        val guarded = rules.strings("guarded")
+        val standalone = rules.strings("standalone")
+        val corrections = rules.strings("corrections")
+        var i = 0
+        return Regex("\uFFFC").replace(item) {
+            val word = words[i++]
+            val key = word.lowercase()
+            val game = rules.dict("titles").str(key)
+            val needsHint = key in guarded || (key in standalone && item != "\uFFFC")
+            if (game.isEmpty() || (needsHint && !context)) return@replace word
+            title = if (title == null || title == game) game else "游戏"
+            if (key in corrections) game else word
+        }
+    }
+}
+
 fun voiceDraft(
     phrase: String,
     b: Book,
@@ -499,6 +542,8 @@ fun voiceDraft(
     text = text.replace(identifiers, " ").replace(Regex("(?:请)?(?:帮我)?记一笔"), " ")
     val dates = spokenDate.findAll(text).joinToString(" ") { it.value }
     text = spokenDate.replace(text, " ")
+    val games = VoiceGames(lib.dict("voiceGames"))
+    text = games.mask(text)
     val hasOtherNumber = voiceNumber.findAll(text).take(2).count() > 1
     var clock: LocalTime? = null
     text =
@@ -566,6 +611,7 @@ fun voiceDraft(
             .replace(Regex("[，,。！？!?、;；:¥ ]"), "")
             .replace(Regex("^(?:我刚才|我用|买了?的?|购买了?|使用|通过|付款|付了|支付了?|花了|消费了|用了?|刷了?|收入|支出|记一笔)+"), "")
             .replace(Regex("(?:付款|支付了?|付了|花了|消费了|转入|用了|使用|通过|用)$"), "")
+    val restored = games.restore(item)
     val draft =
         suggestedDraft(
             b,
@@ -575,8 +621,9 @@ fun voiceDraft(
             timestampText,
             item,
             s,
+            games.title,
         )
-    return unit.applyTo(draft.copy(note = (explicit ?: item).take(160), from = payment?.key ?: draft.from))
+    return unit.applyTo(draft.copy(note = (explicit ?: restored).take(160), from = payment?.key ?: draft.from))
 }
 
 fun ocrDraft(

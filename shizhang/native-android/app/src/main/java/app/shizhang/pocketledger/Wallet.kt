@@ -204,19 +204,17 @@ fun WalletScreen() {
                         Glyph("ChevronRight", 16, pal.muted)
                         Space(6)
                         if (names.size > 1)
-                            T(
-                                if (grid) "${names.size} 个" else "${first+1} / ${names.size}",
-                                13,
-                                pal.muted,
-                            )
+                            Crossfade(grid, animationSpec = tween(motion.ms(Motion.fade)), label = "账户数量") { expanded ->
+                                T(if (expanded) "${names.size} 个" else "${first+1} / ${names.size}", 13, pal.muted)
+                            }
                     }
                     if (names.size > 1)
-                        IconTap(
-                            if (grid) "Layers" else "LayoutGrid",
-                            if (grid) "收拢卡片" else "展开全部账户",
-                            size = 21,
-                        ) {
-                            grid = !grid
+                        Crossfade(grid, animationSpec = tween(motion.ms(Motion.fade)), label = "账户布局") { expanded ->
+                            IconTap(
+                                if (expanded) "Layers" else "LayoutGrid",
+                                if (expanded) "收拢卡片" else "展开全部账户",
+                                size = 21,
+                            ) { grid = !grid }
                         }
                     Space(8)
                     IconTap("Plus", "新建账户", size = 26) { s.open("account") }

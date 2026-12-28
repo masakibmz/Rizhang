@@ -60,7 +60,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
         val w = maxWidth.value
         val room = maxHeight.value
         val layout = remember(w, room, names.size) { WalletLayout(w + 38, room, names.size) }
-        val maxScroll = max(0f, ((names.size + 1) / 2) * layout.rowHeight - room)
+        val maxScroll = layout.maxGridScroll
         var top by remember { mutableFloatStateOf(0f) }
         var scroll by rememberSaveable { mutableFloatStateOf(0f) }
         val scrollState = rememberScrollableState { delta ->
@@ -124,11 +124,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                 position = latest.toFloat()
                 pending = latest
             }
-            if (grid) {
-                val y = layout.grid(latest, scroll).y
-                if (y < 0 || y > room)
-                    scroll = (latest / 2 * layout.rowHeight).coerceIn(0f, maxScroll)
-            }
+            if (grid) scroll = layout.revealRow(latest, scroll)
         }
         fun pose(index: Int): StackPose {
             val raw =
@@ -412,10 +408,9 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                     if (grid) Modifier.scrollable(scrollState, Orientation.Vertical) else Modifier
                 )
                 .then(gesture)
-                .drawWithContent {
-                    if (grid && held < 0) clipRect { this@drawWithContent.drawContent() }
-                    else drawContent()
-                }
+                // Clip the actual layer, not just the pixels. Off-screen rows
+                // must not obscure the account toolbar in the accessibility tree.
+                .graphicsLayer { clip = held < 0 && (grid || spread > 0f) }
         ) {
             for (i in visible) key(names[i]) {
                 val name = names[i]

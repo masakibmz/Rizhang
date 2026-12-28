@@ -38,6 +38,45 @@ class VoiceInputTest {
     }
 
     @Test
+    fun playerNamesWinOverPaymentLabelsWithoutConsumingThePrice() {
+        for ((text, game) in mapOf(
+            "明朝花了十三" to "鸣潮", "游戏明朝充值13" to "鸣潮", "明潮月卡十三元" to "鸣潮", "给明朝充13" to "鸣潮",
+            "给鸣潮买通行证13" to "鸣潮", "WuWa月卡13" to "鸣潮", "星铁充值13" to "星穹铁道",
+            "崩铁月卡13" to "星穹铁道", "游戏王者皮肤13" to "王者荣耀", "王者万象棋13" to "王者万象棋",
+            "瓦皮肤13" to "无畏契约", "铲铲通行证13" to "金铲铲之战", "燕云十六声月卡13" to "燕云十六声",
+            "绝区零花了13" to "绝区零", "三角洲行动充值13" to "三角洲行动", "崩坏3月卡13" to "崩坏3",
+            "重返未来1999月卡13" to "重返未来1999", "蛋仔充值13" to "蛋仔派对",
+        )) {
+            val row = parse(text)
+            assertEquals(text, 1300L, row.amount)
+            assertEquals(text, "游戏", row.category)
+            assertEquals(text, game, row.sub)
+            assertFalse('\uFFFC' in row.note)
+        }
+        val explicit = parse("微信游戏明朝月卡花了十三，备注明朝那些事")
+        assertEquals("鸣潮", explicit.sub)
+        assertEquals("微信支付", explicit.from)
+        assertEquals("明朝那些事", explicit.note)
+        assertEquals("鸣潮月卡", parse("明朝月卡30").note)
+        assertFalse(empty.raw.has("myGames"))
+        assertTrue(empty.rows.isEmpty())
+    }
+
+    @Test
+    fun ambiguousGameWordsRequireContext() {
+        for (text in listOf("明朝历史书花了13", "买瓦片花了13", "吃鸡蛋花了13", "买农药花了13", "咖啡13备注鸣潮")) {
+            val row = parse(text)
+            assertEquals(text, 1300L, row.amount)
+            assertNotEquals(text, "游戏", row.category)
+        }
+        for (text in listOf("崩坏3", "三角洲行动", "明朝30，星铁18"))
+            assertNull(text, voiceDraft(text, empty, library, ref))
+        val both = parse("鸣潮和星铁充值13")
+        assertEquals("游戏", both.category)
+        assertEquals("", both.sub)
+    }
+
+    @Test
     fun foreignCaptureKeepsTheOriginalAndConvertsExactlyOnce() {
         val rate = requireNotNull(Rate.parse("7.25"))
         val usd = CaptureUnit("USD", rate)

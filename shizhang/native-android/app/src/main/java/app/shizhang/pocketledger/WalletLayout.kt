@@ -103,6 +103,15 @@ internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
     val gap = if (width >= 390) 12f else 10f
     val mini = (full - gap).coerceAtLeast(1f) / 2
     val rowHeight = mini / PassRatio + gap
+    val maxGridScroll = max(0f, ((count + 1) / 2) * rowHeight - room)
+
+    // Keep the selected card fully visible, retaining the existing scroll
+    // position if it already fits. Only the grid moves under the toolbar.
+    fun revealRow(index: Int, scroll: Float): Float {
+        val y = (index / 2) * rowHeight
+        val bottom = y + rowHeight - gap
+        return scroll.coerceIn(min(y, bottom - room), y).coerceIn(0f, maxGridScroll)
+    }
 
     fun wrap(i: Int) = Math.floorMod(i, max(1, count))
 

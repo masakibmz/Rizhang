@@ -6,6 +6,22 @@ import org.junit.Test
 
 class WalletMotionTest {
     @Test
+    fun expandingKeepsTheSelectedRowInsideTheGrid() {
+        for (width in listOf(320f, 375f, 390f, 430f, 440f)) {
+            for (room in listOf(200f, 320f, 398f, 460f)) for (count in 2..31) {
+                val layout = WalletLayout(width, room, count)
+                val half = layout.mini / PassRatio / 2
+                for (i in 0 until count) for (start in listOf(0f, layout.maxGridScroll, 5000f)) {
+                    val scroll = layout.revealRow(i, start)
+                    val y = layout.grid(i, scroll).y
+                    assertTrue(y - half >= -.001f && y + half <= room + .001f)
+                    assertEquals(scroll, layout.revealRow(i, scroll), .001f)
+                }
+            }
+        }
+    }
+
+    @Test
     fun wholeCardClearsEveryNearerCardBeforeChangingLayers() {
         for (w in listOf(320f, 375f, 430f)) for (n in listOf(2, 3, 7, 32)) {
             val s = WalletLayout(w, 380f, n)

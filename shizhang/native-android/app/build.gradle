@@ -16,8 +16,8 @@ android {
         applicationId 'app.shizhang.pocketledger'
         minSdk 26
         targetSdk 35
-        versionCode 59
-        versionName '0.5.42'
+        versionCode 60
+        versionName '0.5.43'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { compose true; buildConfig true }
