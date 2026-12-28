@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.layout.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
@@ -35,6 +36,10 @@ fun AccountEditor(existing: String) {
     val s = rz
     val b = bk
     val editing = existing.isNotEmpty()
+    val page = LocalRoute.current
+    val density = LocalDensity.current.density
+    val fullMotion = motion.full
+    var preview by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val old = b.wallet.dict(existing)
     val protectAmount = b.hidden && editing && b.balance(existing) != null
     val protectLimit = b.hidden && editing && old.has("creditLimit")
@@ -181,12 +186,21 @@ fun AccountEditor(existing: String) {
             complete = complete.patched("statement" to base)
         } else complete = complete.patched("statement" to null)
         val name = title.trim()
+        val arrival = if (editing || !fullMotion || callback != null || s.tab != 4) null
+        else preview?.takeIf { it.isAttached }?.let {
+            val pos = it.positionInRoot() / density
+            val size = Size(it.size.width / density, it.size.height / density)
+            WalletArrival(name, Rect(pos, size), page, b.cards)
+        }
         s.change(
             "账户已保存",
             back = true,
             after = {
                 if (!editing) {
-                    if (s.tab == 4) s.newCard = name
+                    if (s.tab == 4 && callback == null) {
+                        s.newCard = name
+                        s.arrival = arrival
+                    }
                     callback?.apply?.invoke(name)
                 }
                 Reminder.schedule(context, s.book)
@@ -199,27 +213,14 @@ fun AccountEditor(existing: String) {
         CardBox {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.weight(.36f).aspectRatio(PassRatio).clip(round(12)).hit("预览与选择卡面") {
+                    Modifier.weight(.36f).aspectRatio(PassRatio).onGloballyPositioned { preview = it }
+                        .graphicsLayer { alpha = if (s.arrival?.page === page) 0f else 1f }
+                        .clip(round(12)).hit("预览与选择卡面") {
                         cover()
                     }
                 ) {
-                    val d = spec.str("cardDesign")
-                    val photo = spec.str("cardArtwork")
-                    val file =
-                        when {
-                            isId(photo) -> photo
-                            d.isNotEmpty() -> "rzcover-$d.jpg"
-                            else -> "card-${spec.optInt("paint",kind).coerceIn(0,7)}.png"
-                        }
-                    ArtPicture(file, Modifier.fillMaxSize(), isId(photo))
-                    Tile(issuer.ifBlank { title }, 22, modifier = Modifier.padding(6.dp))
-                    FitLabel(
-                        spec.str("displayCurrency", BASE),
-                        12,
-                        Color.White,
-                        Bold,
-                        Modifier.align(Alignment.BottomEnd).padding(6.dp),
-                    )
+                    Pass(existing.ifEmpty { title }, Modifier.fillMaxWidth(), mini = true,
+                        outerShadow = true, spec = current(), caption = title.ifBlank { issuer }, funds = value)
                 }
                 Space(12)
                 Column(Modifier.weight(.64f)) {
@@ -545,6 +546,7 @@ fun RzState.removeAccount(key: String) {
     ask("移出「${book.accountName(key)}」？", "历史流水会保留，可以在设置中恢复账户。", "移出", true) {
         change(
             "账户已移出",
+            undoable = true,
             back = stack.lastOrNull()?.name in listOf("accountInfo", "cardPrefs"),
             after = {
                 if (stack.lastOrNull()?.name == "accountInfo" && stack.lastOrNull()?.key == key)
@@ -630,7 +632,8 @@ fun AccountDetail(key: String) {
             Line()
             Toggle("计入净资产", key !in b.excluded) { enabled ->
                 s.patch(
-                    "worthExcluded" to (if (enabled) b.excluded - key else b.excluded + key).array()
+                    "worthExcluded" to (if (enabled) b.excluded - key else b.excluded + key).array(),
+                    message = if (enabled) "已计入净资产" else "已从净资产中排除",
                 )
             }
         }
@@ -780,7 +783,8 @@ fun AccountManager() {
                                 "hiddenCards" to
                                     (if (key in b.hiddenCards) b.hiddenCards - key
                                         else b.hiddenCards + key)
-                                        .array()
+                                        .array(),
+                                message = if (key in b.hiddenCards) "卡片已显示" else "卡片已隐藏",
                             )
                         }
                         IconTap("Trash2", "移出账户", ink = pal.red, size = 17) { s.removeAccount(key) }
@@ -797,7 +801,7 @@ fun AccountManager() {
                         b.defaultAccount,
                         show = { b.accountName(it).ifEmpty { "最近使用" } },
                     ) {
-                        s.patch("account" to it)
+                        s.patch("account" to it, message = "默认账户已更新")
                     }
                 )
             }

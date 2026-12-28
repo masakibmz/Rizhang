@@ -306,6 +306,18 @@ fun Book.setRemoved(key: String, remove: Boolean): JSONObject {
     )
 }
 
+// Restore only the fields changed by setRemoved. Never rewind transactions
+// or synchronization clocks, and reject an undo after any intervening write.
+internal fun Book.restoreWalletRemoval(prior: Book, published: Book): JSONObject {
+    require(this === published && prior.revision + 1 == revision &&
+        (removed - prior.removed).size == 1) { "账本已变化，未撤销" }
+    return raw.patched(
+        "removedAccounts" to prior.raw.optJSONArray("removedAccounts"),
+        "account" to prior.raw.str("account"),
+        "savingPlans" to prior.raw.optJSONArray("savingPlans"),
+    )
+}
+
 fun Book.goalChange(goal: String, key: String, delta: Long, date: String = now()): JSONObject {
     val spec = goals.first { it.str("id") == goal }
     require(key in accounts && !isCredit(key) && delta != 0L)

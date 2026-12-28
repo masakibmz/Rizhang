@@ -1,27 +1,87 @@
 package app.shizhang.pocketledger
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
+import android.graphics.Bitmap
+import androidx.core.graphics.scale
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.input.pointer.*
-import androidx.compose.ui.layout.*
-import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.*
-import java.time.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.*
 import kotlinx.coroutines.*
+
+internal enum class WalletDrop { Idle, Ready, Contact, Removing }
+
+@Composable
+internal fun WalletDropBar(mode: WalletDrop, modifier: Modifier) {
+    val hot = mode != WalletDrop.Ready
+    val color by animateColorAsState(if(hot) rgb(0x94223b) else rgb(0xffdfe3),
+        tween(motion.ms(Motion.fade)),label="移出区域")
+    val ink = if(hot) Color.White else rgb(0x902138)
+    Row(modifier.fillMaxWidth().height(64.dp).shadow(10.dp,round(32))
+        .background(color,round(32)).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.Center) {
+        Glyph("Trash2",23,ink)
+        Space(13)
+        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+            T(when(mode) {
+                WalletDrop.Contact -> "松开移出钱包"
+                WalletDrop.Removing -> "正在移出"
+                else -> "拖到这里移出钱包"
+            },16,ink,Semi)
+            T(when(mode) {
+                WalletDrop.Contact -> "移开可取消"
+                WalletDrop.Removing -> "历史账单保留"
+                else -> "卡片边缘碰到即可"
+            },13,ink)
+        }
+    }
+}
+
+// The tray replaces the 66 dp navigation bar. CardDeck reserves 88 dp
+// above the system inset. Its local y for the top of the tray is room + 14.
+internal fun StackPose.touchesTray(width: Float, room: Float, mini: Boolean): Boolean {
+    val trayY = room + 46f
+    val halfLine = (width * .5f + 5 - 32).coerceAtLeast(0f)
+    val radius = min((if(mini) 16f else 22f) * (if(mini) 1f else scale),width*scale*.25f)
+    val rx = width*scale*.5f-radius
+    val ry = width*scale*.5f/PassRatio-radius
+    val c = cos(roll)
+    val s = sin(roll)
+    // Test the projected rounded perimeter against the horizontal capsule.
+    var previous = Offset.Zero
+    for (n in 0..28) {
+        val quadrant = n%28/7
+        val theta = (quadrant+(n%7)/6f)*PI.toFloat()*.5f
+        val x = (if(quadrant==0 || quadrant==3) rx else -rx)+radius*cos(theta)
+        val h = (if(quadrant<2) ry else -ry)+radius*sin(theta)
+        val depth = 1+(x*sin(yaw)-h*sin(pitch)*cos(yaw))/(4.6f*width/PassRatio)
+        val point = Offset(dx+(x*cos(yaw)*c-h*cos(pitch)*s)/depth,
+            y-trayY+(x*cos(yaw)*s+h*cos(pitch)*c)/depth)
+        if (point.y*point.y+max(0f,abs(point.x)-halfLine).pow(2)<=32.25f*32.25f) return true
+        if (n>0) {
+            val delta=point-previous
+            if ((point.y>0)!=(previous.y>0)&&abs(previous.x-previous.y*delta.x/delta.y)<=halfLine)return true
+            for (side in -1..1 step 2) {
+                val a=previous-Offset(side*halfLine,0f)
+                val t=fraction(-(a.x*delta.x+a.y*delta.y)/max(.001f,delta.getDistanceSquared()))
+                if((a+delta*t).getDistanceSquared()<=32.25f*32.25f)return true
+            }
+        }
+        previous=point
+    }
+    return false
+}
 
 private fun noise(i: Int, salt: Int): Float {
     var n = 0x9e3779b9.toInt() * (i + 1) + salt * 0x85ebca6b.toInt()
@@ -30,80 +90,78 @@ private fun noise(i: Int, salt: Int): Float {
     return ((n xor (n ushr 16)) and 65535) / 65535f
 }
 
-private fun seed(i: Int) =
-    Offset(
-        (i % 9 + .06f + .88f * noise(i, 0)) * PassRatio / 9,
-        (i / 9 + .06f + .88f * noise(i, 1)) / 5,
-    )
+internal fun dustEdge(x:Float)=sin(x*.043f)*.036f+sin(x*.124f)*.018f+cos(x*.66f)*.014f
+internal class WalletGrain(val i:Int,w:Float) {
+    val x=((i%108+.5f)/108-.5f)*w
+    val y=(i/108+.5f)/67
+    val start=min(.59f,fraction((1-y+dustEdge(x)+noise(i,0)*.05f)*.54f))
+    val life=.23f+noise(i,1)*.18f
+    val dx=(noise(i,2)-.5f)*154+x*.16f
+    val dy=12+noise(i,3)*105
+    val side=(.45f+.79f*noise(i,4))*w/108
+}
 
-internal fun shardPolygon(index: Int): List<Offset> {
-    var points = listOf(Offset.Zero, Offset(PassRatio, 0f), Offset(PassRatio, 1f), Offset(0f, 1f))
-    val origin = seed(index)
-    for (i in 0..44) {
-        if (i == index) continue
-        val other = seed(i)
-        val delta = other - origin
-        val mid = (origin + other) * .5f
-        fun dist(p: Offset) = (p.x - mid.x) * delta.x + (p.y - mid.y) * delta.y
-        var a = points.last()
-        var d = dist(a)
-        val next = ArrayList<Offset>()
-        for (b in points) {
-            val e = dist(b)
-            if ((d <= 0) != (e <= 0)) next += a + (b - a) * (d / (d - e))
-            if (e <= 0) next += b
-            a = b
-            d = e
-        }
-        points = next
-    }
-    return points
+// Snapshot only the lifted pass, while it is still part of the old book.
+internal class WalletDust(
+    val face: ImageBitmap, val colors: IntArray, val width: Float, val pose: StackPose,
+    val oldNames: List<String>, val oldFront: Int, val oldScroll: Float,
+) {
+    val grains=Array(colors.size) { WalletGrain(it,width) }
+    var progress by mutableFloatStateOf(0f)
+}
+
+internal suspend fun walletDust(image:ImageBitmap,full:Float,pose:StackPose,
+    names:List<String>,front:Int,scroll:Float):WalletDust = withContext(Dispatchers.Default) {
+    val raw=image.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888,false)
+    val sample=raw.scale(108,67,true)
+    val colors=IntArray(108*67)
+    sample.getPixels(colors,0,108,0,0,108,67)
+    if(sample!==raw)sample.recycle()
+    WalletDust(raw.asImageBitmap(),colors,full*pose.scale,pose.copy(scale=1f),names,front,scroll)
 }
 
 @Composable
-internal fun Modifier.shatter(time: () -> Float): Modifier {
-    val copy = rememberGraphicsLayer()
-    return drawWithCache {
-        val h = size.height
-        val paths =
-            List(45) { i ->
-                Path().apply {
-                    shardPolygon(i).forEachIndexed { j, p ->
-                        if (j == 0) moveTo(p.x * h, p.y * h) else lineTo(p.x * h, p.y * h)
-                    }
-                    close()
+internal fun WalletDustOverlay(dust: WalletDust) {
+    val s=rz
+    val level=motion
+    LaunchedEffect(dust,s.foreground,level) {
+        if(s.foreground&&level.full)frames(900){dust.progress=it}
+        if(s.removal===dust){s.removal=null;s.drop=WalletDrop.Idle}
+    }
+    val outline=remember(dust){ Path() }
+    Canvas(Modifier.fillMaxSize()) {
+        val t=dust.progress
+        val w=dust.width
+        val h=w/PassRatio
+        val cx=size.width*.5f+dust.pose.dx.dp.toPx()
+        val cy=dust.pose.y.dp.toPx()
+        val d=density
+        withTransform({
+            translate(cx,cy)
+            rotate(dust.pose.roll*57.29578f,Offset.Zero)
+            scale(cos(dust.pose.yaw),cos(dust.pose.pitch),Offset.Zero)
+        }){
+            if(t<.62f){
+                outline.reset()
+                outline.moveTo(-w*.5f*d,-h*.5f*d)
+                outline.lineTo(w*.5f*d,-h*.5f*d)
+                for(i in 108 downTo 0){
+                    val x=(i/108f-.5f)*w
+                    outline.lineTo(x*d,(fraction(1-t/.54f+dustEdge(x)+.028f)-.5f)*h*d)
+                }
+                outline.close()
+                clipPath(outline){
+                    drawImage(dust.face,dstOffset=androidx.compose.ui.unit.IntOffset((-w*.5f*d).roundToInt(),(-h*.5f*d).roundToInt()),
+                        dstSize=IntSize((w*d).roundToInt(),(h*d).roundToInt()))
                 }
             }
-        onDrawWithContent {
-            copy.record { this@onDrawWithContent.drawContent() }
-            val seconds = time() * .57f
-            for (i in paths.indices) {
-                val point = seed(i)
-                val dx = point.x - PassRatio * .5f
-                val dy = point.y - 1
-                val t = max(0f, seconds - min(.088f, abs(dx) * .041f + abs(dy) * .063f))
-                val life = .32f + .154f * noise(i, 6)
-                if (t >= life) continue
-                val x = h * t * (dx * .98f + (noise(i, 2) - .5f) * 1.65f)
-                val y = h * t * (dy * .93f - .55f - noise(i, 3) * .99f + 7.4f * t)
-                val spin = t * (noise(i, 4) - .5f) * 630f
-                val tilt = cos(t * (noise(i, 5) - .5f) * 15f)
-                val origin = point * h
-                withTransform({
-                    translate(x, y)
-                    rotate(spin, origin)
-                    scale(1f, tilt, origin)
-                }) {
-                    clipPath(paths[i]) {
-                        val alpha = 1 - phase(t, life * .38f, life)
-                        drawContext.canvas.saveLayer(
-                            paths[i].getBounds(),
-                            Paint().apply { this.alpha = alpha },
-                        )
-                        drawLayer(copy)
-                        drawContext.canvas.restore()
-                    }
-                }
+            for (g in dust.grains) {
+                val f=(t-g.start)/g.life
+                if(f<=0||f>=1)continue
+                val x=g.x+g.dx*f*(1-.24f*f)
+                val y=(g.y-.5f)*h+g.dy*f+156*f*f
+                val side=g.side*(1-.92f*f*f)*d
+                drawRect(Color(dust.colors[g.i]),Offset(x*d-side/2,y*d-side/2),Size(side,side),fraction(1.48f-1.54f*f))
             }
         }
     }

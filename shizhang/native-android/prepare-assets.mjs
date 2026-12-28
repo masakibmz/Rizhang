@@ -36,8 +36,9 @@ await sharp(appIcon).resize(288).extend({top:72,bottom:72,left:72,right:72,exten
 const glyphs=new Set(('ReceiptText CalendarDays CirclePlus ChartColumn Wallet Search Settings SlidersHorizontal ListFilter List Collapse ArrowLeft ArrowRight ArrowLeftRight ArrowUpDown ArrowUpRight ArrowDownLeft ArrowUp ArrowDown Plus Minus X Check CircleCheck ChevronLeft ChevronRight ChevronDown ChevronUp ChevronsUpDown Eye EyeOff Sunrise ScanText Mic ImagePlus Image Camera SquarePen Pencil Trash2 RotateCcw Ellipsis Calendar Clock Tag Delete Grid2X2 LayoutGrid ListChecks CircleUserRound Filter CircleArrowUp CircleArrowDown WalletCards CreditCard Landmark Banknote Coins PiggyBank Trophy Target Bell Calculator CircleDollarSign RefreshCw Undo2 Save Share2 Copy Upload Download FileSpreadsheet FileJson FileCheck2 BookOpen BookOpenCheck BookPlus BookMarked BookText Palette Paintbrush Moon Sun Monitor Smartphone Volume2 VolumeX Vibrate ArrowDownToLine ArrowUpFromLine CircleHelp Info BadgeCheck ShieldCheck SlidersVertical Cloud CloudUpload CloudDownload FolderSync ChartPie ChartNoAxesCombined TrendingUp TrendingDown Move VerticalLine ChartSpline ClipboardPaste ScanLine FileText Layers PlusCircle CheckCheck CircleAlert CalendarClock Circle EllipsisVertical SquareArrowOutUpRight GripVertical HandCoins Settings2 MessageSquare MoreHorizontal Menu ArrowUpRightFromSquare ArrowDownUp SquareStack CornerDownLeft Utensils Timer PencilLine ArrowUpCircle ArrowDownCircle AlarmClock Headphones FolderOpen Clock3 Share Inbox ClipboardCheck FileInput ArrowRightLeft Ticket RefreshCcw MoveVertical BadgeDollarSign Sparkles ArrowBigUpDash BadgePlus RotateCw MinusCircle CircleDashed Archive Wheelchair CircleX ListMusic BellRing GalleryHorizontalEnd Barcode ClipboardList').split(' '))
 for(const type of library.accountTypes)glyphs.add(type[1])
 for(const name of glyphs){
-    if(!icons[name])continue
-    const svg=renderToStaticMarkup(createElement(icons[name],{size:96,strokeWidth:1.9,color:'black'}))
+    const icon=icons[name]??(name==='Trash2'?icons.Trash:null)
+    if(!icon)continue
+    const svg=renderToStaticMarkup(createElement(icon,{size:96,strokeWidth:1.9,color:'black'}))
     await sharp(Buffer.from(svg)).png().toFile(join(assets,'ui',name+'.png'))
 }
 console.log('Rizhang public Android assets:',names.size,'artwork items plus',library.cardDesigns.length,'covers')

@@ -138,7 +138,10 @@ fun RizhangRoot(s: RzState) {
                                         }
                                     }
                                 }
-                                BottomBar(
+                                if (s.tab == 4 && s.drop != WalletDrop.Idle) {
+                                    WalletDropBar(s.drop, Modifier.align(Alignment.BottomCenter)
+                                        .padding(horizontal = 14.dp).padding(bottom = navBar + 10.dp))
+                                } else BottomBar(
                                     Modifier.align(Alignment.BottomCenter)
                                         .padding(bottom = navBar + 9.dp)
                                 )
@@ -199,6 +202,11 @@ fun RizhangRoot(s: RzState) {
                                             (if (page.side == 0f) size.height * shift else 0f) -
                                                 if (level.full) under * 10.dp.toPx() else 0f
                                         alpha = if (moving) 1f else page.progress
+                                        if (s.arrival?.page === page && page.closing) {
+                                            translationX = 0f
+                                            translationY = 0f
+                                            alpha = phase(page.progress, 0f, .85f)
+                                        }
                                         if (page.item is RecordSource && level.full) {
                                             alpha = fraction(page.progress * 1.82f)
                                             translationY = shift * shift * 26.dp.toPx()
@@ -256,54 +264,15 @@ fun RizhangRoot(s: RzState) {
                                 .size(28.dp)
                         )
                     }
-                    s.banner?.let { message ->
-                        if (
-                            message.undo != null &&
-                                message.text in listOf("已记一笔", "已存入", "修改已保存", "已取回") &&
-                                !book.raw.flag("muteSaveFeedback") &&
-                                level != Movement.Off
-                        ) {
-                            key(message.id) { Celebration(message.text) }
-                        }
-                        LaunchedEffect(message.id) {
-                            if (message.undo != null && !book.raw.flag("muteSaveFeedback")) {
-                                view.pulse(Pulse.Save)
-                            }
-                            delay(if (message.undo == null) 3200 else 5000)
-                            if (s.banner === message) s.banner = null
-                        }
-                        Row(
-                            Modifier.align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .imePadding()
-                                .padding(bottom = if (depth > 0) 24.dp else 91.dp)
-                                .padding(horizontal = 20.dp)
-                                .shadow(8.dp, round(22))
-                                .clip(round(22))
-                                .background(colors.ink, round(22))
-                                .then(
-                                    if (message.undo != null)
-                                        Modifier.hit("撤销") {
-                                            s.banner = null
-                                            message.undo.invoke()
-                                        }
-                                    else Modifier
-                                )
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            T(
-                                if (message.undo != null && message.text != "已移出分类") "撤销上笔"
-                                else message.text,
-                                14,
-                                colors.paper,
-                                Semi,
-                                Modifier.weight(1f, false),
-                                lines = 3,
-                            )
-                            if (message.undo != null) {
-                                Space(10)
-                                Glyph("Undo2", 17, colors.paper)
+                    s.arrival?.let { WalletArrivalOverlay(it) }
+                    s.removal?.let { WalletDustOverlay(it) }
+                    if (s.arrival == null && s.removal == null && s.drop == WalletDrop.Idle) {
+                        s.banner?.let { message ->
+                            key(message.id) {
+                                OperationResult(message, Modifier.align(Alignment.BottomCenter)
+                                    .navigationBarsPadding().imePadding()
+                                    .padding(bottom = if (depth > 0) 24.dp else 91.dp)
+                                    .padding(horizontal = 16.dp))
                             }
                         }
                     }

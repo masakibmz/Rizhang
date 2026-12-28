@@ -1,6 +1,7 @@
 package app.shizhang.pocketledger
 
 import kotlin.math.*
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -56,7 +57,7 @@ class WalletMotionTest {
                 assertTrue(stack.pose(n - 1, 0f).dx > 0)
                 assertTrue(stack.pose(n - 2, 0f).dx < 0)
                 assertTrue(stack.pose(n - 3, 0f).dx > 0)
-                assertEquals(a, stack.insert(0, 0, 1f))
+                assertEquals(a, stack.arrivalSeat(0, false, CardArrivalEnd))
             }
         }
     }
@@ -98,16 +99,73 @@ class WalletMotionTest {
     }
 
     @Test
-    fun shardsCoverWholeSurface() {
-        var area = 0f
-        for (i in 0..44) {
-            val q = shardPolygon(i)
-            for (j in q.indices) {
-                val a = q[j]
-                val b = q[(j + 1) % q.size]
-                area += .5f * (a.x * b.y - a.y * b.x)
+    fun previewLandsInBothLayoutsAfterOneTurn() {
+        val from = Rect(22f,138f,152f,219f)
+        for (w in listOf(320f,390f,440f)) for (grid in listOf(false,true)) {
+            val deck = WalletLayout(w,390f,7)
+            val dest = if(grid) Rect(19f,310f,180f,410f) else Rect(28f,440f,w-28,660f)
+            val start = arrivalPose(from,dest,w,844f,grid,0f)
+            assertEquals(from.center.x,w/2+start.dx,.001f)
+            assertEquals(from.center.y,start.y,.001f)
+            assertTrue(cos(arrivalPose(from,dest,w,844f,grid,CardFlight*.5f).yaw)<-.99f)
+            for (hz in listOf(60,90,120)) {
+                var prior=0f
+                for(frame in 0..2*hz){
+                    val time=frame.toFloat()/hz
+                    val pose=arrivalPose(from,dest,w,844f,grid,time)
+                    assertTrue(pose.yaw>=prior&&pose.scale>0&&pose.y.isFinite())
+                    prior=pose.yaw
+                    if(time>=CardFlight){
+                        assertEquals(dest.center.y,pose.y,.001f)
+                        assertEquals(dest.width,pose.scale*(w-18),.001f)
+                        assertEquals(2*PI.toFloat(),pose.yaw,.001f)
+                    }
+                }
+            }
+            for(index in 1..6){
+                val rest=deck.arrivalSeat(index,grid,CardArrivalEnd)
+                val first=deck.arrivalSeat(index,grid,CardContact+.02f)
+                if(grid&&index<=2)assertTrue(abs(first.dx-rest.dx)+abs(first.y-rest.y)>1f)
+                for(i in 0..50){
+                    val pose=deck.arrivalSeat(index,grid,CardContact+i*.01f)
+                    if(!grid)assertTrue(pose.y>=rest.y&&pose.y-rest.y<=2.7f)
+                    assertTrue(pose.scale.isFinite()&&abs(pose.pitch)<=.24f)
+                }
             }
         }
-        assertEquals(PassRatio, area, .0001f)
+    }
+
+    @Test
+    fun removeAndUndoRestoreDefaultAndPlansWithoutChangingHistory() {
+        val id = "日用卡"
+        val rows = listOf(Bill(from=id, amount=200).toJson()).array()
+        val plans = listOf(json("account" to id,"enabled" to true)).array()
+        val prior=Book(newBook().put("rows",rows).put("savingPlans",plans).put("account",id))
+        val published=Book(prior.setRemoved(id,true).put("revision",1))
+        assertTrue(id in published.removed)
+        assertTrue(published.defaultAccount.isBlank())
+        assertFalse(published.plans.single().flag("enabled"))
+        val restored=Book(published.restoreWalletRemoval(prior,published))
+        assertFalse(id in restored.removed)
+        assertEquals(id,restored.defaultAccount)
+        assertTrue(restored.plans.single().flag("enabled"))
+        assertEquals(rows.toString(),restored.raw.getJSONArray("rows").toString())
+        assertThrows(IllegalArgumentException::class.java) {
+            restored.restoreWalletRemoval(prior,published)
+        }
+    }
+
+    @Test
+    fun trayUsesTheCardEdgeAndDustStartsAtTheBottom() {
+        for (mini in listOf(false,true)) {
+            val zoom=if(mini).47f else 1f
+            val card=StackPose(scale=zoom,y=414-100*zoom)
+            assertTrue(card.touchesTray(321f,400f,mini))
+            assertFalse(card.copy(y=card.y-2).touchesTray(321f,400f,mini))
+            assertFalse(card.copy(dx=400f).touchesTray(321f,400f,mini))
+        }
+        val grains=List(108*67){WalletGrain(it,350f)}
+        assertTrue(grains.all {it.start>=0 && it.life>0 && it.start+it.life<=1.001f && it.dy>0})
+        assertTrue(grains.take(108).map{it.start}.average()-grains.takeLast(108).map{it.start}.average()>.4)
     }
 }

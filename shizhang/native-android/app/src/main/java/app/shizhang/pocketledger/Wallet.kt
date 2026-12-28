@@ -50,7 +50,10 @@ fun WalletScreen() {
     var grid by rememberSaveable { mutableStateOf(false) }
     var frontName by rememberSaveable { mutableStateOf("") }
     val first = names.indexOf(frontName).coerceAtLeast(0)
-    LaunchedEffect(s.newCard, names) { if (s.newCard in names || names.size < 2) grid = false }
+    LaunchedEffect(s.newCard, names) {
+        if (names.size < 2) grid = false
+        if (s.newCard in names) frontName = s.newCard
+    }
     val balances = b.knownBalances()
     val assets = balances.filter { it > 0 }.sum()
     val liabilities = -balances.filter { it < 0 }.sum()
@@ -214,7 +217,7 @@ fun WalletScreen() {
                                 if (expanded) "Layers" else "LayoutGrid",
                                 if (expanded) "收拢卡片" else "展开全部账户",
                                 size = 21,
-                            ) { grid = !grid }
+                            ) { grid = !grid; s.say(if (grid) "已展开全部卡片" else "已收起卡片") }
                         }
                     Space(8)
                     IconTap("Plus", "新建账户", size = 26) { s.open("account") }

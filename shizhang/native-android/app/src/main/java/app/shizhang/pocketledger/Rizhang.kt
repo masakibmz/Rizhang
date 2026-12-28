@@ -220,7 +220,7 @@ data class ListFilter(
     val income: Boolean = false,
 )
 
-data class Banner(val text: String, val undo: (() -> Unit)? = null, val id: String = uuid())
+data class Banner(val text: String, val undo: (() -> Unit)? = null, val id: String = uuid(), val receipt: Bill? = null)
 
 class RzState(val app: Application) {
     val files = BookFiles(File(app.noBackupFilesDir, "Shizhang"))
@@ -245,6 +245,9 @@ class RzState(val app: Application) {
         private set
 
     var newCard by mutableStateOf("")
+    internal var arrival by mutableStateOf<WalletArrival?>(null)
+    internal var drop by mutableStateOf(WalletDrop.Idle)
+    internal var removal by mutableStateOf<WalletDust?>(null)
     var pendingRoute by mutableStateOf("")
     val sheets = SheetStack()
     val stack
@@ -258,6 +261,7 @@ class RzState(val app: Application) {
     fun updateEntryOnLaunch(enabled: Boolean) {
         entryOnLaunch = enabled
         appearance.edit { putBoolean("entryOnLaunch", enabled) }
+        say(if (enabled) "下次启动将直接记一笔" else "下次启动将显示账单")
     }
 
     val entryUnit: String
@@ -392,6 +396,7 @@ class RzState(val app: Application) {
         message: String = "",
         back: Boolean = false,
         undoable: Boolean = false,
+        receipt: Bill? = null,
         after: () -> Unit = {},
         transform: Book.() -> JSONObject,
     ) {
@@ -414,12 +419,16 @@ class RzState(val app: Application) {
                                 if (book !== published) say("已发生其他更改，无法撤销")
                                 else
                                     change(
-                                        "已撤销",
+                                        if (prior.removed != published.removed) "账户已恢复" else "已撤销",
                                         after = {
-                                            day = dateBefore
-                                            tickets.dayId = ""
+                                            if (prior.removed == published.removed) {
+                                                day = dateBefore
+                                                tickets.dayId = ""
+                                            }
                                         },
-                                    ) {
+                                    ) undo@{
+                                        if (prior.removed != published.removed)
+                                            return@undo restoreWalletRemoval(prior, published)
                                         val clocks =
                                             updatedRows(
                                                     prior.rows.map { it.data },
@@ -429,6 +438,7 @@ class RzState(val app: Application) {
                                         prior.raw.patched("syncVersions" to clocks)
                                     }
                             }),
+                        receipt = receipt,
                     )
             }
         }
@@ -438,12 +448,13 @@ class RzState(val app: Application) {
         change(message, back) { raw.patched(*values) }
     }
 
-    fun setHidden() = patch("maskAmounts" to !book.hidden)
+    fun setHidden() = patch("maskAmounts" to !book.hidden, message = if (book.hidden) "金额已显示" else "金额已隐藏")
 
     fun save(item: Bill, edit: Boolean) {
         change(
             if (edit) "修改已保存" else "已记一笔",
             undoable = true,
+            receipt = item,
             after = {
                 if (!edit && item.ref.isBlank() && !item.move)
                     appearance.edit { putString("entryUnit:$active", item.currency) }
@@ -467,6 +478,9 @@ class RzState(val app: Application) {
             publish(next)
             if (switched) {
                 newCard = ""
+                arrival = null
+                removal = null
+                drop = WalletDrop.Idle
                 closeAll()
                 sheets.reset()
                 tab = 0

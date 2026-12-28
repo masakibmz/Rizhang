@@ -219,43 +219,15 @@ internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
         return if (count < 3) next.coerceIn(0, max(0, count - 1)) else next
     }
 
-    fun insert(index: Int, front: Int, t: Float): StackPose {
-        val p = pose(index, front.toFloat())
-        if (t >= 1f || p.alpha == 0f) return p
-        val seat = sin(PI.toFloat() * phase(t, .63f, 1f))
-        if (index == front) {
-            val air = 1 - phase(t, .025f, .79f)
-            return p.copy(
-                alpha = phase(t, .018f, .195f),
-                y = p.y - air * min(span * .50f, band * peers + 73) + seat * 4.2f,
-                dx = p.dx + air * span * .096f,
-                roll = p.roll - .098f * air + .009f * seat,
-                pitch = .31f * air - .04f * seat,
-                yaw = .108f * air,
-                lift = air * .86f,
-                scale =
-                    p.scale * (1 - .072f * air + .027f * sin(PI.toFloat() * phase(t, .1f, .75f))),
-            )
-        }
-        val prior = angle(p.depth.toInt() - 1)
-        val wait =
-            1 -
-                phase(
-                    t,
-                    if (p.depth == 1f) .08f else 0f,
-                    when (p.depth) {
-                        1f -> .69f
-                        2f -> .58f
-                        else -> .51f
-                    },
-                )
-        return p.copy(
-            y = p.y + wait * band + seat * if (p.depth == 1f) 2.7f else 1.4f,
-            dx = mix(p.dx, span * .54f * sin(prior), wait),
-            scale = p.scale + span / full * .043f * wait,
-            roll = mix(p.roll, prior, wait),
-            face = if (p.depth == 1f) wait else 0f,
-        )
+    fun arrivalSeat(index: Int, grid: Boolean, time: Float): StackPose {
+        val end = if (grid) grid(index, 0f) else pose(index, 0f)
+        if (time < CardContact || time >= CardArrivalEnd || index == 0) return end
+        val dt = time - CardContact
+        if (grid) return gridImpact(end, grid(0, 0f), mini, gap, dt)
+        val t = fraction((dt - .015f * end.depth) / .335f)
+        val q = t * 8.7f
+        val y = 2.6f * exp(-.44f * end.depth) * q * exp(1 - q) * (1 - phase(t, .76f, 1f))
+        return end.copy(y = end.y + y, scale = end.scale - y * .0009f)
     }
 }
 

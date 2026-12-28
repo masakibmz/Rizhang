@@ -9,6 +9,7 @@ def check_apk(path: Path):
         names = apk.namelist()
         assert apk.testzip() is None and len(names) == len(set(names))
         assert 'AndroidManifest.xml' in names and 'classes.dex' in names
+        assert 'assets/ui/Trash2.png' in names
         forbidden = ('rzpersonal','slot0.json','slot1.json','books.json','books.recovery.json','widget-snapshot',
                      'user-preferences','rz_test','native.backup','android.backup','android.sync',
                      '.sqlite','.csv','.xlsx','.rzb','.jks','.p12','.keystore','.dpapi','.mobileprovision')
