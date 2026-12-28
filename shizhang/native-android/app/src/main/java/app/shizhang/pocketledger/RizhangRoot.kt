@@ -313,8 +313,8 @@ fun RizhangRoot(s: RzState) {
                         if (depth > 0) s.pop() else s.tab = 0
                     }
                 }
-                LaunchedEffect(s.loaded, s.pendingRoute, s.busy) {
-                    if (s.loaded && !s.busy && s.pendingRoute.isNotBlank()) {
+                LaunchedEffect(s.foreground, s.loaded, s.pendingRoute, s.busy) {
+                    if (s.foreground && s.loaded && !s.busy && s.pendingRoute.isNotBlank()) {
                         when (val link = s.pendingRoute) {
                             "entry" -> s.entry()
                             "ocr",

@@ -256,6 +256,8 @@ fun SettingsScreen() {
             }
             Line()
             Toggle("金额按键轻振", !b.raw.flag("muteKeys")) { s.patch("muteKeys" to !it) }
+            Line()
+            Toggle("启动时打开记一笔", s.entryOnLaunch) { s.updateEntryOnLaunch(it) }
         }
         Gap()
         CardBox {

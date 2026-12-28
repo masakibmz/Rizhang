@@ -41,7 +41,7 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
-fun OcrScreen(inline: Boolean = false) {
+fun OcrScreen(inline: Boolean = false, capture: CaptureUnit? = null, compact: Boolean = false) {
     val s = rz
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -51,6 +51,7 @@ fun OcrScreen(inline: Boolean = false) {
     var serial by remember { mutableIntStateOf(0) }
     var raw by rememberPage("raw") { mutableStateOf("") }
     val route = LocalRoute.current
+    val selected = capture ?: route.item as? CaptureUnit ?: CaptureUnit(s.entryUnit)
     fun analyze(uri: Uri) {
         if (reading) return
         val token = ++serial
@@ -97,8 +98,8 @@ fun OcrScreen(inline: Boolean = false) {
                                 .thenBy { it.boundingBox?.left ?: 0 }
                         )
                 raw = rows.joinToString("\n") { it.text }
-                val draft = ocrDraft(raw, s.book, s.library)
-                if (draft == null) status = "未能确认唯一的人民币金额，请换图或手动填写"
+                val draft = ocrDraft(raw, s.book, s.library, unit = selected)
+                if (draft == null) status = "未能确认一笔 ${selected.code} 金额，请核对币种或换图"
                 else {
                     status = "已识别，请核对草稿"
                     if (inline) s.entry(Draft(draft, source = "截图识别"))
@@ -127,7 +128,7 @@ fun OcrScreen(inline: Boolean = false) {
         LaunchedEffect(status, reading) {
             if (!reading && !status.startsWith("选择") && !status.startsWith("已识别")) s.say(status)
         }
-        EntryTool("ScanText", if (reading) "识别中…" else "识别截图", Modifier.fillMaxWidth()) {
+        EntryTool("ScanText", if (reading) "识别中…" else "识别截图", Modifier.fillMaxWidth(), compact) {
             if (!reading) picker.launch("image/*")
         }
         return
@@ -180,6 +181,7 @@ fun OcrScreen(inline: Boolean = false) {
 @Composable
 fun VoiceScreen() {
     val s = rz
+    val selected = LocalRoute.current.item as? CaptureUnit ?: CaptureUnit(s.entryUnit)
     val ctx = LocalContext.current
     val available = remember { SpeechRecognizer.isRecognitionAvailable(ctx) }
     val offline = remember {
@@ -223,9 +225,9 @@ fun VoiceScreen() {
         recognizer = null
     }
     fun accept() {
-        val draft = voiceDraft(spoken, s.book, s.library)
+        val draft = voiceDraft(spoken, s.book, s.library, unit = selected)
         if (draft == null) {
-            status = "请说明一笔消费或收入的实际金额，再试一次。"
+            status = "请核对 ${selected.code} 金额。若有多个金额，用「实付」或「改成」指定一个，或点「修正文字」。"
             return
         }
         status = "已生成草稿，可以核对修改"
@@ -357,7 +359,7 @@ fun VoiceScreen() {
             Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph("Mic", 21, pal.tint)
                 Space()
-                T("实时转写", 16, pal.ink, Semi, Modifier.weight(1f))
+                T("实时转写 · ${selected.code}", 16, pal.ink, Semi, Modifier.weight(1f))
                 if (recording) {
                     val color = pal.tint
                     Canvas(Modifier.size(60.dp, 26.dp)) {
@@ -376,7 +378,7 @@ fun VoiceScreen() {
                 }
             }
             T(
-                spoken.ifBlank { "试试说「昨晚吃火锅花了 128 块 5，用微信」" },
+                spoken.ifBlank { "试试说「微信买咖啡花了十三，备注给小李」" },
                 19,
                 if (spoken.isBlank()) pal.muted else pal.ink,
                 Medium,
@@ -431,7 +433,7 @@ fun VoiceScreen() {
         Gap()
         CTA(if (spoken.isBlank()) "输入文字记账" else "修正文字", secondary = true) {
             cancel()
-            s.prompt("输入一句话记账", spoken, "例如 昨天打车二十元") {
+            s.prompt("输入一句话记账", spoken, "例如 咖啡十二点三八") {
                 spoken = it
                 accept()
             }
@@ -440,6 +442,6 @@ fun VoiceScreen() {
             Gap()
             CTA("核对草稿") { accept() }
         }
-        Hint("每次录音最多 30 秒，不保存音频。识别后请核对时间、账户与金额。")
+        Hint("每次最多 30 秒，不保存音频。草稿里可直接点备注修改，核对后点「完成」才会入账。")
     }
 }

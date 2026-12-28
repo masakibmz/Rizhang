@@ -3,6 +3,7 @@ package app.shizhang.pocketledger
 import kotlin.math.*
 
 internal const val PassRatio = 1.605f
+internal const val SeatCrossing = Motion.tap * 1f / (Motion.tap + Motion.settle)
 
 internal data class StackPose(
     val dx: Float = 0f,
@@ -164,6 +165,21 @@ internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
             face,
             lift,
         )
+    }
+
+    // Cross behind the nearer cards only once the entire pass is clear.
+    fun placeBehind(raised: StackPose, target: StackPose, t: Float): StackPose {
+        val depth = target.depth.roundToInt()
+        var y = raised.y
+        for (d in 0 until depth) {
+            val q = pose(wrap(-d), 0f)
+            val edge = q.y - .5f * full / PassRatio * q.scale *
+                (cos(q.roll) + PassRatio * abs(sin(q.roll)))
+            y = min(y, edge - .5f * full / PassRatio * target.scale - 6f)
+        }
+        val clear = target.copy(y = y, roll = 0f, lift = .5f, face = 1f)
+        return if (t < SeatCrossing) raised.blend(clear, phase(t, 0f, SeatCrossing))
+        else clear.blend(target, phase(t, SeatCrossing, 1f))
     }
 
     fun drag(start: Float, delta: Float): Float {

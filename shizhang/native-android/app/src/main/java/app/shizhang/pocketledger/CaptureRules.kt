@@ -57,6 +57,47 @@ private fun normalize(text: String) =
 
 private fun String.hasAny(vararg words: String) = words.any { contains(it) }
 
+// The editor owns the rate. Parsed amounts stay in the spoken unit until
+// Bill.priced performs the single conversion when the user taps 完成.
+data class CaptureUnit(val code: String = BASE, val rate: Rate? = null) {
+    fun applyTo(row: Bill) = row.copy(currency = code, rate = if (code == BASE) null else rate)
+
+    fun amountText(raw: String): String? {
+        val input = normalize(raw)
+        val tokens = currencyToken.findAll(input).toList()
+        if (tokens.isEmpty()) return input
+        val result = StringBuilder()
+        var at = 0
+        for (token in tokens) {
+            val label = token.value.uppercase()
+            val unit = when (label) {
+                "¥" -> if (code == "JPY") "JPY" else BASE
+                "$" -> if (code in dollarUnits) code else "USD"
+                else -> currencyLabels[label] ?: label
+            }
+            if (unit != code) return null
+            result.append(input, at, token.range.first)
+            val previous = result.lastOrNull { it != ' ' && it != '\t' }
+            val suffix = previous != null && (digit(previous) >= 0 || previous in "十百千万亿")
+            result.append(if (suffix) "元" else "¥")
+            at = token.range.last + 1
+        }
+        return result.append(input, at, input.length).toString()
+    }
+}
+
+private val dollarUnits = setOf("USD", "HKD", "CAD", "AUD", "SGD", "TWD", "NZD")
+private val currencyLabels =
+    unitNames.entries.associate { it.value to it.key } +
+        mapOf("美金" to "USD", "US$" to "USD", "港元" to "HKD", "HK$" to "HKD", "台币" to "TWD",
+            "日币" to "JPY", "日圆" to "JPY", "韩币" to "KRW", "澳币" to "AUD", "新币" to "SGD",
+            "€" to "EUR", "£" to "GBP", "₩" to "KRW", "RMB" to BASE)
+private val currencyToken = Regex(
+    currencyLabels.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } +
+        "|[¥$]|(?<![a-z])(?:" + java.util.Currency.getAvailableCurrencies().joinToString("|") { it.currencyCode } + ")(?![a-z])",
+    RegexOption.IGNORE_CASE,
+)
+
 private const val digits = "零一二三四五六七八九"
 private const val chinese = "[0-9零〇一二两三四五六七八九]"
 private const val numeric = "[0-9零〇一二两三四五六七八九十百千万亿]+"
@@ -276,45 +317,266 @@ private fun suggestedDraft(
     )
 }
 
+// Strip only recognized spans. Keeping the placeholders also prevents two
+// independent numbers on either side of a removed name from being joined.
+private val spokenDate =
+    Regex(
+        """(?<!\d)(?:[12]\d{3}[-/.年])?\d{1,2}月\d{1,2}[日号]?|(?<!\d)[12]\d{3}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)|(?:$numeric)月(?:$numeric)[日号]|(?:周|星期)[一二三四五六日天]"""
+    )
+private val dayWords = Regex("前天|昨天|今天|昨日|昨早|昨晚|前晚|今晚|今早|上午|下午|中午|早上|晚上|凌晨|傍晚|午夜|早晨|清晨")
+private val spokenClock =
+    Regex("($numeric)(?::([0-9]{1,2})(?::([0-9]{2}))?(?![0-9])|点(半|$numeric)?(分|钟)?)")
+private val clockHint =
+    Regex("(?:时间|时刻|凌晨|午夜|早上|上午|中午|下午|傍晚|晚上|早晨|清晨|昨天|今天|昨日|前天|昨早|昨晚|前晚|今晚|今早|[日号])(?:是|在)?[:,]?$")
+private val voiceNumber =
+    Regex(
+        """$numeric(?:[点.:]$numeric)*(?:(?:元钱?|块钱?)(?:$chinese[毛角]$chinese?分?|$chinese{1,2}分?)?|[角毛]$chinese?分?|分)?"""
+    )
+private val quantity =
+    Regex("^(?:[年月日号时个杯瓶份人盒件包张次笔天辆斤套碗双台本岁折公里克位页层钟秒米]|分钟|小时|周|晚|共|点|单|串|支|袋|箱|只|顿|根|桌|家|趟|盘|罐)")
+private val identifiers =
+    Regex("(?:银行卡尾号|尾号|后四位|卡号|订单号?|单号|编号|电话|手机号?|流水号|验证码|取件码)(?:为|是)?[:#]?[0-9零〇一二两三四五六七八九十百千万亿-]+")
+private val shorthandClock = Regex("(?:时间|日期|时刻)(?:为|是)?[:#]?$")
+private val moneyLead =
+    Regex(
+        "(?:(实付(?:款|金额)?|实际支付|合计|总共|总计|原价|优惠|改成|改为|不对|说错了|花费|花|消费|支付|付款|付|用了|支出|收入|收款|收到|到账|入账|赚|退款|退回|金额|刷)(?:了|是|为)?[:,]?(?:人民币|¥)?|人民币|¥)$"
+    )
+private val priceBoundary = Regex("^(?:$|[,。!！、；;？?]|买|付|用|花|支付|消费|实付|原价|优惠|总共|总计|合计|改成|改为|不对|说错了|还是|或者|和|又|加)")
+
+private data class SpokenPrice(val range: IntRange, val cents: Long, val explicit: Boolean)
+
+private fun voicePrices(s: String): List<SpokenPrice>? {
+    val results = mutableListOf<SpokenPrice>()
+    for (hit in voiceNumber.findAll(s)) {
+        val before = s.take(hit.range.first)
+        val after = s.drop(hit.range.last + 1)
+        val value = hit.value
+        val lead = moneyLead.find(before.trimEnd())
+        val cue = lead?.groupValues?.get(1).orEmpty()
+        val unit = value.hasAny("元", "块", "角", "毛", "分")
+        if (
+            shorthandClock.containsMatchIn(before) ||
+                !unit && quantity.containsMatchIn(after) ||
+                value.endsWith("分") && after.startsWith("钟")
+        )
+            continue
+        if (
+            before.endsWith('.') ||
+                after.startsWith('.') && after.length > 1 ||
+                value.count { it in "点.:" } > 1
+        )
+            return null
+        // A numeral within a product name is not, by itself, a transaction.
+        if (
+            lead == null &&
+                !unit &&
+                !value.hasAny(".", "点", ":") &&
+                !priceBoundary.containsMatchIn(after.trimStart()) &&
+                value.length == 1 && !value[0].isDigit()
+        )
+            continue
+        val cents =
+            voiceAmount(value.replace(':', '.').replace("元钱", "元")) ?: return null
+        results.add(
+            SpokenPrice(
+                (lead?.range?.first ?: hit.range.first)..hit.range.last,
+                cents,
+                cue.startsWith("实付") || cue == "改成",
+            )
+        )
+    }
+    return results
+}
+
+private data class VoicePayment(val span: IntRange, val key: String)
+
+private fun voicePayment(text: String, b: Book, lib: JSONObject): VoicePayment? {
+    val aliases =
+        linkedMapOf(
+            "微信支付" to "微信支付",
+            "微信" to "微信支付",
+            "支付宝" to "支付宝",
+            "现金" to "现金",
+            "花呗" to "花呗",
+            "云闪付" to "云闪付",
+            "零钱通" to "微信支付",
+            "零钱" to "微信支付",
+            "余额宝" to "支付宝",
+            "招行" to "招商银行",
+            "建行" to "建设银行",
+            "工行" to "工商银行",
+            "农行" to "农业银行",
+            "中行" to "中国银行",
+            "交行" to "交通银行",
+        )
+    for (bank in lib.strings("bankNames")) {
+        aliases[bank] = bank
+        if (bank.endsWith("银行")) {
+            val short = bank.removeSuffix("银行")
+            if (
+                short.length >= 2 &&
+                    Regex(Regex.escape(short) + "(?:(?:储[蓄存]|借记|信用|贷记)?卡)").containsMatchIn(text)
+            )
+                aliases[short] = bank
+        }
+    }
+    for (key in b.accounts) {
+        for (alias in listOf(key, b.accountName(key), b.wallet.dict(key).str("issuer"))) {
+            if (alias.length >= 2) aliases.putIfAbsent(alias, alias)
+        }
+    }
+    val name = aliases.keys.filter { text.contains(it) }.maxByOrNull { it.length } ?: return null
+    val bank = aliases.getValue(name)
+    val start = text.indexOf(name)
+    val suffix =
+        Regex("^(?:储蓄卡|储存卡|借记卡|信用卡|贷记卡|卡)").find(text.drop(start + name.length))?.value.orEmpty()
+    val type =
+        when (suffix) {
+            "信用卡",
+            "贷记卡" -> 2
+            "",
+            "卡" -> null
+            else -> 1
+        }
+    val existing =
+        b.accounts
+            .filter { key ->
+                val labels = listOf(key, b.accountName(key), b.wallet.dict(key).str("issuer"))
+                (type == null || b.accountType(key) == type) &&
+                    labels.any {
+                        it == name || it == bank || it.startsWith(bank) || it.startsWith(name)
+                    }
+            }
+            .maxByOrNull { key ->
+                if (key == name || b.accountName(key) == name || key == bank) 2 else 1
+            }
+    val canonical = if (type == 2) bank + "信用卡" else bank
+    val method = existing ?: canonical.takeUnless { it in b.removed || name in b.removed }.orEmpty()
+    val prefix = Regex("(?:使用|用了|通过|转入|转到|用|从|刷)$").find(text.take(start))
+    return VoicePayment(
+        (prefix?.range?.first ?: start) until start + name.length + suffix.length,
+        method,
+    )
+}
+
 fun voiceDraft(
     phrase: String,
     b: Book,
     lib: JSONObject,
     ref: LocalDateTime = LocalDateTime.now(),
+    unit: CaptureUnit = CaptureUnit(),
 ): Bill? {
-    val s = normalize(phrase).replace(" ", "")
-    if (s.length !in 1..512 || s.hasAny("美元", "美金", "港币", "日元", "英镑", "欧元", "失败", "没花钱"))
+    if (phrase.length !in 1..512) return null
+    val marker = Regex("""备\s*注[\s:：,，。]*(?:写成|改成|一下|写|是|为)?[\s:：,，。]*""").find(phrase)
+    val explicit = marker?.let { phrase.drop(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
+    val s =
+        (unit.amountText(phrase.take(marker?.range?.first ?: phrase.length)) ?: return null)
+            .replace(Regex("""(?<=$chinese)\s+(?=$chinese)"""), ",")
+            .replace(Regex("""\s+"""), "")
+            .replace("一共", "总共")
+    if (
+        s.isBlank() || Regex("(?:实付|改成|不对|改为|说错了)[,。!！?？:]*$").containsMatchIn(s) ||
+            s.hasAny(
+                "美元",
+                "美金",
+                "港币",
+                "日元",
+                "英镑",
+                "欧元",
+                "失败",
+                "没花钱",
+                "已取消",
+                "未支付",
+                "$",
+                "€",
+                "£",
+            ) ||
+            Regex("USD|EUR|GBP|JPY|HKD", RegexOption.IGNORE_CASE).containsMatchIn(s)
+    )
         return null
-    val num = "$numeric(?:[.点]${chinese}{1,2})?"
-    val pattern =
-        "(?<![0-9.点])$num(?:元|块钱?)(?:${chinese}[角毛]${chinese}分?|${chinese}[毛角]|${chinese}{1,2}分?)?(?![0-9.])"
-    val total = Regex("(?:合计|总共|一共|实付)($pattern)").find(s)?.groupValues?.get(1)
-    val values = Regex(pattern).findAll(s).map { it.value }.toList()
-    if (total == null && values.size > 1) return null
-    val match =
-        total
-            ?: values.firstOrNull()
-            ?: Regex("(?:花了?|消费了?|支付了?|付了?|收入|支出|收到|到账|退款|¥)($num)(?![0-9.点年月日号个])")
-                .find(s)
-                ?.groupValues
-                ?.get(1)
-            ?: Regex("${chinese}[毛角]${chinese}?分?").find(s)?.value
-            ?: if (!s.hasAny("尾号", "订单", "卡号", "电话", "时间"))
-                Regex("$num[。!！]?$").find(s)?.value?.trimEnd('。', '!', '！')
-            else null
-    val cents = voiceAmount(match ?: return null) ?: return null
+    val payment = voicePayment(s, b, lib)
+    var text = if (payment != null) s.replaceRange(payment.span, " ") else s
+    text = text.replace(identifiers, " ").replace(Regex("(?:请)?(?:帮我)?记一笔"), " ")
+    val dates = spokenDate.findAll(text).joinToString(" ") { it.value }
+    text = spokenDate.replace(text, " ")
+    val hasOtherNumber = voiceNumber.findAll(text).take(2).count() > 1
+    var clock: LocalTime? = null
+    text =
+        spokenClock.replace(text) { match ->
+            val (hour, colonMinute, second, pointMinute, suffix) = match.destructured
+            val prefix = text.take(match.range.first).trimEnd()
+            val isColon = colonMinute.isNotEmpty()
+            val after = text.drop(match.range.last + 1)
+            val hinted = moneyLead.containsMatchIn(prefix)
+            val explicitClock =
+                clockHint.containsMatchIn(prefix) ||
+                    (isColon && hasOtherNumber && after.startsWith("买"))
+            val timeOnly = !isColon && (pointMinute.isEmpty() || pointMinute == "半")
+            if (
+                !timeOnly &&
+                    second.isEmpty() &&
+                    (hinted ||
+                        after.startsWith("元") ||
+                        after.startsWith("块") ||
+                        !explicitClock && suffix.isEmpty())
+            )
+                return@replace match.value
+            val h = chineseInt(hour) ?: return@replace match.value
+            val m =
+                when {
+                    isColon -> colonMinute.toLong()
+                    pointMinute == "半" -> 30L
+                    pointMinute.isBlank() -> 0L
+                    else -> chineseInt(pointMinute) ?: return@replace match.value
+                }
+            if (h in 0..23 && m in 0..59 && (second.toIntOrNull() ?: 0) in 0..59) {
+                val pm = prefix.hasAny("下午", "晚上", "昨晚", "前晚", "今晚", "傍晚")
+                val localHour =
+                    when {
+                        h < 12 && pm -> h + 12
+                        h == 12L && prefix.hasAny("凌晨", "午夜") -> 0L
+                        else -> h
+                    }
+                clock = LocalTime.of(localHour.toInt(), m.toInt(), second.toIntOrNull() ?: 0)
+            }
+            " "
+        }
+    val prices = voicePrices(text) ?: return null
+    // Select a single price, or one unambiguous 实付/改成 target. A total
+    // or a second correction is never enough to guess which entry to create.
+    val selected = prices.singleOrNull() ?: prices.singleOrNull { it.explicit } ?: return null
+    for (price in prices.asReversed()) text = text.replaceRange(price.range, " ")
     val kind =
         when {
             s.hasAny("退回", "退款", "退了", "退钱") -> "退款"
             s.hasAny("收入", "收款", "收到", "到账", "工资", "赚了", "奖金", "入账") -> "收入"
             else -> "支出"
         }
-    val without = s.replace(match, "")
-    val note =
-        without
-            .replace(Regex("昨晚|前天|昨天|今天|使用|用了|用?(?:微信支付|微信|支付宝|现金)|花了|消费了|支付了|付款|通过|[，,。]"), "")
-            .ifBlank { s }
-    return suggestedDraft(b, lib, kind, cents, transactionDate(without, ref), note, s)
+    val date = transactionDate("$dates $text", ref)
+    val timestampText =
+        if (clock == null) date
+        else
+            date.take(10) +
+                " " +
+                clock!!.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+    val item =
+        text
+            .replace(dayWords, "")
+            .replace(Regex("不对|说错了"), "")
+            .replace(Regex("[，,。！？!?、;；:¥ ]"), "")
+            .replace(Regex("^(?:我刚才|我用|买了?的?|购买了?|使用|通过|付款|付了|支付了?|花了|消费了|用了?|刷了?|收入|支出|记一笔)+"), "")
+            .replace(Regex("(?:付款|支付了?|付了|花了|消费了|转入|用了|使用|通过|用)$"), "")
+    val draft =
+        suggestedDraft(
+            b,
+            lib,
+            kind,
+            selected.cents,
+            timestampText,
+            item,
+            s,
+        )
+    return unit.applyTo(draft.copy(note = (explicit ?: item).take(160), from = payment?.key ?: draft.from))
 }
 
 fun ocrDraft(
@@ -322,10 +584,12 @@ fun ocrDraft(
     b: Book,
     lib: JSONObject,
     ref: LocalDateTime = LocalDateTime.now(),
+    unit: CaptureUnit = CaptureUnit(),
 ): Bill? {
+    if (raw.length !in 1..20000) return null
     // OCR sometimes removes the space between the calendar date and clock.
     val text =
-        normalize(raw)
+        (unit.amountText(raw) ?: return null)
             .replace(Regex("""([12]\d{3}[-/.年]\d{1,2}[-/.月]\d{1,2}日?)(?=\d{2}:\d{2})"""), "$1 ")
     if (text.length !in 1..20000 || text.hasAny("交易失败", "支付失败", "已取消支付", "交易关闭", "等待付款", "待付款"))
         return null
@@ -425,5 +689,5 @@ fun ocrDraft(
                     .find(text)
                     ?.value ?: labeledDate
             }
-    return suggestedDraft(b, lib, kind, best.second, transactionDate(date, ref), merchant, method)
+    return unit.applyTo(suggestedDraft(b, lib, kind, best.second, transactionDate(date, ref), merchant, method))
 }

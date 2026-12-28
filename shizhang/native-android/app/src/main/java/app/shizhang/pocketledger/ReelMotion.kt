@@ -50,6 +50,10 @@ internal class ReelGlide(from: Float, goal: Float, speed: Float, step: Float) {
             if (along == 0f) it else max(.085f, min(it, 2.8f * distance / along))
         }
     val slope = min(3f, along * time / max(.001f, distance))
+
+    // Same final-frame tolerance as the wallet. Compare to the receipt
+    // grabbed at touch-down, not the fractional position on release.
+    fun landed(t: Float, remaining: Float) = (1f - t) * time <= .010f && abs(remaining) <= .01f
 }
 
 internal fun pageIntent(x: Float, v: Float, width: Float): Int {

@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) state.receive(intent)
+        if (savedInstanceState == null) state.receive(intent, launching = true)
         setContent { RizhangRoot(state) }
     }
 
@@ -52,6 +52,13 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 }
+
+internal fun launchRoute(url: String?, launcher: Boolean, entryOnLaunch: Boolean): String? =
+    when (val link = url?.removeSuffix("/")?.lowercase()) {
+        "shizhang://entry", "shizhang://voice", "shizhang://ocr" -> link.substringAfter("://")
+        null -> if (launcher && entryOnLaunch) "entry" else null
+        else -> null
+    }
 
 class Artwork(private val context: Context) {
     private val bitmaps =
@@ -245,6 +252,17 @@ class RzState(val app: Application) {
 
     private val appearance = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
+    var entryOnLaunch by mutableStateOf(appearance.getBoolean("entryOnLaunch", true))
+        private set
+
+    fun updateEntryOnLaunch(enabled: Boolean) {
+        entryOnLaunch = enabled
+        appearance.edit { putBoolean("entryOnLaunch", enabled) }
+    }
+
+    val entryUnit: String
+        get() = appearance.getString("entryUnit:$active", BASE) ?: BASE
+
     internal fun hintSeen(hint: SwipeHint) = appearance.getBoolean(hint.key, false)
 
     internal fun markHintSeen(hint: SwipeHint) {
@@ -286,10 +304,10 @@ class RzState(val app: Application) {
         }
     }
 
-    fun receive(intent: Intent?) {
-        val link = intent?.dataString?.trimEnd('/')?.lowercase() ?: return
-        if (link in listOf("shizhang://entry", "shizhang://voice", "shizhang://ocr"))
-            pendingRoute = link.substringAfter("://")
+    fun receive(intent: Intent?, launching: Boolean = false) {
+        // The launcher can also deliver a new intent when returning to an existing draft.
+        val launcher = launching && intent?.action == Intent.ACTION_MAIN && stack.isEmpty()
+        pendingRoute = launchRoute(intent?.dataString, launcher, entryOnLaunch) ?: return
     }
 
     fun open(name: String, key: String = "", item: Any? = null) {
@@ -326,7 +344,7 @@ class RzState(val app: Application) {
     ) = open("question", item = Question(title, detail, action, danger, confirm))
 
     fun entry(draft: Draft? = null) {
-        val r = draft ?: Draft(Bill(from = book.suggested("支出", "餐饮", "")))
+        val r = draft ?: Draft(Bill(from = book.suggested("支出", "餐饮", ""), currency = entryUnit))
         open("entry", item = r)
     }
 
@@ -427,6 +445,8 @@ class RzState(val app: Application) {
             if (edit) "修改已保存" else "已记一笔",
             undoable = true,
             after = {
+                if (!edit && item.ref.isBlank() && !item.move)
+                    appearance.edit { putString("entryUnit:$active", item.currency) }
                 closeAll()
                 tab = 0
                 day = LocalDate.parse(item.day)

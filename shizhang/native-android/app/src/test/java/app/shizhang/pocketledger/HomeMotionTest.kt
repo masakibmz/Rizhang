@@ -7,6 +7,37 @@ import org.junit.Test
 
 class HomeMotionTest {
     @Test
+    fun onlyANormalLaunchOpensTheDefaultEditor() {
+        assertEquals("entry", launchRoute(null, launcher = true, entryOnLaunch = true))
+        assertNull(launchRoute(null, launcher = true, entryOnLaunch = false))
+        assertNull(launchRoute(null, launcher = false, entryOnLaunch = true))
+        assertNull(launchRoute("shizhang://entry?amount=5", true, true))
+        for (name in listOf("entry", "ocr", "voice")) {
+            assertEquals(name, launchRoute("shizhang://$name/", true, true))
+            assertEquals(name, launchRoute("shizhang://$name", false, false))
+        }
+    }
+
+    @Test
+    fun receiptFeedbackOnlyAtTheLastFrameOfAChangedSelection() {
+        for (hz in listOf(60, 90, 120)) for (target in listOf(0, 1, 5, 12)) {
+            val glide = ReelGlide(7f, target * 84f, 1600f, 84f)
+            var pending = target != 0
+            var pulses = 0
+            for (frame in 0..hz) {
+                val t = (frame / (hz * glide.time)).coerceAtMost(1f)
+                val pos = mix(7f / 84, target.toFloat(), glideAt(t, glide.slope))
+                if (pending && glide.landed(t, target - pos)) {
+                    assertTrue(abs(target - pos) <= .01f)
+                    pending = false
+                    pulses++
+                }
+            }
+            assertEquals(if (target == 0) 0 else 1, pulses)
+        }
+    }
+
+    @Test
     fun wheelStopsAndReverses() {
         for (hz in listOf(60, 90, 120)) for (n in listOf(1, 2, 7, 60, 500, 12000)) {
             val drag = ReelDrag(84f, n, 0f, true)

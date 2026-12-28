@@ -430,6 +430,12 @@ fun EntryScreen(draft: Draft) {
             } else quoteStatus = if (quote == null) "点此手动设置汇率" else "离线 · 已缓存"
         }
     }
+    // A remembered currency gets a fresh quote. Existing rows and explicit
+    // capture rates keep the value the user already reviewed.
+    LaunchedEffect(Unit) {
+        if (!draft.edit && initial.ref.isEmpty() && currency != BASE && quote == null && request == 0)
+            requestRate(currency)
+    }
     fun rateOptions() {
         s.choose(
             Choice("1 $currency 可兑换多少人民币", listOf("手动输入汇率", "刷新参考汇率")) { action ->
@@ -461,7 +467,7 @@ fun EntryScreen(draft: Draft) {
         s.choose(
             Choice("更多选项", names) { name ->
                 when (name) {
-                    "粘贴截图记账" -> s.open("ocr", "paste")
+                    "粘贴截图记账" -> s.open("ocr", "paste", CaptureUnit(currency, quote))
                     "二级分类" -> selectSub()
                     "账单标记" ->
                         s.choose(
@@ -688,12 +694,18 @@ fun EntryScreen(draft: Draft) {
                                 AmountText(value, size, ink, Heavy, align = TextAlign.End)
                             }
                     }
+                    val canCapture = draft.source.isBlank() && !draft.edit && row.ref.isEmpty()
+                    val fxProgress by animateFloatAsState(
+                        if (currency == BASE) 0f else 1f,
+                        tween(level.ms(Motion.settle)),
+                        label = "外币记账工具",
+                    )
                     Row(
-                        Modifier.fillMaxWidth().height(if (compact) 40.dp else 44.dp),
+                        Modifier.fillMaxWidth().height(44.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.clip(round(14))
+                            Modifier.width(74.dp).clip(round(14))
                                 .hit("选择记账币种") {
                                     s.pickCurrency(currency) { if (it != currency) requestRate(it) }
                                 }
@@ -704,12 +716,23 @@ fun EntryScreen(draft: Draft) {
                             Space(4)
                             Glyph("ChevronDown", 14, pal.tint)
                         }
-                        if (currency == BASE) Spacer(Modifier.weight(1f))
+                        if (canCapture) {
+                            val available = (layout.width - 2 * layout.margin - 74f).coerceAtLeast(88f)
+                            val width = mix(available * .42f, 44f, fxProgress).dp
+                            val capture = CaptureUnit(currency, quote)
+                            Spacer(Modifier.width((available * .16f * (1f - fxProgress)).dp))
+                            Box(Modifier.width(width)) {
+                                OcrScreen(inline = true, capture = capture, compact = currency != BASE)
+                            }
+                            EntryTool("Mic", "语音记账", Modifier.width(width), compact = currency != BASE) {
+                                s.open("voice", item = capture)
+                            }
+                        } else if (currency == BASE) Spacer(Modifier.weight(1f))
                         if (currency != BASE) {
                             val converted =
                                 runCatching { quote?.convert(parseCents(digits) ?: 0L) }.getOrNull()
                             Column(
-                                Modifier.weight(1f).hit("设置汇率") { rateOptions() },
+                                Modifier.weight(1f).graphicsLayer { alpha = fxProgress }.hit("设置汇率") { rateOptions() },
                                 horizontalAlignment = Alignment.End,
                             ) {
                                 AmountText(
@@ -730,14 +753,11 @@ fun EntryScreen(draft: Draft) {
                                 "Pencil",
                                 16,
                                 pal.tint,
-                                Modifier.padding(start = 7.dp).hit { rateOptions() },
+                                Modifier.graphicsLayer { alpha = fxProgress }.padding(start = 4.dp).hit { rateOptions() },
                             )
                         } else if (draft.source.isNotBlank())
                             T("${draft.source} · 请核对后点完成", 13, pal.tint, Medium)
-                        else if (!draft.edit && row.ref.isEmpty()) {
-                            Box(Modifier.weight(2.4f)) { OcrScreen(inline = true) }
-                            EntryTool("Mic", "语音记账", Modifier.weight(2.4f)) { s.open("voice") }
-                        } else T("人民币 · 点左侧切换币种", 13, pal.muted)
+                        else if (!canCapture) T("人民币 · 点左侧切换币种", 13, pal.muted)
                     }
                     if (!ime) {
                         if (row.move)
@@ -872,6 +892,7 @@ internal fun EntryTool(
     icon: String,
     label: String,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     action: () -> Unit,
 ) {
     Row(
@@ -884,9 +905,20 @@ internal fun EntryTool(
         horizontalArrangement = Arrangement.Center,
     ) {
         Glyph(icon, 17, if (icon == "Mic" || icon == "ScanText") pal.tint else pal.muted)
-        Space(5)
-        if (label.length <= 8) FitLabel(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
-        else T(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
+        if (icon == "Mic" || icon == "ScanText") {
+            val ms = motion.ms(Motion.tap)
+            AnimatedVisibility(
+                !compact,
+                enter = expandHorizontally(tween(ms)) + fadeIn(tween(ms)),
+                exit = shrinkHorizontally(tween(ms)) + fadeOut(tween(ms)),
+            ) {
+                FitLabel(label, 14, pal.ink, Medium, Modifier.padding(start = 5.dp))
+            }
+        } else {
+            Space(5)
+            if (label.length <= 8) FitLabel(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
+            else T(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
+        }
     }
 }
 

@@ -256,6 +256,13 @@ fun Pass(
     val name = caption ?: b.accountName(key)
     val kind = card.optInt("type", b.accountType(key))
     val issuer = s.badge(key, card)
+    // Card logos are already padded in the shared iOS catalogue. Draw the
+    // original edge to edge and clip the image itself, including on tilted cards.
+    val logo = remember(issuer, s.library) {
+        val logos = s.library.dict("logos")
+        val asset = logos.str(issuer).ifEmpty { logos.str(standard(issuer)) }
+        if (asset.isBlank()) null else s.art.load("art/$asset.png")?.asImageBitmap()
+    }
     val photo = card.str("cardArtwork")
     val art = card.str("cardDesign")
     val bank =
@@ -323,13 +330,12 @@ fun Pass(
                     .padding(horizontal = pad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (s.library.dict("logos").has(issuer))
-                    Tile(
-                        issuer,
+                if (logo != null) {
+                    val side =
                         if (summary) min(32, (peekHeight * .67f).toInt())
-                        else if (mini || compact) 24 else 32,
-                    )
-                else
+                        else if (mini || compact) 24 else 32
+                    Image(logo, null, Modifier.size(side.dp).clip(RoundedCornerShape(27)))
+                } else
                     Glyph(
                         when (kind) {
                             1 -> "Landmark"

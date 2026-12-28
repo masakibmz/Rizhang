@@ -230,7 +230,10 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
             job =
                 scope.launch {
                     try {
-                        frames(level.ms(Motion.settle)) { returned = it }
+                        val rear = !grid && order.rank(to) > 0 && level.full
+                        frames(level.ms(if (rear) Motion.tap + Motion.settle else Motion.settle)) {
+                            returned = it
+                        }
                         returned = 1f
                         if (s.book !== b || s.busy || s.stack.isNotEmpty()) return@launch
                         if (remove) {
@@ -461,6 +464,8 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                                             dragPose.scale *
                                                 (1f + if (level.full) .04f * lift else 0f),
                                     )
+                                if (releasing && !grid && level.full && order.rank(slot) > 0)
+                                    return@derivedStateOf layout.placeBehind(raised, pose(slot), returned)
                                 val seat = phase(returned, 0f, .82f)
                                 val bounce =
                                     if (level.full)
@@ -477,7 +482,11 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                     val cardWidth = if (isMini) layout.mini else w
                     val rank = layout.wrap(center - slot)
                     val restingZ = if (rank == 0) 10f else 5f - rank
-                    val z = if (dragging) 20f else restingZ
+                    val rear = dragging && !grid && rank > 0
+                    val behind by remember(names, grid) {
+                        derivedStateOf { releasing && (!level.full || returned >= SeatCrossing) }
+                    }
+                    val z = if (dragging && !(rear && behind)) 20f else restingZ
                     val exposed =
                         held >= 0 &&
                             !grid &&
@@ -485,10 +494,8 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                             order.rank(destination) == 0 &&
                             rank == 1 &&
                             !releasing
-                    // When a rear card is lifted or lowered, fade through its true
-                    // layer so the face never pops in front of the cards covering it.
-                    val rear = dragging && !grid && rank > 0
-                    if (rear) {
+                    // The lower layer is needed only while picking up a rear card.
+                    if (rear && !releasing && order.rank(i) > 0 && lift < 1f) {
                         Box(
                             Modifier.align(Alignment.TopCenter)
                                 .zIndex(restingZ)
@@ -497,7 +504,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                                 .clearAndSetSemantics {}
                                 .graphicsLayer {
                                     applyPose(pose(slot))
-                                    alpha = if (releasing) phase(returned, .6f, .8f) else 1f - lift
+                                    alpha = 1f - lift
                                     shape = round(22)
                                     shadowElevation = 4.dp.toPx()
                                     clip = true
@@ -523,11 +530,7 @@ internal fun CardDeck(names: List<String>, front: Int, grid: Boolean, select: (S
                                     if (turn == null) frame.value
                                     else (turn.item as WalletFlight).inDeck(turn, density)
                                 applyPose(p.copy(scale = p.scale * w / max(1f, cardWidth)))
-                                if (dragging && !grid) {
-                                    if (releasing && rank > 0)
-                                        alpha *= 1f - phase(returned, .70f, 1f)
-                                    else if (!releasing && order.rank(i) > 0) alpha *= lift
-                                }
+                                if (dragging && !grid && !releasing && order.rank(i) > 0) alpha *= lift
                                 if (i == front) {
                                     val direction = if (names.size == 2 && front == 1) 1 else -1
                                     translationX += direction * hint.nudge * 9.dp.toPx()

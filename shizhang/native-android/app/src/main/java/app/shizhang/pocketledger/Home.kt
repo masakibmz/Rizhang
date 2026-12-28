@@ -279,7 +279,7 @@ private fun Receipt(
     val art = rz.art
     val grain = remember { art.load("art/grain.png")?.asImageBitmap() }
     val anchors = remember(r.id) { RecordAnchors() }
-    BoxWithConstraints(modifier.hit("账单详情") { click(anchors) }) {
+    BoxWithConstraints(modifier.hit("账单详情", vibrate = false) { click(anchors) }) {
         val h = maxHeight
         val paperWidth = maxWidth
         Box(
@@ -469,19 +469,24 @@ private fun Reel(
     val hint = rememberSwipeHint(SwipeHint.Receipt, rows.size, activePage && !moving)
     val center by remember { derivedStateOf { pos.roundToInt().coerceIn(0, last) } }
     val choose by rememberUpdatedState(select)
-    fun settle(index: Int, speed: Float = 0f) {
+    val currentPage by rememberUpdatedState(activePage)
+    fun settle(index: Int, speed: Float = 0f, origin: Int? = null) {
         glide?.cancel()
         moving = true
         val start = pos
         glide =
             scope.launch {
                 val animation = ReelGlide(start * step, index * step, speed, step)
-                if (level.full && animation.distance > .25f)
-                    frames((animation.time * 1000).toInt()) {
-                        pos = mix(start, index.toFloat(), glideAt(it, animation.slope))
+                var cue = origin != null && origin != index
+                val ms = if (level.full && animation.distance > .25f) (animation.time * 1000).toInt() else 0
+                frames(ms) { t ->
+                    pos = mix(start, index.toFloat(), glideAt(t, animation.slope))
+                    if (cue && animation.landed(t, index - pos)) {
+                        cue = false
+                        if (currentPage && s.foreground && s.stack.isEmpty()) view.pulse()
                     }
+                }
                 pos = index.toFloat()
-                if (start != pos) view.pulse()
                 moving = false
                 choose(index)
             }
@@ -493,6 +498,7 @@ private fun Reel(
                 val down = awaitFirstDown(false)
                 hint.dismiss()
                 val caught = glide?.isActive == true
+                val origin = center
                 glide?.cancel()
                 val drag = ReelDrag(step, rows.size, pos * step, level.full)
                 var lastY = down.position.y
@@ -531,7 +537,7 @@ private fun Reel(
                 }
                 if (active || caught) {
                     val speed = if (cancelled) 0f else drag.release(up)
-                    settle(drag.target(speed), speed)
+                    settle(drag.target(speed), speed, if (cancelled) null else origin)
                 }
             }
         },
@@ -557,7 +563,10 @@ private fun Reel(
                     .then(if (abs(center - i) > 1) Modifier.clearAndSetSemantics {} else Modifier),
                 { abs(pos.coerceIn(0f, last.toFloat()) - i) },
             ) { anchor ->
-                if (center == i && !moving) s.openRecord(rows[i], anchor) else settle(i)
+                if (center == i && !moving) {
+                    view.pulse()
+                    s.openRecord(rows[i], anchor)
+                } else settle(i, origin = center)
             }
         }
         SwipeHintLabel(

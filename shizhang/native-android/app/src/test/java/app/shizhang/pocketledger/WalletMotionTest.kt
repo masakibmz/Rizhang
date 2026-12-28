@@ -6,6 +6,29 @@ import org.junit.Test
 
 class WalletMotionTest {
     @Test
+    fun wholeCardClearsEveryNearerCardBeforeChangingLayers() {
+        for (w in listOf(320f, 375f, 430f)) for (n in listOf(2, 3, 7, 32)) {
+            val s = WalletLayout(w, 380f, n)
+            val lifted = s.pose(0, 0f).copy(y = s.base - 51, lift = 1f, pitch = .12f)
+            for (depth in 1..s.peers) {
+                val target = s.pose(s.wrap(-depth), 0f)
+                val edge = s.placeBehind(lifted, target, SeatCrossing)
+                val bottom = edge.y + s.full * edge.scale / PassRatio / 2
+                for (d in 0 until depth) {
+                    val q = s.pose(s.wrap(-d), 0f)
+                    val top = q.y - s.full * q.scale * (cos(q.roll) / PassRatio + abs(sin(q.roll))) / 2
+                    assertTrue(bottom < top)
+                }
+                for (i in 0..60) {
+                    val pose = s.placeBehind(lifted, target, i / 60f)
+                    assertEquals(1f, pose.alpha, 0f)
+                }
+                assertEquals(target.y, s.placeBehind(lifted, target, 1f).y, .0001f)
+            }
+        }
+    }
+
+    @Test
     fun poses() {
         for (w in 320..440) for (n in 0..35) {
             val stack = WalletLayout(w.toFloat(), 388f, n)
