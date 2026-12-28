@@ -190,6 +190,7 @@ static void budgetPrompt(UIViewController *vc){
         long n=s.length?parseAmount(s):0;
         if(n<0||!commit(@{@"budget":@(n)})){notice(vc,@"没有保存预算",ReadError?:@"请输入有效金额。");return;}
         refreshPage();if([vc isKindOfClass:[LedgerScreen class]])[(LedgerScreen *)vc reload];
+        showResult(n?@"月度预算已保存":@"月度预算已清除");
     });
 }
 #import "TrashSheet.h"
@@ -441,7 +442,7 @@ static char volumeObservation;
        if(i)separator(toggles,16,ty);
        NSString *name=options[i];
        label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
-       if(i==2)label(toggles,box(16,141,w-98,25),@"记账庆祝、存钱进度和触感",13,.06,MUTED,0);
+       if(i==2)label(toggles,box(16,141,w-98,25),@"账单摘要、存钱进度和触感",13,.06,MUTED,0);
        UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
        sw.on=switchValues[i];sw.onTintColor=ORANGE;
        [sw addTarget:self action:i==4?@selector(launchChanged:):@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
@@ -454,7 +455,7 @@ static char volumeObservation;
 - (void)update:(NSDictionary *)patch{
     if(!commit(patch)){notice(self,@"没有保存",ReadError);return;}
     applyMode();self.navigationController.view.tintColor=ORANGE;
-    [self reload];refreshPage();feedback();
+    [self reload];refreshPage();feedback();showResult(@"设置已保存");
 }
 - (void)toggleColors{
     colorsExpanded=!colorsExpanded;[self reload];appear(scroll,colorsExpanded?RZSpaceXS:-RZSpaceXS);feedback();
@@ -464,6 +465,7 @@ static char volumeObservation;
 - (void)hue:(UISlider *)b{[self update:@{@"hue":@((long)round(b.value*360))}];}
 - (void)launchChanged:(UISwitch *)b{
     if(!Demo)[[NSUserDefaults standardUserDefaults] setInteger:!b.on forKey:skipLaunchEntryKey];
+    showResult(b.on?@"下次启动将直接记一笔":@"下次启动将显示账单");
 }
 - (void)toggle:(UISwitch *)b{
     if(b.tag==2||b.tag==3||b.tag==4){
@@ -497,14 +499,14 @@ static char volumeObservation;
 - (void)recoverAccounts{
     choices(self,@"已删除账户",removedAccounts(),@"",YES,^(NSString *key){
         choose(self,F(@"恢复「%@」？",accountDisplay(key)),@[@"恢复账户"],^(NSString *s){
-            if(setAccountRemoved(key,NO)){[self reload];refreshPage();feedback();}
+            if(setAccountRemoved(key,NO)){[self reload];refreshPage();feedback();showResult(@"账户已恢复");}
             else notice(self,@"未能恢复",ReadError);
         });
     });
 }
 - (void)motionChanged:(UISegmentedControl *)s{
     saveMotion(s.selectedSegmentIndex);
-    refreshPage();feedback();
+    refreshPage();feedback();showResult(@"动效已更新");
 }
 - (void)appearance:(UISegmentedControl *)s{
     [self update:@{@"theme":(@[@"auto",@"light",@"dark"])[s.selectedSegmentIndex]}];
@@ -515,7 +517,7 @@ static char volumeObservation;
     if(b.tag==1){budgetPrompt(self);return;}
     NSMutableArray *opts=[accounts() mutableCopy];[opts insertObject:@"最近使用" atIndex:0];
     choices(self,@"默认账户",opts,text(Book[@"account"]).length?Book[@"account"]:@"最近使用",YES,^(NSString *a){
-        if(setDefaultEntryAccount(EQ(a,@"最近使用")?@"":a)){[self reload];refreshPage();feedback();}
+        if(setDefaultEntryAccount(EQ(a,@"最近使用")?@"":a)){[self reload];refreshPage();feedback();showResult(@"默认账户已更新");}
         else notice(self,@"未保存账户",ReadError?:@"账户已变化，请重新选择。");
     });
 }

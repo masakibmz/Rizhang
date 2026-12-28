@@ -259,32 +259,58 @@ static RZStackPose walletMiniPose(RZWalletGrid g,long index,double width){
 }
 static double walletRange(double x,double a,double b){return walletEase((x-a)/(b-a));}
 static double walletMix(double a,double b,double t){return a+(b-a)*t;}
-static const double walletInsertSeconds=.56;
-// New pass enters on the near side of the stack. The existing passes
-// separate a fraction earlier, then bear its weight as it lands.
-static RZStackPose walletInsertAt(RZWalletStack s,long index,long front,double time){
-    RZStackPose p=walletPose(s,index,front,1);
-    if(!p.alpha||time>=walletInsertSeconds)return p;
-    double t=walletClamp(time/walletInsertSeconds);
-    double seat=sin(3.141592653589793*walletRange(t,.63,1));
-    if(index==front){
-        double air=1-walletRange(t,.025,.79);
-        p.alpha=walletRange(t,.018,.195);
-        p.center-=air*lo(s.span*.50,s.band*s.peers+73)-seat*4.2;
-        p.dx+=air*s.span*.096;
-        p.roll-=.098*air-.009*seat;
-        p.pitch=.31*air-.04*seat;p.yaw=.108*air;
-        p.scale*=1-.072*air+.027*sin(3.141592653589793*walletRange(t,.1,.75));
-        p.lift=air*.86;
-    }else{
-        double wait=1-walletRange(t,p.depth==1?.08:0,p.depth==1?.69:p.depth==2?.58:.51);
-        p.center+=wait*s.band+seat*(p.depth==1?2.7:1.4);
-        double prior=walletRestRoll(s,(long)p.depth-1);
-        p.dx=walletMix(p.dx,s.span*.54*sin(prior),wait);
-        p.scale+=s.span/(s.card*1.605)*.043*wait;
-        p.roll=walletMix(p.roll,prior,wait);
-        if(p.depth==1)p.face=wait;
+// One physical timeline for both layouts. The host supplies the measured
+// left preview and the final seat in wallet coordinates.
+static const double walletInsertSeconds=1.24,walletContactSeconds=1.24*.916;
+static const double walletInsertEnd=1.24*.916+.410;
+static RZStackPose walletArrival(RZStackPose source,RZStackPose target,double peak,double middle,double time,int grid){
+    if(time>=walletInsertSeconds)return target;
+    double t=walletClamp(time/walletInsertSeconds),tau=6.283185307179586;
+    double grow=walletRange(t,0,.49),land=walletRange(t,.535,.92);
+    double air=1-walletRange(t,.68,.92),beat=sin(tau*.5*walletRange(t,.916,1));
+    RZStackPose p=target;
+    p.dx=source.dx*(1-grow)+target.dx*land;
+    p.center=source.center+(middle-source.center)*grow+(target.center-middle)*land
+        -8*sin(tau*.5*t)*air+beat*(grid?4:1.45);
+    p.scale=(source.scale+(peak-source.scale)*grow+(target.scale-peak)*land)*(1-beat*(grid?.019:.0015));
+    p.pitch=-.085*sin(tau*t)*air;
+    p.yaw=tau*walletRange(t,.125,.86);
+    p.face=grid&&t>=.5?0:1;p.lift=sin(tau*.5*t)*air;
+    return p;
+}
+static RZStackPose walletPressed(RZStackPose p,double seconds){
+    double u=walletClamp((seconds-.015*p.depth)/.335),q=u*8.7;
+    double y=2.6*exp(-.44*p.depth)*q*exp(1-q)*(1-walletRange(u,.76,1));
+    p.center+=y;p.scale-=y*.0009;
+    return p;
+}
+// Sample the impulse over the area of a real card. In-plane and angular
+// motion depend on the direction to the new card, not an ordinal delay.
+static RZStackPose walletGridImpact(RZStackPose p,RZWalletGrid g,double seconds){
+    if(seconds<0||seconds>=.405)return p;
+    double sx=p.dx-(g.x+g.w*.5-(g.w*2+g.gap+38)*.5),sy=p.center-(g.y+g.h*.5);
+    double col=sx/(g.w+g.gap),row=sy/(g.h+g.gap);
+    double t=seconds-lo(.064,hi(0,(__builtin_sqrt(col*col+row*row)-1)*.030))+.008;
+    if(t<=0||t>=.34)return p;
+    double w=g.w,h=g.h,span=2*w+g.gap;
+    double nearX=sx==0?w/12:sx-w*5./12,nearY=sy==0?h/8:sy-h*3./8;
+    double first=__builtin_sqrt(nearX*nearX+nearY*nearY);
+    double x=0,y=0,z=0,pitch=0,yaw=0,roll=0;
+    for(int j=0;j<4;j++)for(int k=0;k<6;k++){
+        double rx=((k+.5)/6-.5)*w,ry=((j+.5)/4-.5)*h;
+        double dx=sx+rx,dy=sy+ry,d=__builtin_sqrt(dx*dx+dy*dy);
+        double dt=t-(d-first)/hi(3650,13*span);
+        if(dt<=0||d<=0)continue;
+        double damp=exp(-d/(span*1.23)-16.8*dt)*(1-walletRange(t,.214,.339))/24;
+        double lateral=damp*735*sin(34*dt)/34,pressure=damp*1810;
+        x+=dx/d*lateral;y+=dy/d*lateral;
+        z+=pressure*sin(38*dt)/38;
+        pitch+=12*ry*pressure*sin(41*dt)/(41*h*h);
+        yaw-=12*rx*pressure*sin(35*dt)/(35*w*w);
+        roll+=12*(rx*dy-ry*dx)/d*lateral/(w*w+h*h);
     }
+    p.dx+=x;p.center+=y;p.scale*=660/(660-hi(-24,lo(24,z)));
+    p.pitch=hi(-.24,lo(.24,pitch));p.yaw=hi(-.24,lo(.24,yaw));p.roll=hi(-.069,lo(.069,roll));
     return p;
 }
 static int walletDetailPan(CGPoint v,double offset,int duringTurn){
@@ -373,7 +399,17 @@ static double walletFoldBoundary(RZWalletStack s,long depth,double x){
     double y=(-s.card*q.scale*.5-nx*(p.dx-q.dx)-ny*(p.center-q.center))/p.scale;
     return s.card*.5+(y-x*sin(a))/cos(a);
 }
-static const double walletDropRadius=28;
+static const double walletDropRadius=32;
+// Support of the rounded lower edge in the tilted card's projected plane.
+static double walletLowerEdge(CATransform3D m,double h){
+    double edge=0;
+    for(int i=-6;i<=6;i++){
+        double a=i*.2617993877991494;
+        CGPoint p={(i<0?-1:1)*(h*1.605*.5-22)+22*sin(a),h*.5-22+22*cos(a)};
+        edge=hi(edge,walletProject(m,p).y);
+    }
+    return hi(edge,walletProject(m,(CGPoint){22-h*1.605*.5,h*.5}).y);
+}
 static double walletPointDistance2(CGPoint a,CGPoint b,CGPoint p){
     double x=p.x-a.x,y=p.y-a.y,dx=b.x-a.x,dy=b.y-a.y;
     double t=walletClamp((x*dx+y*dy)/hi(.000001,dx*dx+dy*dy));
@@ -412,10 +448,10 @@ static int walletTouchesDrop(CATransform3D m,CGPoint card,double h,CGPoint butto
     }
     return !positive||!negative;
 }
-enum { RZWalletCancel, RZWalletSort, RZWalletAskDelete };
+enum { RZWalletCancel, RZWalletSort, RZWalletRemove };
 static int walletDropAction(int ended,int inside,int visited,int inList){
     if(!ended)return RZWalletCancel;
-    if(inside)return RZWalletAskDelete;
+    if(inside)return RZWalletRemove;
     return !visited&&inList?RZWalletSort:RZWalletCancel;
 }
 #include "WalletBreak.h"

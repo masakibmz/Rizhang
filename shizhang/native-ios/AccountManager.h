@@ -79,7 +79,7 @@
 }
 - (void)changed:(BOOL)reordered{
     [self.owner walletOptionsChanged:reordered];
-    [self reload];feedback();
+    [self reload];feedback();showResult(reordered?@"排序已保存":@"账户设置已保存");
 }
 - (void)toggle:(UISwitch *)sender{
     BOOL saved=sender.tag==2?setDefaultEntryAccount(sender.on?key:@""):

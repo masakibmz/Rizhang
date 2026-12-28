@@ -23,11 +23,11 @@ privacy.write_bytes(plistlib.dumps(manifest))
 icons=brand['icons']
 icon_files=[f'{stem}@{scale}x.png' for stem in icons for scale in (2,3)]
 syslibs={
-    'System':('/usr/lib/libSystem.B.dylib','__Block_object_assign __Block_object_dispose __NSConcreteStackBlock __NSConcreteGlobalBlock ___stack_chk_guard ___stack_chk_fail _memcpy _memset _sin _cos _atan2 _round _floor _fabs _exp ___sincos_stret _bzero _memmove _memcmp _unlink dyld_stub_binder',''),
+    'System':('/usr/lib/libSystem.B.dylib','__Block_object_assign __Block_object_dispose __NSConcreteStackBlock __NSConcreteGlobalBlock ___stack_chk_guard ___stack_chk_fail _memcpy _memset _sin _cos _sqrt _atan2 _round _floor _fabs _exp ___sincos_stret _bzero _memmove _memcmp _unlink dyld_stub_binder',''),
     'objc':('/usr/lib/libobjc.A.dylib','__objc_empty_cache _objc_alloc _objc_alloc_init _objc_autoreleasePoolPop _objc_autoreleasePoolPush _objc_autoreleaseReturnValue _objc_getProperty _objc_msgSend _objc_msgSendSuper2 _objc_release _objc_retain _objc_retainAutoreleasedReturnValue _objc_retainBlock _objc_setProperty_atomic _objc_storeStrong _objc_unsafeClaimAutoreleasedReturnValue _objc_retainAutoreleaseReturnValue _objc_retainAutorelease _objc_autorelease _objc_retainAutoreleaseReturnValue _objc_enumerationMutation _objc_copyWeak _objc_storeWeak _objc_loadWeakRetained _objc_initWeak _objc_destroyWeak _objc_opt_class _objc_opt_isKindOfClass _objc_opt_new _objc_opt_respondsToSelector _objc_opt_self _objc_opt_respondsToSelector _objc_setProperty_nonatomic _objc_setProperty_nonatomic_copy _objc_setProperty_atomic_copy','NSObject'),
     'CoreFoundation':('', '___CFConstantStringClassReference', ''),
     'Foundation':('', '_NSLog _NSClassFromString _NSTemporaryDirectory _NSURLIsExcludedFromBackupKey','NSArray NSBundle NSFileManager NSNumber NSString NSURL NSDictionary NSProcessInfo NSMutableArray NSMutableDictionary NSMutableString NSRunLoop NSJSONSerialization NSData NSDate NSDateFormatter NSLocale NSUUID NSCalendar NSKeyedArchiver NSKeyedUnarchiver NSRegularExpression NSTextCheckingResult NSURLSession NSURLRequest NSHTTPURLResponse NSXMLParser NSMutableData NSSet NSMutableSet NSCharacterSet NSThread NSOperationQueue'),
-    'UIKit':('', '_UIApplicationMain _UIAccessibilityIsReduceMotionEnabled','UIActivityViewController UIPasteboard UIButton UIColor UIFont UIImage UIImageSymbolConfiguration UIImageView UILabel UIResponder UIScreen UIView UIViewController UIVisualEffectView UIWindow UIScrollView UIControl UIGestureRecognizer UIPanGestureRecognizer UIPinchGestureRecognizer UITapGestureRecognizer UILongPressGestureRecognizer UISwitch UISlider UITab UITabBarController UITabBarItem UIBarButtonItem UINavigationController UIButtonConfiguration UIDatePicker UITextField UISegmentedControl UISearchBar UIAlertController UIAlertAction UISelectionFeedbackGenerator UIImpactFeedbackGenerator UINotificationFeedbackGenerator UIBezierPath UIDocumentPickerViewController UIActivityIndicatorView UITableView UITableViewCell'),
+    'UIKit':('', '_UIApplicationMain _UIGraphicsGetCurrentContext _UIAccessibilityIsReduceMotionEnabled','UIActivityViewController UIPasteboard UIButton UIColor UIFont UIImage UIImageSymbolConfiguration UIImageView UILabel UIResponder UIScreen UIView UIViewController UIVisualEffectView UIWindow UIScrollView UIControl UIGestureRecognizer UIPanGestureRecognizer UIPinchGestureRecognizer UITapGestureRecognizer UILongPressGestureRecognizer UISwitch UISlider UITab UITabBarController UITabBarItem UIBarButtonItem UINavigationController UIButtonConfiguration UIDatePicker UITextField UISegmentedControl UISearchBar UIAlertController UIAlertAction UISelectionFeedbackGenerator UIImpactFeedbackGenerator UINotificationFeedbackGenerator UIBezierPath UIDocumentPickerViewController UIActivityIndicatorView UITableView UITableViewCell'),
     'z':('/usr/lib/libz.1.dylib','_inflate _inflateEnd _inflateInit2_ _zlibVersion _crc32 _compressBound _compress2 _uncompress',''),
     'QuartzCore':('', '_CACurrentMediaTime _kCATransitionPush _kCATransitionFade _kCATransitionFromTop _kCATransitionFromBottom', 'CATransition CALayer CAShapeLayer CAGradientLayer CADisplayLink'),
     'UniformTypeIdentifiers':('', '', 'UTType'),
@@ -35,7 +35,7 @@ syslibs={
         'CKFetchRecordZoneChangesConfiguration CKFetchRecordZoneChangesOperation CKModifyRecordsOperation'),
     'Speech':('', '', 'SFSpeechRecognizer SFSpeechAudioBufferRecognitionRequest SFSpeechRecognitionTask SFSpeechRecognitionResult SFTranscription'),
     'Vision':('', '', 'VNRecognizeTextRequest VNImageRequestHandler VNRecognizedTextObservation VNRecognizedText'),
-    'CoreGraphics':('', '_CGImageGetWidth _CGImageGetHeight', ''),
+    'CoreGraphics':('', '_CGImageGetWidth _CGImageGetHeight _CGColorSpaceCreateDeviceRGB _CGColorSpaceRelease _CGBitmapContextCreate _CGContextDrawImage _CGContextRelease _CGContextSaveGState _CGContextRestoreGState _CGContextSetRGBFillColor _CGContextFillRect', ''),
     'PhotosUI':('', '', 'PHPickerFilter PHPickerViewController PHPickerConfiguration'),
     'AVFAudio':('', '_AVAudioSessionCategoryAmbient _AVAudioSessionCategoryRecord _AVAudioSessionRouteChangeNotification '
         '_AVAudioSessionInterruptionNotification _AVAudioSessionInterruptionTypeKey '
@@ -136,7 +136,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.43',CFBundleVersion='60',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.44',CFBundleVersion='61',
     NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
     NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
     CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],

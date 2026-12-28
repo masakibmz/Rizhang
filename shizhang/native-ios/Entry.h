@@ -1,6 +1,6 @@
 #pragma once
 #import "Kit.h"
-#import "Celebration.h"
+#import "CelebrationMotion.h"
 typedef void (^Choice)(NSString *);
 static void choose(UIViewController *vc,NSString *title,NSArray *options,Choice action){
     UIAlertController *picker=[UIAlertController alertControllerWithTitle:title message:nil preferredStyle:0];
@@ -26,18 +26,18 @@ static void dismissToRoot(void){
 @interface RZSaveBanner:UIView{
  @public NSDictionary *before,*after;
     NSString *previousDay;
-    RZCelebration *celebration;
+    BOOL removal;
     __weak LedgerScreen *context;
     double deadline;
 }
 - (void)expire;
 @end
 static RZSaveBanner *saveConfirmation;
+static void showResult(NSString *message);
 @implementation RZSaveBanner
 - (void)expire{
     if(saveConfirmation!=self)return;
     saveConfirmation=nil;before=after=nil;self.userInteractionEnabled=NO;
-    [celebration stop];celebration=nil;
     rzAnimate(fadeTime(),0,^{self.alpha=0;},^(BOOL ok){[self removeFromSuperview];});
 }
 - (void)undo{
@@ -45,35 +45,66 @@ static RZSaveBanner *saveConfirmation;
     LedgerScreen *page=context;
     if(CACurrentMediaTime()>deadline||after!=Book||!self.window||
        Tabs.presentedViewController!=page.navigationController||page.presentedViewController){
-        [self expire];return;
+        [self expire];showResult(@"未撤销，账本已变化或操作已超时");return;
     }
     if(!undoSavedEntry(before,after)){notice(page?:Tabs,@"未能撤销",ReadError?:@"原记录仍已保存。");return;}
-    Day=previousDay;lastSavedRecord=nil;
+    if(!removal){Day=previousDay;lastSavedRecord=nil;}
     [self expire];[page reload];refreshPage();if(saveFeedbackEnabled())feedback();
+    showResult(removal?@"账户已恢复":@"已撤销");
 }
 @end
-static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,LedgerScreen *page,NSString *action){
-    [saveConfirmation expire];
-    if(saved!=Book||!Tabs.view.window||Tabs.presentedViewController!=page.navigationController||page.presentedViewController||
-        (!page&&Tabs.selectedIndex!=RZDayTab&&Tabs.selectedIndex!=RZWalletTab))return;
+// A single non-modal result row leaves the wallet and keypad visible.
+// Only its trailing button can undo. Amounts follow the ledger privacy switch.
+static void presentResult(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,
+                          LedgerScreen *page,NSString *action,NSDictionary *row){
+    if(!Tabs.view.window)return;
+    if(prior&&(saved!=Book||Tabs.presentedViewController!=page.navigationController||page.presentedViewController))return;
     UIView *host=page?page.view:Tabs.view;
-    double bottom=page?H(host)-hi(8,host.safeAreaInsets.bottom):[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
-    if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
-    double w=118;
-    RZSaveBanner *pill=[[RZSaveBanner alloc]initWithFrame:box((W(host)-w)*.5,bottom-61,w,44)];
+    if(!prior){
+        UIViewController *top=Tabs;
+        while(top.presentedViewController)top=top.presentedViewController;
+        host=top.view;
+        if(saveConfirmation&&saveConfirmation->before&&saveConfirmation->after==Book&&saveConfirmation.superview==host)return;
+    }
+    [saveConfirmation expire];
+    double bottom=H(host)-hi(8,host.safeAreaInsets.bottom);
+    if(host==Tabs.view){
+        bottom=[Tabs.tabBar convertPoint:(CGPoint){0,0} toView:host].y;
+        if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
+    }
+    BOOL details=row&&saveFeedbackEnabled();
+    double w=lo(436,W(host)-32),h=details?64:52;
+    RZSaveBanner *pill=[[RZSaveBanner alloc]initWithFrame:box((W(host)-w)*.5,bottom-h-10,w,h)];
     saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;pill->context=page;
-    pill->deadline=CACurrentMediaTime()+5;
-    pill.backgroundColor=rgb(isNight()?0xECF1FB:0x20283A);roundView(pill,RZRadiusCard);
-    roundedShadow(pill,RZRadiusCard,RZOverlayShadow.blur,RZOverlayShadow.dy,RZOverlayShadow.day);[host addSubview:pill];
-    UIColor *ink=isNight()?rgb(0x142038):WHITE;
-    glyph(pill,box(9,0,25,44),@"arrow.uturn.backward",14,ink);
-    UIButton *b=tap(pill,pill.bounds,action,pill,@selector(undo),0);
-    label(b,box(32,0,w-40,44),action,15,.34,ink,1);
-    [pill performSelector:@selector(expire) withObject:nil afterDelay:5];
-    if(!title.length||!saveFeedbackEnabled()||motionLevel()==RZMotionOff)return;
-    RZCelebration *effect=[[RZCelebration alloc]initWithFrame:host.bounds];
-    pill->celebration=effect;[host addSubview:effect];
-    [effect start:EQ(title,@"已记一笔")?@"又记了一笔！":title];
+    pill->removal=prior&&![arrayOrEmpty(prior[@"removedAccounts"]) isEqual:arrayOrEmpty(saved[@"removedAccounts"])];
+    double lifetime=prior?5:1.85;pill->deadline=CACurrentMediaTime()+lifetime;
+    pill.backgroundColor=PAPER;roundView(pill,18);
+    roundedShadow(pill,18,RZOverlayShadow.blur,RZOverlayShadow.dy,RZOverlayShadow.day);
+    [host addSubview:pill];
+    double right=prior?76:16;
+    if(details){
+        NSString *key=categoryOf(row),*amount=money(CENTS(row));
+        tile(pill,13,13,38,key);
+        NSString *sign=Hidden||moveRow(row)?@"":plusRow(row)?@"+":@"−";
+        NSString *main=F(@"%@  %@%@",displayRowLabel(row),sign,amount);
+        amountLabel(pill,box(62,7,w-62-right,26),main,16,RZSemibold,INK,0);
+        NSString *result=EQ(title,@"修改已保存")?@"已修改":F(@"已记%@",row[@"type"]);
+        label(pill,box(62,32,w-62-right,22),F(@"%@ · %@",result,rowAccounts(row)),13,RZRegular,MUTED,0);
+    }else label(pill,box(16,0,w-16-right,h),title.length?title:@"已保存",15,RZMedium,INK,prior?0:1);
+    if(prior){
+        block(pill,box(w-69,(h-24)*.5,.5,24),hairlineColor(),0);
+        UIButton *b=button(pill,box(w-68,0,66,h),@"撤销",ORANGE,15,pill,@selector(undo),0);
+        b.accessibilityLabel=action;
+    }else pill.userInteractionEnabled=NO;
+    if(easeOn()){pill.alpha=0;pill.transform=transform(0,1,0,9);
+        rzAnimate(MotionSpec.focus,0,^{pill.alpha=1;pill.transform=transform(0,1,0,0);},nil);}
+    [pill performSelector:@selector(expire) withObject:nil afterDelay:lifetime];
+}
+static void showResult(NSString *message){
+    if(message.length&&!Demo)presentResult(message,nil,nil,nil,nil,nil,nil);
+}
+static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionary *saved,NSString *day,LedgerScreen *page,NSString *action){
+    presentResult(title,prior,saved,day,page,action,nil);
 }
 #import "EntryLayout.h"
 #import "EntryDraft.h"
@@ -732,7 +763,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;
     refreshPage();
     [Tabs dismissViewControllerAnimated:easeOn() completion:^{
-        [Tabs setNeedsStatusBarAppearanceUpdate];showSaveConfirmation(message,priorBook,savedBook,undoDay,nil,@"撤销上笔");
+        [Tabs setNeedsStatusBarAppearanceUpdate];presentResult(message,priorBook,savedBook,undoDay,nil,@"撤销上笔",saving);
     }];
 }
 @end

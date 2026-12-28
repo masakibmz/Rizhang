@@ -63,6 +63,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
 @interface RZAccount:LedgerScreen{
  @public NSString *original;long initialKind;
  Choice callback;
+ UIView *previewCard;
+ void (^prepareArrival)(UIView *,UIView *);
  UITextField *nameField,*amountField;
  NSString *issuer,*currency;
  id draftCover;
@@ -332,7 +334,7 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  NSDictionary *draft=[self spec];
  id cover=draftCover;
  NSString *account=original?:nameField.text;
- UIView *face=passArtwork(card,box(12,12,w*.345,75),draft,account,cover,w*.345);
+ UIView *face=passArtwork(card,box(12,12,w*.345,75),draft,account,cover,w*.345);previewCard=face;
  tile(face,8,7,22,issuer.length?issuer:@"银行卡");
  if(kind==1||kind==2)picture(face,box(10,37,18,14),[UIImage imageNamed:@"chip"],0);
  label(face,box(W(face)-49,6,42,22),currency,12,.46,passInk(draft,account,cover),2);
@@ -458,8 +460,13 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
     if(key)discardNewPhoto(key);
     notice(self,@"未保存",ReadError?:@"请核对余额和账户状态。");return;
  }
- saving=YES;impact();Choice fn=callback;
- [self dismissViewControllerAnimated:easeOn() completion:^{if(fn)fn(uid);refreshPage();}];
+ saving=YES;Choice fn=callback;
+ BOOL arrival=!original&&prepareArrival&&easeOn()&&previewCard.window;
+ if(arrival)prepareArrival(previewCard,self.navigationController.view);else impact();
+ [self dismissViewControllerAnimated:!arrival&&easeOn() completion:^{
+    if(fn)fn(uid);refreshPage();
+    if(!arrival)showResult(self->original?@"账户已保存":@"账户已添加");
+ }];
 }
 @end
 static void newAccountOfKind(UIViewController *vc,long kind,Choice cb){

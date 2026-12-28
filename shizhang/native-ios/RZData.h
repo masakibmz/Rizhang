@@ -239,6 +239,10 @@ static BOOL configureAccount(NSString *name,NSDictionary *info,NSString *amount)
         config[@"statement"]=[rule copy];
     }
     if(since.length)config[@"worthSince"]=since;
+    if(![allAccountKeys() containsObject:name]){
+        NSMutableArray *order=[allAccountKeys() mutableCopy];[order insertObject:name atIndex:0];
+        patch[@"cardOrder"]=order;
+    }
     wallet[name]=[config copy];
     patch[@"wallet"]=wallet;patch[field]=bases;return commit(patch);
 }

@@ -24,6 +24,11 @@ static long budgetSpent(NSArray *rows){
 // write invalidates the token. Revisions continue forwards on disk.
 static BOOL undoSavedEntry(NSDictionary *before,NSDictionary *after){
     if(!before||!after||after!=Book||N(before[@"revision"])+1!=N(after[@"revision"]))return NO;
+    // Removing an account never touches rows. Restore the preference, plan
+    // state and membership in the same revision-guarded undo transaction.
+    if(![arrayOrEmpty(before[@"removedAccounts"]) isEqual:arrayOrEmpty(after[@"removedAccounts"])])
+        return commit(@{@"removedAccounts":arrayOrEmpty(before[@"removedAccounts"]),
+            @"account":text(before[@"account"]),@"savingPlans":arrayOrEmpty(before[@"savingPlans"])});
     if(after[@"savingJournal"]!=before[@"savingJournal"]){
         return commit(@{@"savingJournal":arrayOrEmpty(before[@"savingJournal"]),@"savingPlans":arrayOrEmpty(before[@"savingPlans"])});
     }

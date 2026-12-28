@@ -69,6 +69,12 @@ static int checkWalletPreferences(void){
     TEST(automaticRule(accountInfo(card)[@"statement"])&&automaticCredit(creditStatementOn(card,todayKey)));
     TEST(N(accountInfo(card)[@"creditLimit"])==320000&&N(creditStatement(card)[@"remaining"])==8);
     TEST(EQ(defaultEntryAccount(),bank)&&netWorth().net==98448);
+    NSDictionary *beforeRemoval=Book;
+    TEST(setAccountRemoved(bank,YES)&&accountRemoved(bank)&&!defaultEntryAccount());
+    NSDictionary *afterRemoval=Book;
+    TEST([beforeRemoval[@"rows"] isEqual:ROWS]&&undoSavedEntry(beforeRemoval,afterRemoval));
+    TEST(!accountRemoved(bank)&&EQ(defaultEntryAccount(),bank)&&[accounts() isEqual:orderBefore]);
+    TEST(!undoSavedEntry(beforeRemoval,afterRemoval)&&netWorth().net==98448);
     for(NSString *key in accounts())TEST(setWalletFlag(key,@"hiddenCards",YES));
     TEST(!visibleWalletAccounts().count&&accounts().count&&setWalletFlag(cash,@"hiddenCards",NO));
     TEST(EQ(visibleWalletAccounts().firstObject,cash));

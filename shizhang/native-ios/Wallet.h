@@ -22,13 +22,61 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 @end
 @implementation RZPass
 @end
-@interface RZFragment:UIView {
+// The bitmap and grain samples are held only during the committed removal.
+@interface RZWalletDust:UIView {
 @public
-    RZShard flight;
-    CGPoint start;
+    UIImage *face;
+    NSMutableData *samples,*seeds;
+    double progress,cardWidth,cardHeight;
+}
+- (BOOL)prepare:(UIImage *)image;
+@end
+@implementation RZWalletDust
+- (BOOL)prepare:(UIImage *)image{
+    if(!image.CGImage)return NO;
+    face=image;cardWidth=image.size.width;cardHeight=image.size.height;
+    self.opaque=NO;self.userInteractionEnabled=NO;
+    samples=[NSMutableData dataWithLength:RZDustCount*4];
+    seeds=[NSMutableData dataWithLength:RZDustCount*sizeof(RZGrain)];
+    CGColorSpaceRef rgbSpace=CGColorSpaceCreateDeviceRGB();
+    if(!rgbSpace)return NO;
+    CGContextRef bitmap=CGBitmapContextCreate(samples.mutableBytes,RZDustColumns,RZDustRows,8,
+        RZDustColumns*4,rgbSpace,0x4001);
+    CGColorSpaceRelease(rgbSpace);if(!bitmap)return NO;
+    CGContextDrawImage(bitmap,box(0,0,RZDustColumns,RZDustRows),image.CGImage);
+    CGContextRelease(bitmap);
+    RZGrain *grains=seeds.mutableBytes;
+    for(int i=0;i<RZDustCount;i++)grains[i]=walletGrain(i,cardWidth);
+    return YES;
+}
+- (void)drawRect:(CGRect)rect{
+    CGContextRef ctx=UIGraphicsGetCurrentContext();if(!ctx||!face)return;
+    double w=cardWidth,h=cardHeight,pad=(W(self)-w)*.5,t=progress;
+    if(t<.62){
+        CGContextSaveGState(ctx);
+        UIBezierPath *cut=[UIBezierPath bezierPath];
+        [cut moveToPoint:(CGPoint){pad,pad}];[cut addLineToPoint:(CGPoint){pad+w,pad}];
+        for(int i=RZDustColumns;i>=0;i--){
+            double x=w*i/RZDustColumns;
+            double y=h*walletClamp(1-t/.54+walletDustEdge(x-w*.5)+.028);
+            [cut addLineToPoint:(CGPoint){pad+x,pad+y}];
+        }
+        [cut closePath];[cut addClip];[face drawInRect:box(pad,pad,w,h)];CGContextRestoreGState(ctx);
+    }
+    const unsigned char *rgba=samples.bytes;
+    const RZGrain *grains=seeds.bytes;
+    for(int i=0;i<RZDustCount;i++){
+        RZGrain g=grains[i];double f=(t-g.delay)/g.life;
+        const unsigned char *color=rgba+i*4;
+        if(f<=0||f>=1||color[3]<32)continue;
+        double x=pad+w*((i%RZDustColumns+.5)/RZDustColumns)+g.dx*f*(1-.24*f);
+        double y=pad+h*((i/RZDustColumns+.5)/RZDustRows)+g.dy*f+156*f*f;
+        double side=g.size*(1-.92*f*f);
+        CGContextSetRGBFillColor(ctx,color[0]/255.,color[1]/255.,color[2]/255.,walletClamp(1.48-f*1.54)*color[3]/255.);
+        CGContextFillRect(ctx,box(x-side*.5,y-side*.5,side,side));
+    }
 }
 @end
-@implementation RZFragment @end
 // The plane spans the entire scroll view, with no mask or background.
 // Empty space passes touches through to the controls below the plane.
 @interface RZCardPlane:UIView
@@ -62,14 +110,23 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     CGPoint touchStart;
     CADisplayLink *deckClock;
     CADisplayLink *insertClock;
-    double insertStart;
+    double insertStart,oldGridOffset;
+    BOOL insertLanded;
+    UIView *insertStage,*editorLayer,*insertPreview;
+    RZStackPose insertSource;
+    RZPass *incoming;
+    NSArray *oldNames;
+    long oldFront;
+    RZWalletStack oldStack;
     RZWalletGlide deckGlide;
     double deckPosition,deckStart;
     long warmSerial;
     long front,grabbed,pendingSeat;
     BOOL deckMoving,landingPending,overTrash,dragFolded,visitedTrash;
     UILabel *accountCount;
-    UILabel *trashTitle;
+    UILabel *trashTitle,*trashDetail;
+    double liftClearance;
+    BOOL trayArmed;
     BOOL horizontal;
     UIView *turnStage,*shadeLayer,*curtain;
     RZPass *turnCard;
@@ -85,13 +142,17 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     RZPass *departing;
     CADisplayLink *removalClock;
     BOOL removalImpact;
-    CGPoint park,fracture;
-    UIView *debris;
-    double departureTime,departureScale;
+    RZWalletDust *debris;
+    NSDictionary *beforeRemoval,*afterRemoval;
+    double departureTime;
 }
 - (BOOL)refreshClosingDate:(NSString *)date;
 - (void)stopDeck;
 - (void)stopInsertion;
+- (void)position:(RZPass *)b compact:(BOOL)compact inspecting:(BOOL)on;
+- (void)orderStack;
+- (void)prepareBack:(RZPass *)card;
+- (void)renderPass:(RZPass *)b pose:(RZStackPose)p mini:(double)mini back:(BOOL)back;
 - (void)paintInsertion:(double)elapsed;
 - (void)focusAccount:(long)index velocity:(double)speed;
 - (void)cancelHold;
@@ -223,7 +284,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(opened&&![names containsObject:opened])opened=nil;
     BOOL insert=added&&[names containsObject:added];
     if(insert){focused=added;opened=nil;scrollY=0;}
-    if(names.count<2||insert)expanded=NO;
+    if(names.count<2)expanded=NO;
     added=nil;
     double w=width-38;
     cardH=w/1.605;
@@ -272,44 +333,101 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
     if(opened)[self drawInfo];
     [self arrange:NO];
-    if(insert&&easeOn()&&self.view.window){
-        [HapticsManager prepareLanding];
-        settling=YES;[self paintInsertion:0];insertStart=CACurrentMediaTime();
+    if(insert&&easeOn()&&self.view.window&&insertStage){
+        incoming=passes[front];[self prepareBack:incoming];
+        for(RZPass *peer in passes)if(peer!=incoming){
+            NSUInteger i=[oldNames indexOfObject:peer.key];
+            if(i<oldNames.count){
+                peer->origin=expanded?walletMiniPose(grid,i,width):walletPose(oldStack,i,oldFront,1);
+                if(expanded)peer->origin.center-=oldGridOffset;
+            }else{peer->origin=peer->pose;peer->origin.alpha=0;}
+        }
+        [insertStage addSubview:incoming];[incoming addSubview:insertPreview];
+        insertPreview.frame=incoming.bounds;
+        [HapticsManager prepareLanding];insertLanded=NO;settling=YES;
+        scroll.scrollEnabled=NO;[self paintInsertion:0];insertStart=CACurrentMediaTime();
         insertClock=motionClock(self,@selector(advanceInsertion:));
+    }else if(insertStage){
+        [insertStage removeFromSuperview];insertStage=editorLayer=insertPreview=nil;oldNames=nil;
     }
 }
 - (void)paintInsertion:(double)elapsed{
-    for(long depth=0;depth<=stack.peers;depth++){
-        long i=walletSeat(stack,front,depth);
-        [self renderPass:passes[i] pose:walletInsertAt(stack,i,front,elapsed) mini:0 back:NO];
+    if(!incoming)return;
+    double t=walletClamp(elapsed/walletInsertSeconds),dt=elapsed-walletContactSeconds;
+    RZStackPose target=expanded?walletMiniPose(grid,front,width):walletPose(stack,front,front,1);
+    RZStackPose p=walletArrival(insertSource,target,(width-18)/(width-38),height*(expanded?.405:.434),elapsed,expanded);
+    editorLayer.alpha=1-walletRange(t,.08,.52);
+    if(t>=.53&&editorLayer){[editorLayer removeFromSuperview];editorLayer=nil;}
+    [self renderPass:incoming pose:p mini:expanded&&t>=.5?1:0 back:cos(p.yaw)<0];
+    insertPreview.alpha=1-walletRange(t,.10,.30);
+    for(RZPass *peer in passes){
+        if(peer==incoming)continue;
+        RZStackPose end=expanded?walletMiniPose(grid,peer.tag,width):walletPose(stack,peer.tag,front,1);
+        RZStackPose old=peer->origin;
+        if(!old.alpha&&!end.alpha)continue;
+        if(expanded&&old.center>height+cardH&&end.center>height+cardH)continue;
+        double wait=expanded?.27+.028*lo(7,peer.tag):.37+.035*hi(0,4-end.depth);
+        double u=walletRange(elapsed,wait,wait+(expanded?.45:.476));
+        RZStackPose pose=u>=1?end:walletBlend(old,end,u);
+        if(dt>=0&&end.alpha)pose=expanded?walletGridImpact(end,grid,dt):walletPressed(end,dt);
+        [self renderPass:peer pose:pose mini:expanded?1:0 back:NO];
     }
 }
 - (void)stopInsertion{
     if(!insertClock)return;
-    [insertClock invalidate];insertClock=nil;settling=NO;
+    [insertClock invalidate];insertClock=nil;
+    if(incoming&&[passes containsObject:incoming]){
+        [insertPreview removeFromSuperview];[pile addSubview:incoming];
+        [self position:incoming compact:expanded inspecting:NO];
+        if(expanded)[pile bringSubviewToFront:overviewBar];else [self orderStack];
+    }
+    [insertStage removeFromSuperview];insertStage=editorLayer=insertPreview=nil;
+    incoming=nil;oldNames=nil;settling=NO;scroll.scrollEnabled=expanded||names.count<2;
 }
 - (void)advanceInsertion:(CADisplayLink *)clock{
     if(clock!=insertClock)return;
     double elapsed=clock.targetTimestamp-insertStart;
-    if(!self.view.window||!easeOn())elapsed=walletInsertSeconds;
-    if(elapsed>=walletInsertSeconds&&self.view.window)cardLanded();
+    if(!self.view.window||!easeOn()||!cueForeground)elapsed=walletInsertEnd;
+    if(!insertLanded&&elapsed>=walletContactSeconds){
+        insertLanded=YES;
+        if(self.view.window&&cueForeground)cardLanded();
+    }
     [self paintInsertion:elapsed];
-    if(elapsed>=walletInsertSeconds){
-        [self stopInsertion];[self queueCards:.1];
+    if(elapsed>=walletInsertEnd){
+        [self stopInsertion];[self queueCards:.08];
+        if(self.view.window&&cueForeground)showResult(F(@"已添加%@",accountDisplay(focused)));
     }
 }
 - (void)hide{
     scrollY=scroll.contentOffset.y;
     if(!setAmountsHidden(!Hidden)){notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;}
-    [self reload];
+    [self reload];showResult(Hidden?@"金额已隐藏":@"金额已显示");
 }
 - (void)newAccount{
     if(held||settling||opened||self.presentedViewController)return;
-    feedback();
-    editFunds(self,nil,^(NSString *a){
-       if(!moveWalletAccount(a,0))notice(self,@"账户已保存",@"未能调整卡片顺序，请稍后重试。");
-       self->added=a;
-    });
+    [saveConfirmation expire];feedback();
+    RZAccount *editor=[RZAccount new];__weak LedgerWallet *weak=self;
+    editor->prepareArrival=^(UIView *preview,UIView *sheet){
+        LedgerWallet *w=weak;if(!w||!w.view.window)return;
+        w->generation=Generation;
+        w->oldNames=[w->names copy];w->oldFront=w->front;w->oldStack=w->stack;
+        w->oldGridOffset=w->scroll.contentOffset.y;
+        CGPoint point=[preview convertPoint:(CGPoint){W(preview)*.5,H(preview)*.5} toView:w.view];
+        double bar=w->scroll.frame.origin.y;
+        w->insertSource=(RZStackPose){point.x-w->width*.5,point.y-bar,W(preview)/(w->width-38),0,0,0,1,0,1,0};
+        UIView *thumb=[preview snapshotViewAfterScreenUpdates:YES];preview.hidden=YES;
+        UIView *image=[sheet snapshotViewAfterScreenUpdates:YES];preview.hidden=NO;
+        CGPoint base=[w.view convertPoint:(CGPoint){0,bar} toView:AppWindow];
+        w->insertStage=block(AppWindow,box(base.x,base.y,w->width,w->height),CLEAR,0);
+        w->editorLayer=block(w->insertStage,box(0,-bar,w->width,H(w.view)),alpha(semantic(RZScrim),.23),0);
+        if(image){
+            CGPoint at=[sheet convertPoint:(CGPoint){0,0} toView:w->editorLayer];
+            image.frame=box(at.x,at.y,W(sheet),H(sheet));[w->editorLayer addSubview:image];
+        }
+        w->insertPreview=thumb?:block(nil,preview.bounds,CLEAR,0);
+    };
+    editor->callback=^(NSString *key){LedgerWallet *w=weak;if(w)w->added=key;};
+    showSheet(self,editor);
 }
 - (void)repay{if(opened&&!turnStage)openCycleRepayment(self,opened,creditStatement(opened));}
 - (void)goals{openGoals(self);}
@@ -611,7 +729,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(held||settling||opened||names.count<2)return;
     expanded=!expanded;
     scrollY=expanded?walletGridOffset(grid,front,height,bottom):0;
-    [self arrange:YES];feedback();
+    [self arrange:YES];feedback();showResult(expanded?@"已展开全部卡片":@"已收起卡片");
 }
 // The selected pass stays in the same plane, under the original recognizer.
 // Only the detail panel changes parents, and only at transition boundaries.
@@ -669,6 +787,16 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     turnDuration=hi(.105,fabs(turnGoal-turnInitial)*(on?walletOpenSeconds:walletCloseSeconds));
     if(!turnClock)turnClock=motionClock(self,@selector(stepTurn:));
 }
+- (void)prepareBack:(RZPass *)card{
+    if(card.backFace)return;
+    UIView *reverse=block(card,card.bounds,material(accountInfo(card.key),card.key),RZRadiusCard);
+    reverse.layer.allowsEdgeAntialiasing=YES;
+    card.backFace=reverse;reverse.userInteractionEnabled=NO;reverse.clipsToBounds=YES;
+    gradient(reverse,alpha(semantic(RZScrim),.12),alpha(semantic(RZScrim),.58),22);
+    block(reverse,box(0,cardH*.12,W(card),cardH*.22),rgb(0x161820),0);
+    block(reverse,box(W(card)*.10,cardH*.43,W(card)*.8,cardH*.16),alpha(WHITE,.82),3);
+    reverse.hidden=YES;
+}
 - (void)prepareTurn:(RZPass *)card opening:(BOOL)opening{
     [self stopDeck];
     if(opening){
@@ -686,15 +814,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     turnOffset=scroll.contentOffset.y;turningGrid=expanded&&passes.count>1;
     turnSource=card->pose;turnSource.center-=turnOffset;
     turnCard=card;
-    if(!card.backFace){
-        UIView *reverse=block(card,card.bounds,material(accountInfo(card.key),card.key),RZRadiusCard);
-        reverse.layer.allowsEdgeAntialiasing=YES;
-        card.backFace=reverse;reverse.userInteractionEnabled=NO;reverse.clipsToBounds=YES;
-        gradient(reverse,alpha(semantic(RZScrim),.12),alpha(semantic(RZScrim),.58),22);
-        block(reverse,box(0,cardH*.12,W(card),cardH*.22),rgb(0x161820),0);
-        block(reverse,box(W(card)*.10,cardH*.43,W(card)*.8,cardH*.16),alpha(WHITE,.82),3);
-        reverse.hidden=YES;
-    }
+    [self prepareBack:card];
     NSMutableArray *peers=[NSMutableArray new];
     for(RZPass *b in passes){
         if(b==card||b.alpha<.01||fabs(b.center.y-turnOffset-height*.5)>(height+cardH)*.5)continue;
@@ -817,7 +937,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     CATransform3D pose=walletMatrix(cardH,scale,pitch,yaw,roll);
     CGPoint offset=walletProject(pose,anchor);
     held.transform3D=pose;
-    held.center=(CGPoint){finger.x-offset.x,scroll.contentOffset.y+finger.y-offset.y};
+    double y=finger.y-offset.y-liftClearance*lift;
+    double extent=walletLowerEdge(pose,cardH);
+    y=lo(y,trashCenter.y-walletDropRadius+9-extent);
+    held.center=(CGPoint){finger.x-offset.x,scroll.contentOffset.y+y};
 }
 - (void)previewOrder{
     long from=dragFolded?walletRank(stack,held.tag,front):held.tag;
@@ -846,18 +969,24 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 - (void)checkContact{
     CGPoint center=held.center;center.y-=scroll.contentOffset.y;
-    BOOL hover=walletTouchesDrop(held.transform3D,center,cardH,trashCenter,trashWidth);
+    BOOL contact=walletTouchesDrop(held.transform3D,center,cardH,trashCenter,trashWidth);
+    if(!contact)trayArmed=YES;
+    BOOL hover=contact&&trayArmed;
     if(hover!=overTrash){
-        overTrash=hover;trashTitle.text=hover?@"松开确认删除":@"拖至此处删除";
-        if(hover){visitedTrash=YES;[HapticsManager send:RZWarning];}
-        UIColor *red=rgb(0xC52634);
-        trashTitle.textColor=hover?WHITE:INK;
-        trashIcon.tintColor=hover?WHITE:dark?rgb(0xff797a):red;
+        overTrash=hover;trashTitle.text=hover?@"松开移出钱包":@"拖到这里移出钱包";
+        trashDetail.text=hover?@"移开可取消":@"卡片边缘碰到即可";
+        if(hover){
+            visitedTrash=YES;feedback();
+            long initial=dragFolded?walletRank(stack,held.tag,front):held.tag;
+            if(destination!=initial){destination=initial;[self previewOrder];}
+        }
+        UIColor *red=rgb(0x94223b);
+        trashTitle.textColor=trashDetail.textColor=trashIcon.tintColor=hover?WHITE:rgb(0x902138);
         trashIcon.image=symbol(hover?@"trash.fill":@"trash",18);
         rzAnimate(easeOn()?MotionSpec.fade:0,0,^{
             self->trashBadge.transform=transform(0,hover?1.10:1,0,0);
             self->trashBadge.backgroundColor=hover?alpha(WHITE,.2):alpha(red,.11);
-            self->trash.backgroundColor=hover?red:plain();
+            self->trash.backgroundColor=hover?red:rgb(0xffdfe3);
         },nil);
     }
 }
@@ -867,7 +996,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(!dragBegan&&fabs(finger.y-grip.y)+fabs(finger.x-grip.x)<6)return;
     BOOL began=!dragBegan;dragBegan=YES;
     [self checkContact];
-    if(overTrash||visitedTrash||passes.count<2)return;
+    if(overTrash||passes.count<2)return;
     long index;
     if(dragFolded){
         index=walletFoldTarget(stack,walletRank(stack,held.tag,front),destination,
@@ -878,11 +1007,11 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         return;
     }
     scrollAfter=CACurrentMediaTime()+.4;
-    destination=index;feedback();[self previewOrder];
+    destination=index;visitedTrash=NO;feedback();[self previewOrder];
 }
 - (void)edgeScroll:(CADisplayLink *)clock{
     if(clock!=edgeClock)return;
-    if(!held||!self.view.window){[self releaseCard:NO];return;}
+    if(!held||!self.view.window||!cueForeground){[self releaseCard:NO];return;}
     double dt=hi(.001,clock.targetTimestamp-previousTime);previousTime=clock.targetTimestamp;
     double vx=(finger.x-lastFinger.x)/dt,vy=(finger.y-lastFinger.y)/dt;
     lastFinger=finger;
@@ -893,7 +1022,11 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }else pitch=yaw=roll=0;
     [self placeHeld];
     if(dragBegan)[self checkContact];
-    if(overTrash||visitedTrash||!dragBegan)return;
+    else if(!trayArmed&&CACurrentMediaTime()-liftTime>=MotionSpec.tap){
+        CGPoint center=held.center;center.y-=scroll.contentOffset.y;
+        trayArmed=!walletTouchesDrop(held.transform3D,center,cardH,trashCenter,trashWidth);
+    }
+    if(overTrash||!dragBegan)return;
     if(dragFolded){
         if(previousTime<scrollAfter)return;
         int direction=finger.x<36?-1:finger.x>width-36?1:0;
@@ -924,17 +1057,22 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         RZStackPose pose=b->pose;
         pitch=pose.pitch;yaw=pose.yaw;roll=pose.roll;gripScale=pose.scale;
     }else{pitch=0;gripScale=grid.w/(width-38);}
-    trashWidth=lo(190,width-60);overTrash=visitedTrash=NO;
-    trashCenter=(CGPoint){width*.5,dragFolded||point.y>height*.46?top+RZPageTop+38:height-hi(82,bottom)-43};
+    [saveConfirmation expire];
+    trashWidth=width-28;overTrash=visitedTrash=NO;
     double r=walletDropRadius;
-    trash=block(self.view,box((width-trashWidth)*.5,scroll.frame.origin.y+trashCenter.y-r,trashWidth,2*r),plain(),r);
-    trash.layer.cornerCurve=@"circular";
-    trash.userInteractionEnabled=NO;roundedShadow(trash,r,14,5,.16);
-    UIColor *red=rgb(0xC52634);
-    trash.layer.borderColor=alpha(red,.23).CGColor;trash.layer.borderWidth=.8;
-    trashBadge=block(trash,box(10,10,36,36),alpha(red,.11),18);
-    trashIcon=glyph(trashBadge,trashBadge.bounds,@"trash",18,dark?rgb(0xff797a):red);
-    trashTitle=label(trash,box(47,0,trashWidth-62,56),@"拖至此处删除",16,.38,INK,1);
+    trashCenter=(CGPoint){width*.5,height-hi(10,AppWindow.safeAreaInsets.bottom)-r-7};
+    double targetScale=(dragFolded?stack.span:grid.w)/(width-38)*(easeOn()?(dragFolded?1.018:1.045):1);
+    liftClearance=hi(0,point.y-anchor.y*targetScale+cardH*targetScale*.5-(trashCenter.y-r-21));
+    CGPoint at=[self.view convertPoint:(CGPoint){trashCenter.x,scroll.frame.origin.y+trashCenter.y} toView:AppWindow];
+    trash=block(AppWindow,box(at.x-trashWidth*.5,at.y-r,trashWidth,2*r),rgb(0xffdfe3),r);
+    trash.userInteractionEnabled=NO;roundedShadow(trash,r,14,4,.2);
+    UIColor *red=rgb(0x902138);
+    trash.layer.borderColor=alpha(red,.4).CGColor;trash.layer.borderWidth=1;
+    double left=(trashWidth-182)*.5;
+    trashBadge=block(trash,box(left,r-18,36,36),alpha(red,.10),18);
+    trashIcon=glyph(trashBadge,trashBadge.bounds,@"trash",19,red);
+    trashTitle=label(trash,box(left+44,r-23,148,25),@"拖到这里移出钱包",16,RZSemibold,red,1);
+    trashDetail=label(trash,box(left+44,r+1,148,21),@"卡片边缘碰到即可",13,RZRegular,red,1);
     // Keep visual and collision geometry identical while the target appears.
     if(easeOn()){trash.alpha=0;rzAnimate(fadeTime(),0,^{self->trash.alpha=1;},nil);}
     // Raise the original view. No snapshot, second card or ghost label.
@@ -947,37 +1085,22 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         b.shadow.layer.shadowOffset=(CGSize){0,13};
     },nil);
     [self placeHeld];
+    CGPoint initial=held.center;initial.y-=scroll.contentOffset.y;
+    trayArmed=!walletTouchesDrop(held.transform3D,initial,cardH,trashCenter,trashWidth);
     if(dragFolded)[self previewOrder];
     edgeClock=motionClock(self,@selector(edgeScroll:));
 }
 - (BOOL)prepareBreak:(RZPass *)card{
-    // Only the departing card is rasterized. Every fragment shares that
-    // one in-memory image. No window screenshot or file is created.
     UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:card.bounds.size];
     card.shadow.layer.shadowOpacity=0;
     UIImage *face=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){
         [card.layer renderInContext:context.CGContext];
     }];
-    if(!face.CGImage)return NO;
-    double h=cardH*departureScale,w=1.605*h;
-    debris=block(pile,box(park.x-w*.5,park.y-h*.5,w,h),CLEAR,0);
-    debris.userInteractionEnabled=NO;debris.hidden=YES;
-    for(int i=0;i<RZShardCount;i++){
-        RZShardShape cell=walletCell(i);
-        double dx=cell.right-cell.left,dy=cell.bottom-cell.top;
-        RZFragment *part=[[RZFragment alloc]initWithFrame:box(cell.left*h,cell.top*h,dx*h,dy*h)];
-        part->flight=walletShard(i,fracture);part->start=part.center;
-        part.layer.contents=(__bridge id)face.CGImage;
-        part.layer.contentsRect=box(cell.left/1.605,cell.top,dx/1.605,dy);
-        UIBezierPath *path=[UIBezierPath bezierPath];
-        for(int j=0;j<cell.count;j++){
-            CGPoint pt={(cell.point[j].x-cell.left)*h,(cell.point[j].y-cell.top)*h};
-            if(j)[path addLineToPoint:pt];else [path moveToPoint:pt];
-        }
-        [path closePath];
-        CAShapeLayer *mask=[CAShapeLayer layer];mask.frame=part.bounds;mask.path=path.CGPath;
-        part.layer.mask=mask;[debris addSubview:part];
-    }
+    double pad=140;
+    debris=[[RZWalletDust alloc]initWithFrame:box(0,0,W(card)+2*pad,H(card)+2*pad)];
+    if(![debris prepare:face]){debris=nil;return NO;}
+    debris.center=card.center;debris.transform3D=card.transform3D;
+    [pile addSubview:debris];debris.hidden=YES;
     return YES;
 }
 - (void)breakFeedback{
@@ -989,13 +1112,19 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [removalClock invalidate];removalClock=nil;
     if(!departing)return;
     [debris removeFromSuperview];debris=nil;
+    NSString *departingKey=departing.key;
     [departing removeFromSuperview];departing=nil;removalImpact=NO;
-    [trash removeFromSuperview];trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;
+    [trash removeFromSuperview];trash=nil;trashTitle=trashDetail=nil;trashIcon=nil;trashBadge=nil;
+    NSString *title=F(@"已移出%@",accountDisplay(departingKey));
+    NSDictionary *prior=beforeRemoval,*saved=afterRemoval;
+    beforeRemoval=afterRemoval=nil;
     [self reload];
+    if(self.view.window&&saved==Book)showSaveConfirmation(title,prior,saved,Day,nil,@"撤销移出");
+    else if(self.view.window)showResult(@"已移出，可在已删除账户中恢复");
 }
 - (void)animateRemoval:(CADisplayLink *)clock{
     if(removalClock!=clock)return;
-    if(!self.view.window){[self finishRemoval];return;}
+    if(!self.view.window||!cueForeground){[self finishRemoval];return;}
     double elapsed=clock.targetTimestamp-departureTime;
     if(elapsed<0)return;
     if(debris.hidden){
@@ -1003,24 +1132,21 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         [self breakFeedback];
     }
     if(!easeOn()||elapsed>=walletBreakSeconds){[self finishRemoval];return;}
-    trash.alpha=1-walletRange(elapsed,0,.13);
-    double h=H(debris);
-    for(RZFragment *part in debris.subviews){
-        RZShardPose p=walletShardAt(part->flight,elapsed,h);
-        if(!part.alpha||elapsed<part->flight.delay)continue;
-        part.alpha=p.alpha;
-        part.center=(CGPoint){part->start.x+p.x,part->start.y+p.y};
-        part.transform3D=walletMatrix(h,1,p.pitch,0,p.roll);
-    }
+    debris->progress=elapsed/walletBreakSeconds;[debris setNeedsDisplay];
+    trash.alpha=1-walletRange(debris->progress,.55,.98);
 }
 - (void)removePass:(RZPass *)card{
-    // The alert owns the only path into this method. Do not operate on a
-    // stale card after the wallet has been rebuilt in the background.
-    if(![passes containsObject:card])return;
-    prepareCues();[HapticsManager prepareSuccess];
-    if(!setAccountRemoved(card.key,YES)){
-        [self reload];notice(self,@"未能删除",ReadError?:@"账户已变动，请重试。");return;
+    if(![passes containsObject:card]||!self.view.window||self.presentedViewController){[self reload];return;}
+    if(savedAt(card.key)>0||savedIn(card.key)>0){
+        [self reload];notice(self,@"未移出账户",@"请先取回该账户关联的留存金额。");return;
     }
+    prepareCues();[HapticsManager prepareSuccess];
+    beforeRemoval=Book;
+    if(!setAccountRemoved(card.key,YES)){
+        beforeRemoval=nil;[self reload];notice(self,@"未能移出",ReadError?:@"账户已变动，请重试。");return;
+    }
+    afterRemoval=Book;settling=YES;
+    trashTitle.text=@"正在移出";trashDetail.text=@"历史账单保留";
     scroll.userInteractionEnabled=NO;scrollY=scroll.contentOffset.y;
     departing=card;
     removalImpact=YES;
@@ -1041,7 +1167,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     deckPosition=front;[self updateCount];
     if(!expanded)[self orderStack];
     [pile bringSubviewToFront:card];[pile bringSubviewToFront:debris];
-    departureTime=CACurrentMediaTime()+.09;
+    departureTime=CACurrentMediaTime();
     removalClock=motionClock(self,@selector(animateRemoval:));
     // Close the gap below the fragments while they are falling.
     for(RZPass *v in order){
@@ -1050,34 +1176,6 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             [self position:v compact:self->expanded inspecting:NO];
         },nil);
     }
-}
-- (void)confirmRemoval:(RZPass *)card{
-    NSString *key=card.key;
-    if(![accounts() containsObject:key]||self.presentedViewController||!self.view.window){[self reload];return;}
-    prepareCues();
-    // Keep the original pass intact until both confirmation and persistence.
-    settling=YES;scrollY=scroll.contentOffset.y;
-    overTrash=NO;trashTitle.text=@"确认移出钱包";
-    departureScale=(dragFolded?stack.span:grid.w)/(width-38);
-    int side=trashCenter.y<height*.5?1:-1;
-    fracture=(CGPoint){hi(0,lo(1.605,.8025+(trashCenter.x-card.center.x)/(cardH*departureScale))),side>0?0:1};
-    park=(CGPoint){width*.5,scrollY+trashCenter.y+side*(45+cardH*departureScale*.5)};
-    rzAnimate(easeOn()?MotionSpec.focus:0,0,^{
-        card.center=self->park;
-        card.transform3D=walletMatrix(self->cardH,self->departureScale,0,0,0);
-        card.glint.alpha=0;
-    },nil);
-    NSString *body=F(@"%@ %@ · %lu 笔历史流水\n删除后不再计入钱包汇总，历史账单会保留。可在设置中恢复。",savedAt(key)>0?@"可支配":fundName(accountKind(key)),cardBalanceWithCode(key),rowsForAccount(key).count);
-    if(savedAt(key)>0||savedIn(key)>0)body=F(@"%@\n关联留存不会自动释放，请先取回或恢复后调整。",body);
-    UIAlertController *confirm=[UIAlertController alertControllerWithTitle:F(@"删除「%@」？",accountDisplay(key)) message:body preferredStyle:1];
-    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:^(UIAlertAction *a){
-        if(![self->passes containsObject:card])return;
-        self->held=card;[self releaseCard:NO];
-    }]];
-    [confirm addAction:[UIAlertAction actionWithTitle:@"删除账户" style:2 handler:^(UIAlertAction *a){
-        [self removePass:card];
-    }]];
-    [self presentViewController:confirm animated:easeOn() completion:nil];
 }
 - (void)cancelHold{
     [trash removeFromSuperview];trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;
@@ -1090,12 +1188,13 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double y=finger.y+scroll.contentOffset.y;
     BOOL inList=folded?(y>=stack.top-50&&y<=height-bottom+15):
         (y>=firstY-12&&y<=walletSlot(grid,passes.count-1).y+grid.h*.5+12);
-    int action=walletDropAction(save&&dragBegan,overTrash,visitedTrash,inList);
+    int action=walletDropAction(save&&dragBegan&&cueForeground,overTrash,visitedTrash,inList);
     RZPass *b=held;held=nil;
-    if(action==RZWalletAskDelete){b.layer.mask=nil;b->revealed=1;[self confirmRemoval:b];return;}
+    if(action==RZWalletRemove){b.layer.mask=nil;b->revealed=1;[self removePass:b];return;}
     UIView *zone=trash;trash=nil;trashTitle=nil;trashIcon=nil;trashBadge=nil;overTrash=NO;
     rzAnimate(fadeTime(),0,^{zone.alpha=0;},^(BOOL ok){[zone removeFromSuperview];});
     save=action==RZWalletSort;
+    if(!save&&visitedTrash&&self.view.window&&cueForeground)showResult(@"已取消移出");
     long savedFront=front;
     long from=folded?walletRank(stack,b.tag,front):b.tag,to=save?destination:from;
     NSArray *prior=passes;
@@ -1125,7 +1224,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
        if(from!=to){
            NSMutableArray *order=[NSMutableArray new];for(RZPass *v in ordered)[order addObject:v.key];
            if(setWalletOrder(order,YES)){
-               if(self.view.window)cardLanded();
+               if(self.view.window){cardLanded();showResult(@"排序已保存");}
                if(self->passes==ordered){
                    self->names=order;self->generation=Generation;
                }

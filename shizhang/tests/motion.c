@@ -485,43 +485,36 @@ static void checkWalletDeal(RZWalletStack s,long from){
     }
 }
 static void checkBreak(void){
-    double area=0;
-    for(int i=0;i<RZShardCount;i++){
-        RZShardShape cell=walletCell(i);
-        VERIFY_MOTION(cell.count>=3&&cell.count<=RZShardVertices);
-        VERIFY_MOTION(cell.left>=0&&cell.right<=1.605&&cell.left<cell.right);
-        VERIFY_MOTION(cell.top>=0&&cell.bottom<=1&&cell.top<cell.bottom);
-        double sum=0;
-        for(int j=0;j<cell.count;j++){
-            CGPoint a=cell.point[j],b=cell.point[(j+1)%cell.count];
-            sum+=a.x*b.y-a.y*b.x;
-            for(int k=0;k<RZShardCount;k++){
-                CGPoint s=walletSeed(i),t=walletSeed(k);
-                VERIFY_MOTION((a.x-s.x)*(a.x-s.x)+(a.y-s.y)*(a.y-s.y)<=
-                    (a.x-t.x)*(a.x-t.x)+(a.y-t.y)*(a.y-t.y)+1e-8);
-            }
-        }
-        VERIFY_MOTION(sum>0);area+=sum*.5;
-        for(int side=0;side<2;side++)for(int hz=60;hz<=120;hz+=30){
-            RZShard s=walletShard(i,(CGPoint){side*1.605,side});
-            RZShardPose start=walletShardAt(s,0,200);
-            VERIFY_MOTION(start.alpha==1&&!start.x&&!start.y&&!start.roll&&!start.pitch);
-            double opacity=1;
-            for(int frame=0;frame<hz;frame++){
-                if(frame==hz/4)frame+=hz/10;
-                double elapsed=(double)frame/hz;
-                RZShardPose p=walletShardAt(s,elapsed,200);
-                VERIFY_MOTION(isfinite(p.x+p.y+p.roll+p.pitch)&&p.alpha<=opacity&&p.alpha>=0);
-                opacity=p.alpha;
-                if(elapsed>=walletBreakSeconds)VERIFY_MOTION(!p.alpha);
-            }
+    double first=0,last=0;
+    for(int i=0;i<RZDustCount;i++){
+        RZGrain g=walletGrain(i,350);
+        VERIFY_MOTION(g.delay>=0&&g.life>0&&g.delay+g.life<=1.001);
+        VERIFY_MOTION(isfinite(g.dx)&&g.dy>0&&g.size>0);
+        if(i<RZDustColumns)last+=g.delay;
+        if(i>=RZDustCount-RZDustColumns)first+=g.delay;
+    }
+    VERIFY_MOTION(last-first>.4*RZDustColumns);
+    RZWalletGrid grid=walletGrid(390,306);
+    for(int i=1;i<=7;i++){
+        RZStackPose rest=walletMiniPose(grid,i,390);
+        RZStackPose early=walletGridImpact(rest,grid,.02),end=walletGridImpact(rest,grid,.415);
+        if(i<3)VERIFY_MOTION(fabs(early.dx-rest.dx)+fabs(early.center-rest.center)>1);
+        VERIFY_MOTION(rest.dx==end.dx&&rest.center==end.center&&rest.scale==end.scale);
+        RZStackPose preview={-95,140,.31,0,0,0,1,0,1,0};
+        RZStackPose gridStart=walletArrival(preview,rest,1,350,0,1);
+        RZStackPose contact=walletArrival(preview,rest,1,350,walletContactSeconds,1);
+        VERIFY_MOTION(gridStart.center==preview.center&&gridStart.dx==preview.dx);
+        VERIFY_MOTION(contact.face==0&&cos(contact.yaw)>.999&&fabs(contact.center-rest.center)<.25);
+        for(int hz=60;hz<=120;hz+=30)for(int k=0;k<=hz;k++){
+            RZStackPose r=walletGridImpact(rest,grid,(double)k/hz);
+            VERIFY_MOTION(isfinite(r.scale+r.dx+r.center)&&fabs(r.yaw)<=.24&&fabs(r.pitch)<=.24);
         }
     }
-    VERIFY_MOTION(fabs(area-1.605)<1e-8);
     CGPoint button={195,113};
     for(int j=0;j<2;j++){
         double scale=j?1:.47;
         CATransform3D m=walletMatrix(200,scale,0,0,0);
+        VERIFY_MOTION(fabs(walletLowerEdge(m,200)-100*scale)<.001);
         for(int dir=-1;dir<=1;dir+=2){
             CGPoint c={195,113+dir*(walletDropRadius+100*scale)};
             VERIFY_MOTION(walletTouchesDrop(m,c,200,button,190));
@@ -532,16 +525,16 @@ static void checkBreak(void){
             c.x+=dir*2;
             VERIFY_MOTION(!walletTouchesDrop(m,c,200,button,190));
         }
-        CGPoint miss={195+95+160.5*scale-2,113+28+100*scale-2};
+        CGPoint miss={195+95+160.5*scale-2,113+walletDropRadius+100*scale-2};
         VERIFY_MOTION(!walletTouchesDrop(m,miss,200,button,190));
         VERIFY_MOTION(walletTouchesDrop(m,button,200,button,190));
         m=walletMatrix(200,scale,.13,-.09,.065);
         CGPoint edge=walletProject(m,(CGPoint){-138.5,-100});
-        CGPoint contact={195-edge.x,113+28-edge.y};
+        CGPoint contact={195-edge.x,113+walletDropRadius-edge.y};
         VERIFY_MOTION(walletTouchesDrop(m,contact,200,button,190));
         contact.y+=16;VERIFY_MOTION(!walletTouchesDrop(m,contact,200,button,190));
     }
-    puts("PASS: edge contact, projected corners, missed pill corners, complete 45-piece partition and gravity at 60/90/120 Hz.");
+    puts("PASS: edge contact, projected corners, missed pill corners, bottom-first grain release and bounded lifetimes.");
 }
 static void checkFoldedWallet(void){
     checkBreak();
@@ -574,8 +567,11 @@ static void checkFoldedWallet(void){
             }
             for(long j=0;j<n;j++){
                 RZStackPose front=walletPose(s,j,j,1);
-                RZStackPose initial=walletInsertAt(s,j,j,0),landing=walletInsertAt(s,j,j,walletInsertSeconds);
-                VERIFY_MOTION(!initial.alpha&&initial.center<front.center&&landing.alpha==1);
+                RZStackPose source={-80,top,0.31,0,0,0,1,0,1,0};
+                RZStackPose initial=walletArrival(source,front,1,h*.42,0,0);
+                RZStackPose landing=walletArrival(source,front,1,h*.42,walletInsertSeconds,0);
+                VERIFY_MOTION(initial.center==source.center&&initial.dx==source.dx&&landing.alpha==1);
+                VERIFY_MOTION(cos(walletArrival(source,front,1,h*.42,walletInsertSeconds*.5,0).yaw)<-.99);
                 VERIFY_MOTION(landing.center==front.center&&landing.scale==front.scale&&landing.roll==front.roll);
                 VERIFY_MOTION(front.alpha==1&&front.face==1&&front.pitch==0&&front.roll==0);
                 VERIFY_MOTION(front.center>=s.top+s.span/3.21-.001&&front.center+s.span/3.21<=s.end+.001);
@@ -597,7 +593,7 @@ static void checkFoldedWallet(void){
                     visible++;checkRigidFace(s,p);
                     VERIFY_MOTION(walletSeat(s,j,(long)p.depth)==i&&walletNearDeck(s,i,j));
                     VERIFY_MOTION(p.depth==0||(p.face==0&&p.alpha==1));
-                    RZStackPose inserted=walletInsertAt(s,i,j,walletInsertSeconds);
+                    RZStackPose inserted=walletPressed(p,walletInsertEnd-walletContactSeconds);
                     VERIFY_MOTION(inserted.center==p.center&&inserted.face==p.face&&inserted.roll==p.roll);
                     double ex=card*p.scale*(1.605*cos(p.roll)+fabs(sin(p.roll)))*.5;
                     double ey=card*p.scale*(cos(p.roll)+1.605*fabs(sin(p.roll)))*.5;
@@ -682,7 +678,7 @@ static void checkFoldedWallet(void){
         }
         VERIFY_MOTION(fabs(pitch)<.001);
     }
-    VERIFY_MOTION(walletDropAction(1,1,1,1)==RZWalletAskDelete);
+    VERIFY_MOTION(walletDropAction(1,1,1,1)==RZWalletRemove);
     VERIFY_MOTION(walletDropAction(0,1,1,1)==RZWalletCancel);
     VERIFY_MOTION(walletDropAction(1,0,1,1)==RZWalletCancel);
     VERIFY_MOTION(walletDropAction(1,0,0,0)==RZWalletCancel);

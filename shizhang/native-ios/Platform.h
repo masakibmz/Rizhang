@@ -254,6 +254,16 @@ extern NSString * const UIApplicationDidBecomeActiveNotification;
 + (instancetype)systemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
 + (instancetype)monospacedDigitSystemFontOfSize:(CGFloat)size weight:(CGFloat)weight;
 @end
+typedef struct CGColorSpace *CGColorSpaceRef;
+extern CGColorSpaceRef CGColorSpaceCreateDeviceRGB(void);
+extern void CGColorSpaceRelease(CGColorSpaceRef);
+extern CGContextRef CGBitmapContextCreate(void *,NSUInteger,NSUInteger,NSUInteger,NSUInteger,CGColorSpaceRef,unsigned);
+extern void CGContextDrawImage(CGContextRef,CGRect,CGImageRef);
+extern void CGContextRelease(CGContextRef);
+extern void CGContextSaveGState(CGContextRef),CGContextRestoreGState(CGContextRef);
+extern void CGContextSetRGBFillColor(CGContextRef,CGFloat,CGFloat,CGFloat,CGFloat);
+extern void CGContextFillRect(CGContextRef,CGRect);
+extern CGContextRef UIGraphicsGetCurrentContext(void);
 extern NSUInteger CGImageGetWidth(CGImageRef);
 extern NSUInteger CGImageGetHeight(CGImageRef);
 @interface NSTextCheckingResult:NSObject
@@ -316,6 +326,7 @@ extern NSUInteger CGImageGetHeight(CGImageRef);
 + (instancetype)configurationWithPointSize:(CGFloat)size weight:(NSInteger)weight;
 @end
 @interface UIImage : NSObject
+- (void)drawInRect:(CGRect)rect;
 @property(readonly) CGImageRef CGImage;
 + (instancetype)imageWithData:(NSData *)data;
 - (UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size;
