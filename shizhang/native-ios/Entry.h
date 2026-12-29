@@ -220,7 +220,7 @@ static NSString *lastEntryUnit(void){
     UILabel *amount;
 @private
     NSMutableDictionary *drafts;
-    BOOL committed,transferUpward,savingsPhysical,readingScreenshot;
+    BOOL committed,transferUpward,savingsPhysical,readingScreenshot,keyboardLifted;
     RZEntryLayout layout;
     RZCategoryGrid grid;
     UIButton *caption;
@@ -246,26 +246,36 @@ static NSString *lastEntryUnit(void){
 - (void)saveWithReleases:(NSDictionary *)selections;
 - (void)editFlag;
 - (void)editTags;
+- (void)applyCapture:(NSDictionary *)draft source:(NSString *)source;
 @end
 static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSString *source){
     if(!owner.view.window||owner.presentedViewController||!draft)return;
+    if([owner isKindOfClass:[Entry class]]){
+        [(Entry *)owner applyCapture:draft source:source];return;
+    }
+    // Only the standalone voice shortcut needs to create an editor.
     Entry *entry=[Entry new];entry->item=[draft mutableCopy];entry->captureSource=source;
     showSheet(owner,entry);
 }
 #import "VoiceRecorder.h"
 @implementation Entry
-- (void)voice{[self endNote];if(!readingScreenshot&&!photoRequest.busy)openVoice(self,unit,quote);}
+- (void)voice{
+    [self endNote];
+    if(!committed&&!readingScreenshot&&!photoRequest.busy&&entryCanCapture(editing,repaySuggestion,item))
+        openVoice(self,unit,quote);
+}
 - (void)scanPayment:(id)source{
     if(!self.view.window||readingScreenshot||committed)return;
     if(!source){notice(self,@"未读到截图",@"请先复制付款截图并允许粘贴，或使用「识别截图」从相册选择。");return;}
     long epoch=BookEpoch;__weak Entry *weak=self;
+    NSString *code=unit;
     readingScreenshot=YES;[self drawCurrencyBar];[self showConversion];
     recognizePaymentImage(source,^(NSString *raw){
         Entry *current=weak;
         if(!current||current->committed||epoch!=BookEpoch)return;
         current->readingScreenshot=NO;[current drawCurrencyBar];[current showConversion];
-        if(!current.view.window||current.presentedViewController)return;
-        NSDictionary *draft=ocrDraftInUnit(raw,stamp([NSDate date]),current->unit,current->quote);
+        if(!current.view.window||current.presentedViewController||!EQ(code,current->unit))return;
+        NSDictionary *draft=ocrDraftInUnit(raw,stamp([NSDate date]),code,current->quote);
         if(!draft){notice(current,@"未识别出唯一金额",F(@"请核对币种，选择一张实付金额清晰的 %@ 截图，或手动记账。",current->unit));return;}
         showCapturedEntry(current,draft,@"截图识别");
     });
@@ -274,18 +284,50 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     // This is reachable only after an explicit menu tap. A URL or app
     // launch must never inspect the system pasteboard.
     if(!self.view.window||readingScreenshot||photoRequest.busy||self.presentedViewController||committed)return;
+    if(!entryCanCapture(editing,repaySuggestion,item))return;
     [self scanPayment:[UIPasteboard generalPasteboard].image];
 }
 - (void)readScreenshot{
     if(readingScreenshot||photoRequest.busy||self.presentedViewController||committed)return;
+    if(!entryCanCapture(editing,repaySuggestion,item))return;
     [self endNote];
     long epoch=BookEpoch;__weak Entry *weak=self;
     [photoRequest pickScreenshot:self done:^(NSArray *items){
         if(epoch==BookEpoch)[weak scanPayment:items.firstObject];
     }];
 }
-- (NSArray *)availableKinds{return captureSource?@[@"支出",@"收入",@"退款"]:entryKinds();}
+- (NSArray *)availableKinds{return captureSource?captureEntryKinds():entryKinds();}
 #import "EntryExchange.h"
+- (void)configureEntryKinds{
+    NSArray *kinds=[self availableKinds];
+    mode=segments(kinds,@"账单类型");
+    mode.frame=box(0,0,lo(252,hi(184,W(self.view)-134)),34);
+    [mode addTarget:self action:@selector(switchType) forControlEvents:changedEvent];
+    if([kinds containsObject:item[@"type"]]){
+        mode.selectedSegmentIndex=[kinds indexOfObject:item[@"type"]];
+        self.navigationItem.titleView=mode;
+    }else self.title=item[@"type"];
+}
+- (void)startPendingQuote{
+    if(!EQ(fxStatus,@"待刷新"))return;
+    if(!repeating)quote=fxFallback(Book[@"fxRates"],unit,nil);
+    [self refreshQuote];
+}
+- (void)applyCapture:(NSDictionary *)draft source:(NSString *)source{
+    if(committed||!entryCanCapture(editing,repaySuggestion,item)||!replaceCapturedDraft(item,calculator,draft))return;
+    [self endNote];
+    fxRequest++;captureSource=source;originalTime=item[@"date"];
+    unit=item[@"currency"]?:@"CNY";quote=item[@"fxRate"];
+    fxStatus=!EQ(unit,@"CNY")&&!quote?@"待刷新":@"已锁定";
+    [drafts removeAllObjects];accountPicked=YES;repeating=transferUpward=savingsPhysical=NO;
+    // Attachments live separately from the recognized row and remain in
+    // the same unsaved session. A cancelled recognition never enters here.
+    note.text=item[@"note"];
+    [UIView performWithoutAnimation:^{
+        [self configureEntryKinds];[self reload];placeScroll(self->scroll,0);
+    }];
+    [self startPendingQuote];feedback();
+}
 - (void)viewDidLoad{
     [super viewDidLoad];
     if(!editing)prepareCues();
@@ -303,14 +345,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     NSInteger original=entryOriginalAmount(item);
     calculator=[RZEntryAmount new];
     calculator->digits=(editing||original>0)?decimal(original):[Review hasSuffix:@"-entry"]?@"26.80":@"";
-    NSArray *kinds=[self availableKinds];
-    mode=segments(kinds,@"账单类型");
-    mode.frame=box(0,0,lo(252,hi(184,W(self.view)-134)),34);
-    [mode addTarget:self action:@selector(switchType) forControlEvents:changedEvent];
-    if([kinds containsObject:item[@"type"]]){
-        mode.selectedSegmentIndex=[kinds indexOfObject:item[@"type"]];
-        self.navigationItem.titleView=mode;
-    }else self.title=item[@"type"];
+    [self configureEntryKinds];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"选项" style:0 target:self action:@selector(more)];
     note=[UITextField new];note.text=item[@"note"];note.placeholder=@"添加备注…";note.font=rzFont(RZTypeValue,RZRegular);
     note.returnKeyType=9;[note addTarget:self action:@selector(endNote) forControlEvents:1<<19];
@@ -318,15 +353,14 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
-    if(EQ(fxStatus,@"待刷新")){
-        // A repeated bill must not be saved at a cached rate while today's
-        // request is still pending. refreshQuote falls back when offline.
-        if(!repeating)quote=fxFallback(Book[@"fxRates"],unit,nil);
-        [self refreshQuote];
-    }
+    [self startPendingQuote];
     if(EQ(initialAction,@"ocr")){initialAction=nil;[self readScreenshot];}
 }
-- (void)endNote{[note resignFirstResponder];}
+- (void)endNote{
+    BOOL restore=keyboardLifted||note.firstResponder;
+    [note resignFirstResponder];
+    if(restore){keyboardLifted=YES;placeScroll(scroll,0);[self.view setNeedsLayout];}
+}
 - (void)updatePhotos{
     empty(photoButton);
     double w=W(photoButton),h=H(photoButton);
@@ -337,7 +371,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     if(photoItems.count)label(photoButton,box(31,0,w-34,h),F(@"%lu",photoItems.count),13,.42,ORANGE,1);
 }
 - (void)editPhotos{
-    if(photoRequest.busy||self.presentedViewController)return;
+    if(readingScreenshot||photoRequest.busy||self.presentedViewController)return;
     [self endNote];__weak Entry *weak=self;
     RZPicturesChosen finish=^(NSArray *items){
         Entry *page=weak;if(!page)return;
@@ -352,17 +386,20 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     [super viewDidLayoutSubviews];
     if(!meta)return;
     double keyboard=self.view.keyboardLayoutGuide.layoutFrame.origin.y;
-    double offset=note.firstResponder&&keyboard>0?hi(0,meta.frame.origin.y+H(meta)+9-keyboard):0;
-    double h=hi(height+offset,top+layout.end+hi(10,bottom));
-    if(scroll.contentSize.height!=h)scroll.contentSize=(CGSize){width,h};
-    if(h<=height||offset>0)placeScroll(scroll,offset);
+    RZEntryScroll state=entryScroll(height,bottom,top+layout.end,meta.frame.origin.y+H(meta),
+                                    keyboard,note.firstResponder,keyboardLifted);
+    keyboardLifted=state.lifted;
+    if(scroll.contentSize.height!=state.content)scroll.contentSize=(CGSize){width,state.content};
+    if(state.place)placeScroll(scroll,state.offset);
 }
 - (void)clearRepaymentSuggestion{
     if(!repaySuggestion)return;
     repaySuggestion=nil;[calculator pressKey:@"清空"];item[@"amount"]=@0;
     [self updateAmount];
+    [self drawCurrencyBar];[self showConversion];
 }
 - (void)switchType{
+    [self endNote];placeScroll(scroll,0);
     NSInteger n=mode.selectedSegmentIndex;
     NSArray *kinds=[self availableKinds];
     if(n<0||n>=kinds.count)return;
@@ -758,7 +795,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     if(moveRow(item))[options addObject:@"手续费"];
     if(EQ(item[@"type"],@"支出"))[options addObject:@"优惠券"];
     [options addObjectsFromArray:@[@"标签",@"账单标记"]];
-    if(!editing&&!captureSource&&!repaySuggestion&&!text(item[@"ref"]).length)[options addObject:@"粘贴截图记账"];
+    if(entryCanCapture(editing,repaySuggestion,item))[options addObject:@"粘贴截图记账"];
     choose(self,@"更多选项",options,^(NSString *v){
         if(EQ(v,@"粘贴截图记账")){[self performSelector:@selector(pasteScreenshot) withObject:nil afterDelay:.35];return;}
         if(EQ(v,@"二级分类")){[self performSelector:@selector(pickSub) withObject:nil afterDelay:.32];return;}
@@ -796,11 +833,13 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     if(waitForSave&&!committed)[HapticsManager amountKey:b];
 }
 - (void)pressKey:(NSString *)k{
-    [note resignFirstResponder];
+    [self endNote];
     if(EQ(k,@"完成")&&!calculator->op){[self save];return;}
     if(repaySuggestion){
         // Treat the prefill like selected text. Typing replaces it in one tap.
-        if(EQ(k,@"+")||EQ(k,@"−"))repaySuggestion=nil;
+        if(EQ(k,@"+")||EQ(k,@"−")){
+            repaySuggestion=nil;[self drawCurrencyBar];[self showConversion];
+        }
         else{
             [self clearRepaymentSuggestion];
             if(EQ(k,@"删除")||EQ(k,@"清空"))return;

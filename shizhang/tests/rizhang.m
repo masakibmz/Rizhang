@@ -10,6 +10,7 @@
 #import "../native-ios/RZData.h"
 #import "../native-ios/PersonalBalances.h"
 #import "../native-ios/EntryDraft.h"
+#import "../native-ios/PhotoSelection.h"
 #import "../native-ios/ReportData.h"
 #import "../native-ios/SearchIndex.h"
 #include <fcntl.h>
@@ -678,6 +679,75 @@ static int checkDueDay(void){
     puts("PASS: due-day only, once per day, multi-card, unknown amount, insufficient funds, partial and full repayment, duplicate/stale protection, undo.");
     return 0;
 }
+// Exercise the exact picker lifecycle without UIKit or the user's library.
+@interface TestPhotoBatch:RZPhotoSelection
+- (void)deliverFixture;
+@end
+@implementation TestPhotoBatch
+- (void)deliverFixture{[ready addObjectsFromArray:results];[self finishSelection:YES];}
+@end
+static int checkPickerDismissal(void){
+    TestPhotoBatch *photos=[TestPhotoBatch new];
+    NSObject *one=[NSObject new],*two=[NSObject new],*three=[NSObject new];
+    __block NSUInteger calls=0;__block NSArray *batch=nil;
+    RZPicturesChosen done=^(NSArray *items){calls++;batch=items;};
+    // Swipe-down without picker completion, followed by a late callback.
+    TEST([photos beginPicker:one done:done]&&photos.busy&&![photos beginPicker:two done:done]);
+    TEST(![photos beginLoadingAfterDismissal:one]&&!photos.busy&&!calls);
+    TEST([photos beginPicker:two done:done]&&![photos receive:@[@"stale"] fromPicker:one]);
+    TEST(![photos beginLoadingAfterDismissal:one]&&photos.busy);
+    // Explicit cancellation can also arrive after UIKit has closed the sheet.
+    TEST([photos receive:@[] fromPicker:two]&&!photos.busy&&![photos beginLoadingAfterDismissal:two]);
+    TEST(!photos.busy&&!calls&&[photos beginPicker:three done:done]);
+    NSArray *selection=@[@"a",@"b"];
+    TEST([photos receive:selection fromPicker:three]&&![photos receive:selection fromPicker:three]);
+    TEST([photos beginLoadingAfterDismissal:three]&&photos.busy);
+    // The dismissal delegate and completion are allowed to race.
+    TEST(![photos beginLoadingAfterDismissal:three]&&photos.busy);
+    [photos deliverFixture];
+    TEST(calls==1&&[batch isEqual:selection]&&!photos.busy);
+    TEST([photos beginPicker:one done:done]&&[photos receive:selection fromPicker:one]);
+    TEST([photos beginLoadingAfterDismissal:one]);
+    [photos finishSelection:NO]; // provider error
+    TEST(!photos.busy&&calls==1&&[photos beginPicker:two done:done]);
+    TEST(![photos beginLoadingAfterDismissal:two]&&!photos.busy);
+    puts("Picker PASS: swipe-dismiss, delayed cancel, duplicate callbacks, selected batch, error and immediate retry");
+    return 0;
+}
+static int checkCaptureReplacement(void){
+    Book=blankBook();NSDictionary *snapshot=Book;
+    NSString *now=@"2026-01-01 09:30:20";
+    NSDictionary *rate=fxParse(@"7.25",now);
+    NSMutableDictionary *item=freshEntry(@"餐饮"),*same=item;
+    item[@"tags"]=@"记录";item[@"flag"]=@"不计预算";
+    RZEntryAmount *input=[RZEntryAmount new];
+    [input pressKey:@"9"];[input pressKey:@"+"];[input pressKey:@"6"];
+    NSDictionary *voice=voiceDraftInUnit(@"花了十三美元",now,@"USD",rate);
+    NSDictionary *ocr=ocrDraftInUnit(@"实付金额：$12.38",now,@"USD",rate);
+    NSDictionary *yuan=voiceDraftInUnit(@"微信买咖啡花了十三块",now,@"CNY",nil);
+    TEST(voice&&ocr&&yuan);
+    for(NSDictionary *draft in @[voice,ocr,yuan,ocr,voice]){
+        TEST(entryCanCapture(NO,nil,item)&&replaceCapturedDraft(item,input,draft));
+        TEST(item==same&&entryCanCapture(NO,nil,item)&&Book==snapshot);
+        TEST(EQ(item[@"id"],draft[@"id"])&&EQ(item[@"type"],draft[@"type"])&&EQ(item[@"note"],draft[@"note"]));
+        TEST(EQ(item[@"tags"],@"记录")&&EQ(item[@"flag"],@"不计预算"));
+        TEST(!input->op&&!input->accumulator&&[input result]==CENTS(draft));
+        if(draft==yuan)TEST(!item[@"currency"]&&!item[@"fxRate"]&&!item[@"originalAmount"]);
+        else TEST(EQ(item[@"currency"],@"USD")&&item[@"fxRate"]==rate);
+    }
+    NSDictionary *before=[item copy];
+    TEST(!replaceCapturedDraft(item,input,nil)&&[item isEqual:before]&&[input result]==1300);
+    TEST(!entryCanCapture(YES,nil,item)&&!entryCanCapture(NO,nil,@{@"ref":@"paid"}));
+    NSDictionary *suggestion=@{@"remaining":@500};
+    item=freshEntry(@"餐饮");item[@"type"]=@"还款";
+    TEST(!entryCanCapture(NO,suggestion,item));
+    BOOL picked=NO;
+    TEST(entrySwitch(item,[NSMutableDictionary new],@"支出",@"餐饮",&picked));
+    suggestion=nil;
+    TEST(entryCanCapture(NO,suggestion,item)&&Book==snapshot&&!ROWS.count);
+    puts("Capture draft PASS: repeated voice/OCR in one editor, FX and CNY, reset arithmetic, protected drafts, cleared repayment and no write");
+    return 0;
+}
 static int checkAmountPad(void){
     NSDictionary *snapshot=Book;
     TEST(([entryAmountKeys() isEqual:@[@"1",@"2",@"3",@"删除",@"4",@"5",@"6",@"+",
@@ -1122,6 +1192,8 @@ int main(int argc,char **argv){
   TEST(checkCategoryTrends()==0);
   TEST(checkDueDay()==0);
   TEST(checkAmountPad()==0);
+  TEST(checkPickerDismissal()==0);
+  TEST(checkCaptureReplacement()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
   TEST(checkEffects()==0);

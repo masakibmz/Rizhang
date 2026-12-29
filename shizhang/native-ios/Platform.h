@@ -1050,12 +1050,21 @@ extern double CACurrentMediaTime(void);
 + (instancetype)largeDetent;
 + (instancetype)customDetentWithIdentifier:(NSString *)identifier resolver:(CGFloat (^)(id<UISheetPresentationControllerDetentResolutionContext>))resolver;
 @end
-@interface UISheetPresentationController:NSObject
+@class UIPresentationController;
+@protocol UIAdaptivePresentationControllerDelegate <NSObject>
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller;
+@end
+@interface UIPresentationController:NSObject
+@property(weak) id<UIAdaptivePresentationControllerDelegate> delegate;
+@property(readonly) UIViewController *presentedViewController;
+@end
+@interface UISheetPresentationController:UIPresentationController
 @property(copy) NSArray *detents;
 @property BOOL prefersGrabberVisible;
 @property CGFloat preferredCornerRadius;
 @end
 @interface UIViewController (Sheet)
+@property(readonly) UIPresentationController *presentationController;
 @property(readonly) UISheetPresentationController *sheetPresentationController;
 @end
 @interface NSLayoutConstraint:NSObject

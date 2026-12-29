@@ -303,6 +303,15 @@ static void checkTransferPath(void){
 static void checkEntry(void){
     for(int width=320;width<=440;width++){
         double w=entryLayout(width,640).w;
+        for(int capture=0;capture<=1;capture++)for(int foreign=0;foreign<=1;foreign++){
+            RZCaptureBar bar=captureBarLayout(w,foreign,capture);
+            VERIFY_MOTION(bar.selector>=44&&bar.rateX==bar.selector+2*bar.tool);
+            VERIFY_MOTION(capture?bar.tool>=44:!bar.tool);
+            if(foreign){
+                VERIFY_MOTION(!capture||bar.tool==44);
+                VERIFY_MOTION(bar.rateWidth>=122&&fabs(bar.rateWidth+bar.rateX-w)<.001);
+            }else VERIFY_MOTION(!bar.rateWidth&&(!capture||bar.rateX==w));
+        }
         for(int available=358;available<=RZPartSheetHeight;available++){
             RZKeyFrame ok=partKeyFrame(width-36,available,11),last=partKeyFrame(width-36,available,14);
             VERIFY_MOTION(ok.h>=2*44+RZPartGap&&fabs(ok.y+ok.h-last.y-last.h)<.001);
@@ -340,6 +349,19 @@ static void checkEntry(void){
         for(int height=468;height<=855;height++){
             RZEntryLayout normal=entryLayoutWithTools(widths[i],height,0);
             RZEntryLayout transfer=entryLayoutWithTools(widths[i],height,1);
+            for(int move=0;move<=1;move++){
+                RZEntryLayout s=move?transfer:normal;
+                double top=56,bottom=34,h=top+height+bottom,end=top+s.end;
+                double metaEnd=top+s.keysY-s.gap;
+                RZEntryScroll up=entryScroll(h,bottom,end,metaEnd,metaEnd-140,1,0);
+                VERIFY_MOTION(up.place&&up.lifted&&up.offset==149&&up.content>=h+up.offset);
+                RZEntryScroll blur=entryScroll(h,bottom,end,metaEnd,metaEnd-140,0,up.lifted);
+                RZEntryScroll down=entryScroll(h,bottom,end,metaEnd,h-bottom,1,up.lifted);
+                VERIFY_MOTION(blur.place&&!blur.lifted&&!blur.offset&&down.place&&!down.lifted&&!down.offset);
+                VERIFY_MOTION(blur.content>=end+bottom&&top+s.head-down.offset>=top);
+                RZEntryScroll manual=entryScroll(h,bottom,end,metaEnd,h-bottom,0,down.lifted);
+                if(manual.content>h)VERIFY_MOTION(!manual.place);
+            }
             for(int key=0;key<16;key++){
                 RZKeyFrame f=keyFrame(normal.w,normal.keyH,normal.keyGap,key);
                 VERIFY_MOTION(f.w>=64&&f.h==normal.keyH&&f.x+f.w<=normal.w+.001);
@@ -392,6 +414,7 @@ static void checkEntry(void){
     VERIFY_MOTION(g.rows==4&&g.visible==13&&entryCellX(g,12)==g.inset);
     VERIFY_MOTION(entryCellX(g,13)==entryCellX(g,1)&&entryCellX(g,13)+g.cellW<tall.w-g.inset);
     puts("PASS: 4x4 entry keys at 8 widths x 388 heights, compact savings pad, entry headers and category grid.");
+    puts("Capture layout PASS: CNY and FX actions, 44pt targets, keyboard blur and dismissal reset even when content exceeds viewport.");
 }
 static void checkReelWindow(void){
     for(long n=1;n<=305;n++){

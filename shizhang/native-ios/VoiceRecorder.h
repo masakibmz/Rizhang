@@ -13,10 +13,11 @@
     UILabel *transcript,*hint;
     NSString *spoken,*message;
     BOOL authorized,requested,holding,tapped,network,finishing,sessionOwned;
-    BOOL outside,finalReady;
+    BOOL outside,finalReady,delivering;
     NSInteger serial;
     long ledgerEpoch;
 @public
+    __weak UIViewController *destination;
     NSString *captureCode;
     NSDictionary *captureQuote;
 }
@@ -118,14 +119,18 @@ static __weak RZVoiceRecorder *activeVoice;
     [super viewWillDisappear:animated];
 }
 - (void)usePhrase:(NSString *)phrase{
-    if(ledgerEpoch!=BookEpoch||!self.view.window||self.presentedViewController)return;
+    if(delivering||ledgerEpoch!=BookEpoch||!self.view.window||self.presentedViewController||!destination)return;
     spoken=captureTrim(phrase);transcript.text=spoken;transcript.textColor=INK;
     NSDictionary *draft=voiceDraftInUnit(spoken,stamp([NSDate date]),captureCode,captureQuote);
     if(!draft){
         [self status:F(@"请核对 %@ 金额。若有多个金额，用「实付」或「改成」指定一个，或点「输入或修正文字」。",captureCode)];return;
     }
-    [self status:@"请在下一页核对并保存。"];
-    showCapturedEntry(self,draft,@"语音识别");
+    delivering=YES;
+    UIViewController *page=destination;
+    long epoch=ledgerEpoch;
+    [self dismissViewControllerAnimated:easeOn() completion:^{
+        if(epoch==BookEpoch)showCapturedEntry(page,draft,@"语音识别");
+    }];
 }
 - (void)typeInstead{
     if(holding||finishing)[self cancelCapture];
@@ -233,6 +238,6 @@ static __weak RZVoiceRecorder *activeVoice;
 static void openVoice(UIViewController *owner,NSString *unit,NSDictionary *quote){
     if(owner.presentedViewController)return;
     RZVoiceRecorder *recorder=[RZVoiceRecorder new];
-    recorder->captureCode=unit;recorder->captureQuote=quote;
+    recorder->destination=owner;recorder->captureCode=unit;recorder->captureQuote=quote;
     showSheet(owner,recorder);
 }

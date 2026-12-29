@@ -92,6 +92,25 @@ static NSInteger entryOriginalAmount(NSMutableDictionary *draft){
     draft[@"coupon"]=draft[@"originalCoupon"]?:@0;
     return N(draft[@"originalAmount"]);
 }
+// Availability depends only on editing, repayment and refund linkage.
+// A previous recognition and the currency never reserve these controls.
+static BOOL entryCanCapture(BOOL editing,NSDictionary *repaySuggestion,NSDictionary *item){
+    return !editing&&!repaySuggestion&&!text(item[@"ref"]).length;
+}
+static NSArray *captureEntryKinds(void){return @[@"支出",@"收入",@"退款"];}
+static BOOL replaceCapturedDraft(NSMutableDictionary *current,RZEntryAmount *amount,NSDictionary *draft){
+    if(!current||!amount||!draft||![captureEntryKinds() containsObject:text(draft[@"type"])]||
+       text(draft[@"ref"]).length||!fxCode(draft[@"currency"]?:@"CNY"))return NO;
+    NSMutableDictionary *next=[draft mutableCopy];
+    NSInteger original=entryOriginalAmount(next);
+    if(original<=0||original>999999999999LL)return NO;
+    // Tags and flags are manually assigned. Do not carry over calculator
+    // operands, stale exchange rates or a transfer's second account.
+    for(NSString *field in @[@"tags",@"flag"])if(text(current[field]).length)next[field]=current[field];
+    [current removeAllObjects];[current addEntriesFromDictionary:next];
+    [amount pressKey:@"清空"];amount->digits=decimal(original);
+    return YES;
+}
 static NSString *entryAccount(NSString *kind,NSString *category,NSString *child){
     return defaultEntryAccount()?:recentAccount(kind,category,child);
 }

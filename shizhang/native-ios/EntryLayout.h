@@ -21,6 +21,22 @@ static RZEntryLayout entryLayout(double width,double available){
     return s;
 }
 enum { RZEntryToolbar=44 };
+typedef struct {double selector,tool,rateX,rateWidth;} RZCaptureBar;
+static RZCaptureBar captureBarLayout(double width,int foreign,int capture){
+    double selector=74,tool=capture?(foreign?RZEntryToolbar:(width-selector)*.5):0;
+    double x=selector+2*tool;
+    return (RZCaptureBar){selector,tool,x,foreign?width-x:0};
+}
+typedef struct {double content,offset;int lifted,place;} RZEntryScroll;
+static RZEntryScroll entryScroll(double height,double bottom,double contentEnd,double metaEnd,
+                                double keyboard,int focused,int wasLifted){
+    int visible=focused&&keyboard>0&&keyboard<height-bottom-.5;
+    double offset=visible?hi(0,metaEnd+9-keyboard):0;
+    double content=hi(height+offset,contentEnd+hi(10,bottom));
+    // Restore the keyboard's displacement exactly once. Short phones can
+    // still scroll a tall transfer form manually after the keyboard closes.
+    return (RZEntryScroll){content,offset,offset>0,wasLifted||offset>0||content<=height};
+}
 typedef struct {double x,y,w,h;} RZKeyFrame;
 static RZKeyFrame keyFrame(double width,double height,double gap,int index){
     double col=(width-3*gap)/4;

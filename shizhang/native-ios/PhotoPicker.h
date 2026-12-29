@@ -1,5 +1,6 @@
 #pragma once
 #import "Artwork.h"
+#import "PhotoSelection.h"
 // The system grants access only to the images chosen by the user. The
 // draft holds bounded JPEGs until Save. No photo library enumeration.
 static UIImage *ledgerPhoto(id item){
@@ -13,20 +14,14 @@ static NSData *boundedPhotoJPEG(UIImage *source,NSInteger side){
     if(bytes.length>RZMaxCardImage)bytes=UIImageJPEGRepresentation(thumb,.65);
     return validPhotoBytes(bytes)?bytes:nil;
 }
-typedef void (^RZPicturesChosen)(NSArray *);
-@interface RZPhotoRequest:NSObject<PHPickerViewControllerDelegate>{
+@interface RZPhotoRequest:RZPhotoSelection<PHPickerViewControllerDelegate,UIAdaptivePresentationControllerDelegate>{
     __weak UIViewController *owner;
-    RZPicturesChosen finish;
-    NSArray *results;
-    NSMutableArray *ready;
     NSInteger side;
 }
-@property(readonly) BOOL busy;
 - (void)pickScreenshot:(UIViewController *)page done:(RZPicturesChosen)done;
 - (void)pick:(UIViewController *)page card:(BOOL)card done:(RZPicturesChosen)done;
 @end
 @implementation RZPhotoRequest
-- (BOOL)busy{return finish!=nil;}
 - (void)pick:(UIViewController *)page card:(BOOL)card done:(RZPicturesChosen)done{
     [self pickImages:page pixels:card?RZCardPixels:1680 limit:card?1:9 done:done];
 }
@@ -34,18 +29,18 @@ typedef void (^RZPicturesChosen)(NSArray *);
     [self pickImages:page pixels:3000 limit:1 done:done];
 }
 - (void)pickImages:(UIViewController *)page pixels:(NSInteger)pixels limit:(NSInteger)limit done:(RZPicturesChosen)done{
-    if(self.busy||page.presentedViewController)return;
-    owner=page;finish=[done copy];side=pixels;
+    if(self.busy||!page.view.window||page.presentedViewController)return;
     PHPickerConfiguration *config=[PHPickerConfiguration new];
     config.filter=[PHPickerFilter imagesFilter];config.selectionLimit=limit;
     PHPickerViewController *picker=[[PHPickerViewController alloc]initWithConfiguration:config];picker.delegate=self;
+    if(![self beginPicker:picker done:done])return;
+    owner=page;side=pixels;
     [page presentViewController:picker animated:easeOn() completion:nil];
+    picker.presentationController.delegate=self;
 }
 - (void)loadNext{
     if(!owner||ready.count>=results.count){
-        RZPicturesChosen callback=finish;finish=nil;results=nil;
-        NSArray *batch=[ready copy];ready=nil;
-        if(owner&&callback&&batch.count)callback(batch);
+        [self finishSelection:owner!=nil];
         return;
     }
     PHPickerResult *r=results[ready.count];
@@ -55,7 +50,7 @@ typedef void (^RZPicturesChosen)(NSArray *);
             NSData *bytes=boundedPhotoJPEG(source,self->side);
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
                 if(!validPhotoBytes(bytes)){
-                    self->finish=nil;self->results=nil;self->ready=nil;
+                    [self finishSelection:NO];
                     if(self->owner.view.window)notice(self->owner,@"未能读取照片",@"请换一张图片，或等原图下载完成后重试。");
                     return;
                 }
@@ -65,8 +60,15 @@ typedef void (^RZPicturesChosen)(NSArray *);
     }];
 }
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray *)selected{
-    results=[selected copy];ready=[NSMutableArray new];
-    [picker dismissViewControllerAnimated:easeOn() completion:^{[self loadNext];}];
+    if(![self receive:selected fromPicker:picker])return;
+    if(picker.presentingViewController){
+        [picker dismissViewControllerAnimated:easeOn() completion:^{
+            if([self beginLoadingAfterDismissal:picker])[self loadNext];
+        }];
+    }else if([self beginLoadingAfterDismissal:picker])[self loadNext];
+}
+- (void)presentationControllerDidDismiss:(UIPresentationController *)controller{
+    if([self beginLoadingAfterDismissal:controller.presentedViewController])[self loadNext];
 }
 @end
 @interface RZPhotoViewer:LedgerScreen<UIScrollViewDelegate>{

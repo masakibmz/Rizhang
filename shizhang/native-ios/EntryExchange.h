@@ -56,15 +56,17 @@
 - (void)drawCurrencyBarFrom:(BOOL)wasForeign{
     empty(currencyBar);rateValue=nil;rateDetail=nil;
     BOOL foreign=!EQ(unit,@"CNY"),animate=wasForeign!=foreign&&easeOn();
-    BOOL capture=!captureSource&&!editing&&!repaySuggestion&&!text(item[@"ref"]).length;
-    double w=W(currencyBar),left=74;
+    BOOL capture=entryCanCapture(editing,repaySuggestion,item);
+    double w=W(currencyBar);
+    RZCaptureBar bar=captureBarLayout(w,foreign,capture);
+    double left=bar.selector;
     UIButton *selector=tap(currencyBar,box(0,0,left,44),F(@"记账币种，%@",unit),self,@selector(changeUnit),0);
     label(selector,box(0,0,54,44),unit,15,RZSemibold,ORANGE,1);
     glyph(selector,box(53,0,18,44),@"chevron.down",11,ORANGE);
     if(capture){
         // Keep both actions in the same row. Their hit areas never shrink
         // below 44 points, even while the quote is moving into place.
-        double full=(w-left)*.5,prior=wasForeign?44:full,span=foreign?44:full;
+        double full=(w-left)*.5,prior=captureBarLayout(w,wasForeign,YES).tool,span=bar.tool;
         for(int i=0;i<2;i++){
             NSString *title=i?@"语音记账":readingScreenshot?@"识别中…":@"识别截图";
             UIButton *tool=tap(currencyBar,box(left+i*prior,0,prior,44),title,self,
@@ -83,14 +85,11 @@
         }
     }
     if(!foreign){
-        if(!capture){
-            NSString *title=captureSource?F(@"%@ · 请核对后点完成",captureSource):@"人民币 · 点左侧切换币种";
-            label(currencyBar,box(left,0,w-left,44),title,RZTypeCaption,RZMedium,captureSource?ORANGE:MUTED,2);
-        }
+        if(!capture)label(currencyBar,box(left,0,w-left,44),@"人民币 · 点左侧切换币种",RZTypeCaption,RZMedium,MUTED,2);
         return;
     }
-    if(capture)left+=88;
-    UIButton *rate=tap(currencyBar,box(left,0,w-left,44),@"修改或刷新汇率",self,@selector(rateOptions),0);
+    left=bar.rateX;
+    UIButton *rate=tap(currencyBar,box(left,0,bar.rateWidth,44),@"修改或刷新汇率",self,@selector(rateOptions),0);
     rateValue=label(rate,box(0,0,w-left-22,23),@"",15,RZSemibold,INK,2);
     rateDetail=label(rate,box(0,21,w-left-22,21),@"",12,RZRegular,MUTED,2);
     rateValue.minimumScaleFactor=.62;rateDetail.minimumScaleFactor=.68;
