@@ -60,6 +60,7 @@ static RZPassArtwork *passArtwork(UIView *host,CGRect frame,NSDictionary *spec,N
 #import "CardDIY.h"
 static void editFunds(UIViewController *,NSString *,Choice);
 static void chooseCardCurrency(UIViewController *,NSString *,Choice);
+static void chooseBank(UIViewController *,NSString *,Choice);
 @interface RZAccount:LedgerScreen{
  @public NSString *original;long initialKind;
  Choice callback;
@@ -335,7 +336,8 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  id cover=draftCover;
  NSString *account=original?:nameField.text;
  UIView *face=passArtwork(card,box(12,12,w*.345,75),draft,account,cover,w*.345);previewCard=face;
- tile(face,8,7,22,issuer.length?issuer:@"银行卡");
+ NSString *badge=cardIssuer(draft,account);
+ tile(face,8,7,22,badge.length?badge:@"银行卡");
  if(kind==1||kind==2)picture(face,box(10,37,18,14),[UIImage imageNamed:@"chip"],0);
  label(face,box(W(face)-49,6,42,22),currency,12,.46,passInk(draft,account,cover),2);
  tap(card,face.frame,@"预览与选择卡面",self,@selector(changeArtwork),0);
@@ -392,15 +394,21 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
    shown++;
  }
  y+=((shown+2)/3)*49+5;
- NSArray *bank=kind==1||kind==2||kind==5?RZLibrary[@"bankNames"]:typeNames()[kind];
- if(bank==typeNames()[kind])bank=bank.count>3?bank[3]:nil;
+ BOOL banking=bankAccountKind(kind);
+ NSString *selected=banking?(matchedBank(issuer)?:issuer):issuer;
+ NSArray *type=typeNames()[kind];
+ NSArray *bank=banking?quickBanks(selected):type.count>3?type[3]:nil;
  if(bank.count){
-  label(scroll,box(22,y,w,32),kind==1||kind==2||kind==5?@"所属银行":@"平台",16,.42,INK,0);y+=36;
+  label(scroll,box(22,y,w-136,36),banking?@"所属银行":@"平台",16,.42,INK,0);
+  if(banking){
+      chevronButton(scroll,box(width-140,y-4,122,44),@"全部银行",@"chevron.right",ORANGE,15,self,@selector(allBanks),0);
+  }
+  y+=42;
   double gw=(w-18)/4;
   for(long i=0;i<bank.count;i++){
     NSString *s=bank[i];UIButton *b=tap(scroll,box(18+i%4*(gw+6),y+i/4*70,gw,64),s,self,@selector(pick:),i);
-    selectionStyle(b,EQ(issuer,s),PAPER,RZRadiusControl);
-    tile(b,(gw-27)/2,6,27,s);label(b,box(2,37,gw-4,22),s,12.5,.18,EQ(s,issuer)?ORANGE:INK,1);
+    selectionStyle(b,EQ(selected,s),PAPER,RZRadiusControl);
+    tile(b,(gw-27)/2,6,27,s);label(b,box(2,37,gw-4,22),s,12.5,.18,EQ(s,selected)?ORANGE:INK,1);
   }
   y+=((bank.count+3)/4)*70;
  }
@@ -414,10 +422,19 @@ static void chooseCardCurrency(UIViewController *,NSString *,Choice);
  kind=b.tag;issuer=@"";if(changed)[self loadAmount];if(!manual)paint=N(typeNames()[kind][2]);
  if(!typed)nameField.text=kindTitle(kind);feedback();[self reload];
 }
-- (void)pick:(UIButton *)b{
- [self done];issuer=EQ(issuer,b.accessibilityLabel)?@"":b.accessibilityLabel;
- if(!typed)nameField.text=issuer.length?((kind==1||kind==2||kind==5)?F(@"%@%@",issuer,kindTitle(kind)):issuer):kindTitle(kind);
+- (void)selectIssuer:(NSString *)name{
+ issuer=name;
+ if(!typed)nameField.text=issuer.length?(bankAccountKind(kind)?bankAccountTitle(issuer,kind):issuer):kindTitle(kind);
  feedback();[self reload];
+}
+- (void)allBanks{
+    [self done];if(self.presentedViewController||!bankAccountKind(kind))return;
+    chooseBank(self,matchedBank(issuer)?:issuer,^(NSString *name){[self selectIssuer:name];});
+}
+- (void)pick:(UIButton *)b{
+    [self done];
+    NSString *current=bankAccountKind(kind)?(matchedBank(issuer)?:issuer):issuer;
+    [self selectIssuer:EQ(current,b.accessibilityLabel)?@"":b.accessibilityLabel];
 }
 - (void)save{
  if(saving||requesting)return;
@@ -528,7 +545,7 @@ static void wrapTrendCaption(UILabel *caption){
     caption.adjustsFontSizeToFitWidth=NO;
 }
 @interface RZChooser:LedgerScreen <UITableViewDataSource,UITableViewDelegate,UISearchBarDelegate,UIGestureRecognizerDelegate>{
- @public NSArray *names; NSString *chosen; Choice chooseBlock; BOOL account,currencyList;
+ @public NSArray *names; NSString *chosen; Choice chooseBlock; BOOL account,currencyList,bankList;
  UITableView *table;UISearchBar *search;NSArray *filtered;
  NSString *categoryKind,*parent;
  CategorySync updated;
@@ -556,6 +573,10 @@ static void wrapTrendCaption(UILabel *caption){
  table=[[UITableView alloc]initWithFrame:box(0,0,0,0) style:0];boundScroll(table);table.rowHeight=RZFormRow;table.dataSource=self;table.keyboardDismissMode=1;table.separatorStyle=0;surfaceStyle(table,RZRadiusCard);table.clipsToBounds=YES;[self.view addSubview:table];scroll.hidden=YES;
  keyboardLimit=anchorSearchTable(table,self.view,RZSpaceL,60,15);
  if(currencyList)search.placeholder=@"搜索币种名称或代码";
+ if(bankList){
+    search.placeholder=@"银行名称、简称或拼音";
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"自定义" style:0 target:self action:@selector(customBank)];
+ }
  if((account||categoryKind)&&[names.lastObject hasPrefix:@"＋ "]){
     createKey=names.lastObject;
     names=[names subarrayWithRange:(NSRange){0,names.count-1}];filtered=names;
@@ -581,6 +602,16 @@ static void wrapTrendCaption(UILabel *caption){
     [table addGestureRecognizer:pan];
     [table.panGestureRecognizer requireGestureRecognizerToFail:pan];
  }
+}
+- (void)customBank{
+    if(!bankList||self.presentedViewController)return;
+    [search resignFirstResponder];
+    inputText(self,@"自定义银行",search.text?:@"",NO,^(NSString *raw){
+        NSString *name=[raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if(!name.length||name.length>32){notice(self,@"请输入 1 至 32 个字的银行名称",nil);return;}
+        Choice apply=self->chooseBlock;
+        [self dismissViewControllerAnimated:easeOn() completion:^{apply(matchedBank(name)?:name);}];
+    });
 }
 - (void)createOption{
     NSString *key=createKey;Choice f=chooseBlock;
@@ -609,6 +640,7 @@ static void wrapTrendCaption(UILabel *caption){
     NSString *title=searching?@"没有匹配的结果":account?@"暂无可选账户":@"暂无可选项目";
     NSString *action=searching?@"清除搜索":createKey?[self display:createKey]:@"返回";
     SEL selector=searching?@selector(clearSearch):createKey?@selector(createOption):@selector(close);
+    if(bankList){action=@"自定义银行";selector=@selector(customBank);}
     placeholder=emptySearch(self.view,table,title,action,self,selector);
 }
 - (void)clearSearch{
@@ -804,19 +836,24 @@ static void wrapTrendCaption(UILabel *caption){
     [table reloadData];[self refreshPlaceholder];placeScroll(table,0);return;
  }
  NSMutableArray *out=[NSMutableArray new];
- if(currencyList)q=[q stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
+ if(currencyList||bankList)q=[q stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
  for(NSString *s in names){
+    if(bankList){
+        if(bankMatchesQuery(s,q))[out addObject:s];
+        continue;
+    }
     if(currencyList){
         if(!q.length||[currencySearchText(s) containsString:q])[out addObject:s];
         continue;
     }
     if(categoryKind&&categoryRemoved(categoryKind,parent,s))continue;
-    if(!q.length||[F(@"%@ %@ %@",[self display:s],s,text(RZLibrary[@"keywords"][s])).lowercaseString containsString:q.lowercaseString])
+    if(!q.length||[F(@"%@ %@ %@",[self display:s],s,text(RZLibrary[@"keywords"][s])).lowercaseString containsString:q.lowercaseString]||
+       (account&&bankAccountKind(accountKind(s))&&bankMatchesQuery(badgeName(s),q)))
         [out addObject:s];
  }
  filtered=out;
  [table reloadData];[self refreshPlaceholder];
- if(currencyList||(tileMode&&q.length))placeScroll(table,0);
+ if(currencyList||bankList||(tileMode&&q.length))placeScroll(table,0);
 }
 - (void)useCurrency:(UIButton *)sender{
     if(!currencyList||sender.tag<0||sender.tag>=filtered.count)return;
@@ -944,6 +981,11 @@ static void chooseCurrency(UIViewController *vc,NSString *title,NSString *curren
 }
 static void chooseCardCurrency(UIViewController *vc,NSString *current,Choice apply){
     chooseCurrency(vc,@"卡片币种",current,apply);
+}
+static void chooseBank(UIViewController *vc,NSString *current,Choice apply){
+    RZChooser *picker=[RZChooser new];picker.title=@"所属银行";picker->bankList=YES;
+    picker->names=bankOptions(current);picker->chosen=current;picker->chooseBlock=[apply copy];
+    showSheet(vc,picker);
 }
 static void choices(UIViewController *vc,NSString *title,NSArray *names,NSString *current,BOOL account,Choice block){
  RZChooser *picker=[RZChooser new];picker.title=title;picker->names=names;picker->chosen=current;picker->account=account;picker->chooseBlock=[block copy];showSheet(vc,picker);

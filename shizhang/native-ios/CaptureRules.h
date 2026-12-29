@@ -101,11 +101,31 @@ static NSString *captureTime(NSString *s,NSString *now){
     NSString *stampValue=F(@"%@ %@",day,time);
     return validLedgerStamp(stampValue)?stampValue:now;
 }
+// Only an actual bank name or spoken alias can identify an existing card.
+// Location names and pinyin search terms stay in the picker.
+static NSString *captureBankNames(NSMutableArray *names,NSString *key){
+    NSDictionary *spec=accountInfo(key);
+    NSString *issuer=text(spec[@"issuer"]);
+    if(issuer.length)[names addObject:issuer];
+    if(!bankAccountKind(N(spec[@"type"])))return issuer;
+    NSString *bank=cardIssuer(spec,key);
+    if(!RZLibrary[@"bankCards"][bank])return issuer;
+    if(![names containsObject:bank])[names addObject:bank];
+    for(NSString *alias in RZLibrary[@"bankAliases"][bank])
+        if(alias.length>=4||[alias hasSuffix:@"行"])[names addObject:alias];
+    return bank;
+}
 static NSString *captureAccount(NSString *phrase){
     NSString *best=nil;
     NSInteger high=0;
     for(NSString *key in accounts()){
-        NSArray *names=@[key,accountDisplay(key),text(accountInfo(key)[@"issuer"]),standardLabel(key)];
+        NSMutableArray *names=[@[key,accountDisplay(key),standardLabel(key)] mutableCopy];
+        NSString *issuer=captureBankNames(names,key);
+        if(RZLibrary[@"bankCards"][issuer]){
+            NSInteger kind=accountKind(key);
+            NSArray *types=kind==2?@[@"信用卡",@"贷记卡"]:kind==1?@[@"储蓄卡",@"借记卡"]:@[@"存款"];
+            for(NSString *type in types)[names addObject:F(@"%@%@",issuer,type)];
+        }
         NSInteger score=0;
         for(NSString *name in names)if(name.length>=2&&[phrase containsString:name]){
             NSInteger value=10+name.length;

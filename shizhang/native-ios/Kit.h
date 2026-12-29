@@ -248,6 +248,7 @@ static int styleFor(NSString *name){
     NSUInteger n=[baseCategories(NO) indexOfObject:name];return n>=12?11:(int)n;
 }
 static NSString *iconName(NSString *name){
+    if([name hasSuffix:@"银行"]||[name hasSuffix:@"农商行"]||[name hasSuffix:@"信用社"])return @"building.columns.fill";
     // These are semantic matches only. Custom labels live in the imported book.
     NSDictionary *symbols=@{@"饮料":@"cup.and.saucer.fill",@"零食":@"bag.fill",@"水果":@"leaf.fill",
         @"键盘":@"keyboard.fill",@"话费网费":@"wifi",@"日用品":@"cart.fill",@"付费会员":@"person.crop.circle.badge.checkmark",

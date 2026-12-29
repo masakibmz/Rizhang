@@ -21,6 +21,63 @@ const banks=[
   ['光大银行','ceb','ray','472777 8141a1 fbc55d','312440 513561 ffe3a3',false,false],
   ['浦发银行','spdb','bund','062764 077ca6 88ebfa','252d39 47576a e2b971',false,false],
 ]
+// Issuers are independent of account kinds. Keep the original 13 in their
+// existing order and append new artwork without renumbering existing badges.
+// Search-only terms (pinyin and initials) never participate in bill matching.
+const originalTerms={
+  cmb:['zhaoshang zsyh','招行'],ccb:['jianshe jsyh','中国建设银行 建行'],
+  boc:['zhongguo zgyh','中行'],icbc:['gongshang gsyh','中国工商银行 工行'],
+  abc:['nongye nyyh','中国农业银行 农行'],bocom:['jiaotong jtyh','交行'],
+  psbc:['youchu ycyh youzheng','中国邮政储蓄银行 邮政储蓄银行 邮储'],
+  pab:['pingan payh','平安'],citic:['zhongxin zxyh','中信'],
+  cmbc:['minsheng msyh','中国民生银行 民生'],cib:['xingye xyyh','兴业'],
+  ceb:['guangda gdyh','中国光大银行 光大'],spdb:['pufa pfyh','上海浦东发展银行 浦发']
+}
+// Name, stable asset key, engraving, debit and credit palettes, search,
+// additional issuer names, and optional dark ink for pale credit artwork.
+const additions=[
+  ['达州银行','dzccb','ridge','483023 946447 ffcf8b','102638 295769 e6c085','dazhou dzyh','达州市商业银行 达州商业银行 达州商行 达州城商行'],
+  ['四川银行','scbank','river','073770 0079b9 9feeff','191d3b 364984 8bdaff','sichuan scyh','川行'],
+  ['成都银行','cdcb','blossom','871a21 c94721 ffcd78','ecd5ae fff5dc ac6429','chengdu cdyh','成都市商业银行 成都商行',true],
+  ['达州农商银行','dzrcb','grain','07483c 367448 dbeb83','213931 445e4a e2c980','dazhounongshang dzns dznsyh','达州农村商业银行 达州农商行 达州农商 达州农信'],
+  ['四川农商银行','scrcu','bamboo','185634 328156 e7e094','17394c 306467 8ad9cb','sichuannongshang scns scnsyh sichuannongxin scnx','四川农信 四川农村信用社 四川省农村信用社 四川农商联合银行 四川农商行 四川农商 蜀信e'],
+  ['成都农商银行','cdrcb','leaf','005746 008468 d7f1a3','c5e2d8 f7fbf3 3e8065','chengdunongshang cdns cdnsyh','成都农村商业银行 成都农商行 成都农商',true],
+  ['四川天府银行','sctf','bamboo','1a3239 526565 ccebd6','302643 624b80 f0d1f9','sichuantianfu sctfyh tianfu tfyh','天府银行 南充市商业银行 南充商行'],
+  ['绵阳市商业银行','myccb','orbit','044872 008ab0 a0ebff','18273d 39577d cce4ee','mianyang myyh myssyyh mysh','绵阳商业银行 绵阳商行 绵阳银行'],
+  ['乐山市商业银行','lsccb','ridge','84221c c5422a ffe9ac','32203b 594967 e8b88d','leshan lsyh lssh','乐山商业银行 乐山商行 乐山银行'],
+  ['宜宾市商业银行','ybccb','river','142360 373e9b ffdf65','b9cbdc f4f9ff 36549a','yibin ybyh ybsh','宜宾商业银行 宜宾商行 宜宾银行',true],
+  ['泸州银行','lzb','river','771321 b52a36 ffbbaa','251c2a 49303c fbe2ab','luzhou lzyh','泸州市商业银行 泸州商行'],
+  ['自贡银行','zgccb','knot','862b10 c35609 ffdf78','352231 664042 f1c098','zigong zgyh','自贡市商业银行 自贡商行'],
+  ['遂宁银行','snccb','sail','083b76 187fa1 adecec','192f49 216273 e6c183','suining snyh','遂宁市商业银行 遂宁商行'],
+  ['长城华西银行','gwhx','wall','092e5b 2269a0 ffcb64','353030 5a4f3e e6c588','changchenghuaxi cchxyh hxyh','德阳银行 德阳市商业银行 长城华西'],
+  ['重庆银行','cqbank','bridge','152c57 235784 f6ca83','251839 563577 c7b6ff','chongqing cqyh','重庆市商业银行 重庆商行'],
+  ['重庆农商银行','crcb','ridge','81142a c12b40 ffd69e','2f333e 4b5367 ebdebb','chongqingnongshang cqns cqnsyh','重庆农村商业银行 重庆农商行 重庆农商 渝农商行'],
+  ['重庆三峡银行','cqtg','ridge','053d71 1d77ac b5edff','16333d 286563 8cdac2','chongqingsanxia cqsxyh sanxia sxyh','三峡银行'],
+  ['贵阳银行','gycb','blossom','821d29 ba3542 fbd799','242a46 3d5775 f7cdaa','guiyang gyyh','贵阳市商业银行 贵阳商行'],
+  ['贵州银行','gzbank','ridge','841632 c73347 ffc1a6','241b25 533746 e6b984','guizhou gzyh',''],
+  ['富滇银行','fdb','blossom','772328 ae3945 ffc68c','decfd0 fff1e9 b36770','fudian fdyh','昆明市商业银行',true],
+  ['广发银行','cgb','ray','8b2122 c54a2b ffd692','2c2727 504349 ebc69a','guangfa gfyh gdb','广东发展银行 广发'],
+  ['华夏银行','hxb','dragon','731d21 aa3833 f6d487','36353b 5c5760 c6c9d0','huaxia hxyh','华夏'],
+  ['浙商银行','czbank','knot','841431 bd2341 ffaf86','251f26 58434c fbd38e','zheshang zsyh','浙商'],
+  ['渤海银行','bohai','sail','0a3768 096493 a9df93','c9d6e7 effaff 346797','bohai bhyh cbhb','渤海',true],
+  ['恒丰银行','hfb','grain','102c50 165c8d dcc286','292d35 4d5259 e5c483','hengfeng hfyh egbank','恒丰'],
+  ['北京银行','bob','wall','8a1528 c62530 ffd68a','1d273a 3b4256 f1bd76','beijing bjyh','北京市商业银行 北京商行 北银'],
+  ['上海银行','bos','bund','112e76 2062a7 efb06d','252538 443c5d d2c6f8','shanghai shyh','上海城市合作银行 上银'],
+  ['江苏银行','jsbank','bridge','004171 1c6ca0 ffd270','d0d9db f2f9f8 36618b','jiangsu jsyh','',true],
+  ['南京银行','njcb','blossom','961939 c83754 ffdaad','2d2631 5f354a f7c7c8','nanjing njyh','南京市商业银行 南京商行 南银'],
+  ['宁波银行','nbbank','sun','914012 bc630b ffe798','2e2831 67473a ffd071','ningbo nbyh','宁波市商业银行 宁波商行'],
+  ['杭州银行','hzbank','bridge','133772 3471aa a2cfff','143033 286160 a0e3c2','hangzhou hzyh','杭州市商业银行 杭州商行 杭银'],
+  ['长沙银行','cscb','blossom','94162e d13342 f9a482','e4ccc3 fbf6eb b98b69','changsha csyh','长沙市商业银行 长沙商行',true],
+  ['广州银行','gcb','city','831a32 c43854 ffb784','36262a 6a3a44 f1cda4','guangzhou gzyh','广州市商业银行 广州商行 广银'],
+  ['西安银行','xab','wall','153977 206aba a3d3ff','33261f 684738 ffd691','xian xayh','西安市商业银行 西安商行'],
+  ['徽商银行','hsbank','knot','87112b b63438 f6cb98','292839 49394e cccddf','huishang hsyh','徽商'],
+  ['湖北银行','hbc','river','87062b c02248 f7b29c','302b38 584353 ffc68b','hubei hbyh',''],
+  ['汉口银行','hkb','bridge','04436e 047b9c 88f3e5','142c48 365979 e7d09f','hankou hkyh','武汉市商业银行 武汉商行'],
+  ['微众银行','webank','orbit','1c2734 334b64 e8c796','c5d5e7 f5f9ff 3e617d','weizhong wzyh','深圳前海微众银行 微众',true],
+  ['网商银行','mybank','leaf','003c84 007dba 96f0fd','172d4b 354c79 94dce7','wangshang wsyh','浙江网商银行 网商'],
+]
+// The Dazhou rural commercial bank uses the Sichuan Rural Credit app.
+export const bankBadges=additions.map(([name,id])=>[name,'logos/bank-'+(id==='dzrcb'?'scrcu':id)+'.jpg'])
 const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
 const line=(d,a=.5,w=1,c='url(#foil)')=>`<path fill="none" d="${d}" stroke="${c}" opacity="${a}" stroke-width="${w}" stroke-linecap="round"/>`
 const solid=(d,a=.5,c='url(#foil)')=>`<path d="${d}" fill="${c}" opacity="${a}"/>`
@@ -29,6 +86,34 @@ const spin=(n,f)=>repeat(n,i=>`<g transform="rotate(${i*360/n})">${f(i)}</g>`)
 function motif(kind,accent,light,credit){
  const wire=light?'#575d6b':'#ffffff'
  switch(kind){
+ case 'ridge':{
+    // Layered mountain silhouettes and a winding river in the foreground.
+    const hills=['M-320 15l90 -80 45 22 86 -73 62 28 76 -74 70 73 55 -13 72 79 85 32',
+      'M-320 45l90 -48 44 21 90 -81 25 30 87 -55 85 81 44 -17 62 42 100 -18',
+      'M-320 72l64 -25 35 5 86 -44 79 28 82 -55 65 35 58 -14 88 56 88 -33']
+    return oval(104,-94,66,66,.48,2)+
+      '<circle cx="104" cy="-94" r="56" fill="url(#foil)" opacity=".65"/>'+
+      hills.map((d,k)=>solid(d+'V100H-320Z',.10+k*.05)+repeat(7,i=>'<g transform="translate(0 '+(i*3.8)+')">'+line(d,i?.22:.72,i?1:2)+'</g>')).join('')+
+      repeat(17,i=>line('M-156 '+(196+i*4)+' C-210 153 '+(180+i*4)+' 120 39 87 S13 45 107 33',.63,1.5))+
+      repeat(8,i=>line('M-311 '+(100+i*9)+'h'+(243-i*17)+' M171 '+(87+i*8)+'h143',.40,1.1))
+ }
+ case 'river':
+    return repeat(45,i=>line('M-302 '+(64+i*4)+' C-112 '+(-60+i*7)+' 38 '+(214-i*4)+' 281 '+(-96+i*5),.55,1.6))+
+      repeat(17,i=>line('M-301 '+(95+i*3)+' Q-120 '+(202+i*4)+' 52 '+(82+i*6)+' T326 '+(70+i*3),.62,1.2,accent))+
+      repeat(12,i=>oval(47,-60,59+i*6,59+i*6,.38,1.4))+
+      solid('M-175 -72 Q-117 -123 -80 -82 Q-39 -140 10 -144 Q-35 -119 -72 -65 Q-118 -109 -175 -72Z',.83)
+ case 'bridge':{
+    const arc='M-295 44 Q-196 31 -129 -133 Q0 149 129 -133 Q196 31 295 44'
+    return line(arc,.85,5)+line('M-300 60H300 M-300 72H300 M-129 -165V94 M129 -165V94',.9,5)+
+      repeat(23,i=>line('M'+(i*11-121)+' 58V'+(8-141*((i*11-121)/129)**2),.65,1.6))+
+      repeat(2,i=>line('M'+(i?-129:129)+' -129L'+(i?-233:233)+' 61',.8,2))+
+      repeat(26,i=>line('M-287 '+(96+4*i)+'q85 -18 148 0t148 0t148 0t148 0',.54,1.15))
+ }
+ case 'blossom':
+    return repeat(3,j=>'<g transform="scale('+(1-j*.22)+') rotate('+(j*34)+')">'+spin(5,()=>
+      solid('M0 0C-172 -95 -117 -219 -26 -194L0 -168L26 -194C117 -219 172 -95 0 0Z',.19)+
+      repeat(19,i=>line('M0 -21 Q'+(i*15-135)+' -128 '+(i*6-54)+' '+(-170-29*Math.abs(i-9)/9),.62,1.25)))+'</g>')+
+      spin(21,()=>line('M0 0L6 -57',.74,1.8,accent)+'<circle cy="-55" r="4" fill="url(#foil)"/>')+oval(0,0,31,31,.85,3)
  case 'sun':
     return spin(24,i=>`<g transform="rotate(${i%2?3:0})">${solid('M-7 -77 Q-49 -139 3 -219 Q51 -123 9 -77Z',i%2?.32:.56)}
     ${repeat(7,j=>line(`M0 -82 Q${j*8-24} -136 3 -214`,.29,.92,j%2?wire:accent))}</g>`)+
@@ -93,6 +178,7 @@ function motif(kind,accent,light,credit){
  case 'ray':
     return spin(36,()=>solid('M-4 -84 L0 -224 L5 -84Z',.8)+line('M7 -85 L17 -192',.85,1.5))+
            repeat(19,i=>oval(0,0,5+i*4,5+i*4,.81,1.6))
+ default:throw Error('Unknown bank engraving: '+kind)
  }
 }
 
@@ -128,17 +214,28 @@ function render(kind,palette,light,credit){
 }
 export async function writeBankArt(out,library){
  const definitions={}
- for(const [bank,id,kind,debit,credit,lightDebit,lightCredit] of banks){
+ const more=additions.map(([name,id,kind,debit,credit,terms,aliases,light=false])=>
+   [name,id,kind,debit,credit,false,light,terms,aliases])
+ library.bankNames=[...library.bankNames,...additions.map(row=>row[0])]
+ library.bankAliases={}
+ library.bankSearch={}
+ const ids=new Set()
+ for(const [bank,id,kind,debit,credit,lightDebit,lightCredit,terms,aliases] of [...banks,...more]){
+    if(definitions[bank]||ids.has(id)||!library.logos[bank])throw Error('Invalid bank or missing badge: '+bank)
+    ids.add(id)
+    const [keywords,other]=originalTerms[id]||[terms,aliases]
+    library.bankAliases[bank]=other.split(' ').filter(Boolean)
+    library.bankSearch[bank]=[bank,other,id,keywords,keywords.split(' ')[0]+'yinhang'].join(' ')
     const variants=[]
     for(let i=0;i<2;i++){
         const light=i?lightCredit:lightDebit
         const file=`rzbank-${id}-${i?'credit':'debit'}.jpg`
         const svg=render(kind,i?credit:debit,light,!!i)
-        await sharp(svg).jpeg({quality:92,chromaSubsampling:'4:4:4',mozjpeg:false}).toFile(join(out,file))
+        await sharp(svg).jpeg({quality:originalTerms[id]?92:86,chromaSubsampling:'4:4:4',mozjpeg:false}).toFile(join(out,file))
         variants.push({file,light})
     }
     definitions[bank]=variants
  }
- if(library.bankNames.some(name=>!definitions[name]))throw Error('Missing bank art')
+ if(new Set(library.bankNames).size!==ids.size||library.bankNames.some(name=>!definitions[name]))throw Error('Missing bank art')
  library.bankCards=definitions
 }

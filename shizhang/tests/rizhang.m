@@ -990,21 +990,60 @@ static int checkCategoriesAndFeedback(void){
   puts("PASS: category protection, rename, removal, undo, restore, aliases, refunds, backup and save feedback preference.");
   return 0;
 }
+static int checkRegionalBanks(void){
+    TEST(Demo);Book=blankBook();
+    TEST(configureAccount(@"工资卡",(@{@"issuer":@"达州银行",@"type":@1}),@"1000"));
+    TEST(configureAccount(@"日常信用卡",(@{@"issuer":@"达州银行",@"type":@2}),@"50"));
+    TEST(configureAccount(@"备用卡",(@{@"issuer":@"达州农商银行",@"type":@1}),@"200"));
+    TEST(configureAccount(@"其他卡",(@{@"issuer":@"自定义测试银行",@"type":@1}),@"20"));
+    NSDictionary *snapshot=Book;
+    NSString *spoken=nil;
+    TEST(EQ(voiceAccount(@"达州银行储蓄卡买咖啡",&spoken),@"工资卡"));
+    TEST(EQ(voiceAccount(@"达州银行信用卡买咖啡",&spoken),@"日常信用卡"));
+    TEST(EQ(voiceAccount(@"达州农村商业银行买咖啡",&spoken),@"备用卡"));
+    TEST(EQ(captureAccount(@"支付方式 达州银行借记卡"),@"工资卡"));
+    TEST(EQ(captureAccount(@"付款 达州银行信用卡"),@"日常信用卡"));
+    TEST(EQ(captureAccount(@"达州农商行"),@"备用卡")&&!captureAccount(@"在达州吃饭"));
+    TEST([bankOptions(nil) containsObject:@"自定义测试银行"]&&[quickBanks(@"自定义测试银行") containsObject:@"自定义测试银行"]);
+    TEST([bankOptions(nil) count]==[RZLibrary[@"bankNames"] count]+1);
+    TEST(Book==snapshot&&actualFunds(@"工资卡")==100000&&actualFunds(@"备用卡")==20000&&!ROWS.count);
+    Book=blankBook();TEST(![bankOptions(nil) containsObject:@"自定义测试银行"]);
+    puts("Regional banks PASS: Dazhou city/rural and debit/credit routing, custom banks scoped to one book, no balance writes");
+    return 0;
+}
 static int checkCardMedia(void){
     TEST(Demo);Book=blankBook();
     NSArray *codes=cardCurrencies();
     TEST([codes[0] isEqual:@"CNY"]&&[codes containsObject:@"USD"]&&[codes containsObject:@"HKD"]);
     TEST([currencySearchText(@"CNY") containsString:@"rmb"]&&[currencySearchText(@"HKD") containsString:@"港币"]);
     for(NSString *code in codes)TEST(code.length==3&&currencyName(code).length);
-    TEST([RZLibrary[@"bankCards"] count]==13);
+    TEST([RZLibrary[@"bankCards"] count]==[RZLibrary[@"bankNames"] count]&&[RZLibrary[@"bankNames"] count]>=52);
+    NSMutableSet *bankFiles=[NSMutableSet new];
     for(NSString *bank in RZLibrary[@"bankNames"]){
         NSDictionary *debit=bankArtwork(@{@"type":@1},bank);
         NSDictionary *credit=bankArtwork(@{@"type":@2},bank);
         TEST([debit[@"file"] hasSuffix:@"-debit.jpg"]&&[credit[@"file"] hasSuffix:@"-credit.jpg"]);
+        TEST(text(RZLibrary[@"logos"][bank]).length&&N(RZLibrary[@"tints"][bank])&&bankMatchesQuery(bank,bank));
+        TEST(![bankFiles containsObject:debit[@"file"]]&&![bankFiles containsObject:credit[@"file"]]);
+        [bankFiles addObject:debit[@"file"]];[bankFiles addObject:credit[@"file"]];
+        TEST(EQ(cardIssuer(@{@"type":@1},bankAccountTitle(bank,1)),bank));
+        TEST(EQ(cardIssuer(@{@"type":@2},bankAccountTitle(bank,2)),bank));
+        TEST(EQ(cardIssuer(@{@"type":@5},bankAccountTitle(bank,5)),bank));
+        TEST(quickBanks(bank).count==16&&[quickBanks(bank) containsObject:bank]);
         TEST(!bankArtwork((@{@"type":@1,@"manual":@1}),bank)&&!bankArtwork(@{@"type":@0},bank));
     }
     TEST(EQ(cardIssuer(@{@"type":@1},@"建行"),@"建设银行"));
     TEST(EQ(cardIssuer(@{@"type":@2},@"招行信用卡"),@"招商银行"));
+    TEST([quickBanks(nil) containsObject:@"达州银行"]&&EQ(quickBanks(nil).firstObject,@"招商银行"));
+    TEST(EQ(matchedBank(@"达州市商业银行储蓄卡"),@"达州银行")&&EQ(matchedBank(@"达州农商行信用卡"),@"达州农商银行"));
+    TEST(EQ(matchedBank(@"四川农信"),@"四川农商银行")&&!matchedBank(@"达州")&&!matchedBank(@"达州公交卡"));
+    TEST(EQ(bankAccountTitle(@"达州银行",5),@"达州银行存款"));
+    for(NSString *term in @[@"达州",@"达州商行",@"dazhou",@"DZYH",@"DZCCB"])TEST(bankMatchesQuery(@"达州银行",term));
+    TEST(!bankMatchesQuery(@"达州银行",@"达州农商")&&bankMatchesQuery(@"达州农商银行",@"达州农商"));
+    TEST(EQ(bankArtwork(@{@"type":@1},@"达州银行")[@"file"],@"rzbank-dzccb-debit.jpg"));
+    TEST(EQ(bankArtwork(@{@"type":@2},@"达州银行")[@"file"],@"rzbank-dzccb-credit.jpg"));
+    TEST(!bankArtwork(@{@"type":@1},@"自定义测试银行"));
+    puts("Bank art PASS: distinct debit and credit assets, quick choices, issuer aliases, savings names and pinyin search");
     NSArray *covers=RZLibrary[@"cardDesigns"];
     TEST(covers.count==31&&!cardDesign(@"../photo")&&!cardDesign([NSData data]));
     NSMutableDictionary *selection=[NSMutableDictionary new];
@@ -1179,6 +1218,7 @@ int main(int argc,char **argv){
   TEST(checkWalletChanges()==0);
   TEST(checkPersonalSetup()==0);
   TEST(checkCardMedia()==0);
+  TEST(checkRegionalBanks()==0);
   TEST(checkReimbursements()==0);
   TEST(checkSavings()==0);
   TEST(checkGoalPlans()==0);

@@ -79,9 +79,9 @@ static NSString *voiceAccount(NSString *phrase,NSString **spoken){
     NSString *best=nil,*matched=@"";
     long high=0;
     for(NSString *key in accounts()){
-        NSString *issuer=text(accountInfo(key)[@"issuer"]);
         NSMutableArray *names=[NSMutableArray new];
-        mergeNames(names,@[key,accountDisplay(key),issuer,standardLabel(key)]);
+        mergeNames(names,@[key,accountDisplay(key),standardLabel(key)]);
+        NSString *issuer=captureBankNames(names,key);
         if(EQ(key,@"微信支付"))mergeNames(names,@[@"微信",@"零钱",@"零钱通"]);
         if(EQ(key,@"支付宝"))mergeNames(names,@[@"余额宝"]);
         long kind=accountKind(key);

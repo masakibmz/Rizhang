@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync,mkdirSync,existsSync,statSync} from 'node:fs'
 import vm from 'node:vm'
 import {join,resolve} from 'node:path'
 import sharp from 'sharp'
-import {artworkSource,writeBankArt} from './bank-art.mjs'
+import {artworkSource,bankBadges,writeBankArt} from './bank-art.mjs'
 import {categorySources,writeCategoryArt} from './category-art.mjs'
 const out=process.argv[2],web=resolve('../banmei-web/dist')
 mkdirSync(out,{recursive:true})
@@ -18,13 +18,15 @@ const sources=[...files.map(x=>join(web,x+'.js')),join(web,'categories.svg'),joi
 const target=join(out,'RZLibrary.json')
 const data=vm.runInNewContext(files.map(x=>read(x+'.js')).join('\n')+'\n;({library,dialPalette,spend,income,brandAssets,accountTypes,bankNames,cardPaint,gameLibrary,seededGames,passArt,autoArt,chip,seal:0})',
  {localStorage:{getItem(){return null}}},{timeout:5000})
-const logos=Object.fromEntries(data.brandAssets),images=[...new Set(Object.values(logos))]
+const logos=Object.fromEntries([...data.brandAssets,...bankBadges]),images=[...new Set(Object.values(logos))]
 logos['Apple Developer']=logos['Apple One']
 const key=JSON.stringify([...sources,...covers.map(coverFile),...images.map(f=>join(web,f))].map(f=>statSync(f).mtimeMs))
 const cached=join(out,'manifest.cache')
 if(existsSync(target)&&existsSync(cached)&&readFileSync(cached,'utf8')===key){
- const {tiles}=JSON.parse(readFileSync(target,'utf8'))
- if(tiles&&covers.every(c=>existsSync(join(out,c.thumb)))&&[...new Set(Object.values(tiles))].every(name=>existsSync(join(out,name+'.png'))))process.exit(0)
+ const {tiles,bankCards,logos:badges}=JSON.parse(readFileSync(target,'utf8'))
+ if(tiles&&bankCards&&covers.every(c=>existsSync(join(out,c.thumb)))&&
+    Object.values(bankCards).flat().every(c=>existsSync(join(out,c.file)))&&
+    [...new Set([...Object.values(tiles),...Object.values(badges)])].every(name=>existsSync(join(out,name+'.png'))))process.exit(0)
 }
 const {library,accountTypes,bankNames,cardPaint,gameLibrary,seededGames}=data
 const m={accountTypes,bankNames,paint:cardPaint.map(x=>parseInt(x.slice(1),16)),gameLibrary,seededGames,marks:{},colors:{},logos:{},tints:{},subs:{},keywords:{}}
