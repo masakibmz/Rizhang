@@ -419,6 +419,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property NSInteger contentMode;
 @end
 @interface UIControl : UIView
+@property(getter=isHighlighted) BOOL highlighted;
 @property(getter=isEnabled) BOOL enabled;
 @property(readonly,getter=isTracking) BOOL tracking;
 - (void)sendActionsForControlEvents:(NSUInteger)events;
@@ -429,12 +430,12 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property NSInteger state;
 @end
 @interface UIMenu : NSObject
++ (instancetype)menuWithTitle:(NSString *)title image:(UIImage *)image identifier:(NSString *)identifier options:(NSUInteger)options children:(NSArray *)children;
 + (instancetype)menuWithTitle:(NSString *)title children:(NSArray *)children;
 @end
 @interface UIButton : UIControl
 @property(strong) UIMenu *menu;
 @property BOOL showsMenuAsPrimaryAction;
-+ (instancetype)buttonWithType:(NSInteger)type;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
 @end
 @interface UIGlassEffect : NSObject
@@ -495,6 +496,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (NSString *)stringByAppendingString:(NSString *)other;
 - (NSString *)stringByReplacingOccurrencesOfString:(NSString *)a withString:(NSString *)b;
 - (NSArray *)componentsSeparatedByString:(NSString *)separator;
+- (NSArray *)componentsSeparatedByCharactersInSet:(NSCharacterSet *)set;
 - (BOOL)hasPrefix:(NSString *)s;
 - (BOOL)containsString:(NSString *)s;
 - (NSInteger)integerValue;
@@ -693,6 +695,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event;
 @end
 @interface UIGestureRecognizer:NSObject
+@property BOOL cancelsTouchesInView;
 @property(weak) id delegate;
 - (instancetype)initWithTarget:(id)target action:(SEL)action;
 @property(readonly) NSInteger state;
@@ -850,7 +853,6 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 @property(strong) NSLocale *locale;
 @end
 @interface UITextField:UIControl
-@property(getter=isSecureTextEntry) BOOL secureTextEntry;
 @property(copy) NSString *placeholder;
 @property(copy) NSString *text;
 @property NSInteger keyboardType;

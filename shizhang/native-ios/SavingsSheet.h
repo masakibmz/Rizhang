@@ -41,6 +41,101 @@ static NSString *savingsCaption(long amount,long target){
 @protocol RZSavingsResult
 - (void)showSavings:(NSString *)key from:(long)before to:(long)after;
 @end
+// A part is edited locally. Swiping down or closing the sheet leaves even
+// an existing allocation intact. Only confirmation can replace that row.
+@interface RZSavingsAmount:LedgerScreen{
+ @public NSString *account,*goalID,*target;
+    BOOL withdrawal,physical,reveal;
+    NSMutableDictionary *parts;
+    __weak LedgerScreen *owner;
+ @private NSString *digits;
+    BOOL replace,finished;
+    UILabel *amount,*hint;
+    UIButton *confirm,*all;
+}
+@end
+@implementation RZSavingsAmount
+- (void)viewDidLoad{
+    [super viewDidLoad];
+    self.title=withdrawal?@"取回金额":@"存入金额";
+    replace=parts[account]!=nil;
+    digits=replace?decimal(N(parts[account])):@"";
+}
+- (void)privacy{reveal=!reveal;[self reload];feedback();}
+- (NSInteger)maximum{return savingsPartLimit(account,goalID,target,withdrawal,physical,parts);}
+- (void)updateInput{
+    BOOL mask=Hidden&&!reveal;
+    NSInteger n=digits.length?parseAmount(digits):0,cap=[self maximum];
+    NSString *problem=savingsPartError(account,n,goalID,target,withdrawal,physical,parts);
+    NSString *value=savingsInputText(digits,reveal);
+    amount.text=value;amount.accessibilityLabel=mask?@"金额已隐藏":value;
+    amount.textColor=!digits.length?MUTED:problem?semantic(RZNegative):INK;
+    BOOL clearing=!n&&parts[account]!=nil;
+    if(!problem&&!clearing&&!withdrawal&&!knownAccount(account))problem=@"请先在钱包填写账户余额。";
+    hint.textColor=problem?semantic(RZNegative):MUTED;
+    hint.text=problem?:clearing?@"确认后将清空该账户的填写金额":mask?@"金额已隐藏，点右上角眼睛查看":
+        F(@"最多可%@ %@",withdrawal?@"取回":@"存入",moneyWithPrivacy(cap,NO));
+    all.enabled=cap>0&&cap<=999999999999LL;
+    all.alpha=all.enabled?1:.48;
+    BOOL ready=!problem&&(n>0||clearing);
+    confirm.enabled=ready;
+    confirm.backgroundColor=ready?ORANGE:semantic(RZFunctionKey);
+    [confirm setTitleColor:ready?onAccent():MUTED forState:0];
+}
+- (void)fill{
+    NSInteger cap=[self maximum];
+    if(cap<=0||cap>999999999999LL||finished)return;
+    digits=decimal(cap);replace=YES;[self updateInput];feedback();
+}
+- (void)confirmPart{
+    if(finished||!confirm.enabled||!owner)return;
+    NSString *error=nil;
+    if(!setSavingsPart(parts,account,digits,goalID,target,withdrawal,physical,&error)){
+        [self updateInput];hint.text=error;return;
+    }
+    finished=YES;feedback();
+    LedgerScreen *page=owner;
+    [self dismissViewControllerAnimated:easeOn() completion:^{[page reload];}];
+}
+- (void)key:(UIButton *)b{
+    if(finished)return;
+    [HapticsManager amountKey:b];
+    if(b.tag==7)digits=@"";
+    else if(b.tag==3){if(digits.length)digits=prefix(digits,digits.length-1);}
+    else digits=appendAmountDigit(replace?@"":digits,b.accessibilityLabel);
+    replace=NO;[self updateInput];
+}
+- (void)draw{
+    if(Hidden){
+        UIBarButtonItem *eye=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
+        eye.accessibilityLabel=reveal?@"隐藏本页金额":@"临时显示本页金额";
+        self.navigationItem.rightBarButtonItem=eye;
+    }
+    double w=width-2*RZInset;
+    UIView *card=block(scroll,box(RZInset,top+6,w,136),PAPER,RZRadiusCard);
+    tile(card,14,14,30,badgeName(account));
+    NSString *title=savingsFillTitle([self maximum],reveal);
+    double span=lo(w*.49,hi(72,[title sizeWithAttributes:@{NSFontAttributeName:rzFont(14,RZMedium)}].width+22));
+    label(card,box(53,7,w-span-69,44),accountDisplay(account),RZTypeBody,RZSemibold,INK,0);
+    all=button(card,box(w-span-10,7,span,44),@"",ORANGE,RZTypeNote,self,@selector(fill),0);
+    all.accessibilityLabel=title;
+    UIView *pill=block(all,box(0,5,span,34),selectionTint(),17);pill.userInteractionEnabled=NO;
+    label(pill,box(7,0,span-14,34),title,RZTypeNote,RZSemibold,ORANGE,1);
+    amount=amountLabel(card,box(14,50,w-28,49),@"",RZTypeHero,RZHeavy,INK,1);
+    hint=label(card,box(12,99,w-24,26),@"",RZTypeCaption,RZRegular,MUTED,1);
+    NSArray *keys=entryAmountKeys();double end=0;
+    for(int j=0;j<15;j++){
+        RZKeyFrame f=partKeyFrame(w,height-top-bottom,j);
+        CGRect frame=box(RZInset+f.x,top+f.y,f.w,f.h);
+        NSString *key=j==7?@"清空":j==11?@"确认":keys[j];
+        RZKeyStyle style=j==11?RZActionKey:j%4==3?RZToolKey:RZDigitKey;
+        UIButton *b=amountKeyButton(scroll,frame,key,style,self,j==11?@selector(confirmPart):@selector(key:),j);
+        if(j==11)confirm=b;
+        end=hi(end,top+f.y+f.h);
+    }
+    scroll.delaysContentTouches=NO;[self updateInput];[self finish:end];
+}
+@end
 @interface RZSavingsSheet:LedgerScreen{
  @public NSString *target,*goalID,*sourceAccount;
     BOOL withdrawal;
@@ -49,9 +144,6 @@ static NSString *savingsCaption(long amount,long target){
     BOOL physical,done,reveal;
     UIBarButtonItem *saveButton;
     NSString *date;
-    NSString *partKey;
-    __weak UIAlertController *partPanel;
-    __weak UIAlertAction *partConfirm;
 }
 @property(weak) LedgerScreen<RZSavingsResult> *resultPage;
 @end
@@ -162,47 +254,13 @@ static NSString *savingsCaption(long amount,long target){
     if(withdrawal)[parts removeAllObjects];
     [self reload];feedback();
 }
-- (void)validatePart:(UITextField *)field{
-    NSInteger n=field.text.length?parseAmount(field.text):0;
-    NSString *problem=savingsPartError(partKey,n,goalID,target,withdrawal,physical,parts);
-    NSInteger maximum=savingsPartLimit(partKey,goalID,target,withdrawal,physical,parts);
-    NSString *hint=problem;
-    if(!hint&&!withdrawal&&!knownAccount(partKey))hint=@"请先在钱包填写账户余额。";
-    if(!hint)hint=Hidden&&!reveal?@"金额已隐藏":F(@"最多可%@ %@",withdrawal?@"取回":@"存入",[self figure:maximum]);
-    if(!EQ(partPanel.message,hint))partPanel.message=hint;
-    partConfirm.enabled=!problem&&(n>0||parts[partKey]!=nil);
-}
 - (void)editPart:(UIButton *)b{
-    if(b.tag<0||b.tag>=sources.count||self.presentedViewController)return;
-    NSString *key=sources[b.tag];partKey=key;
-    NSString *title=F(@"%@ · %@金额",accountDisplay(key),withdrawal?@"取回":@"存入");
-    UIAlertController *panel=[UIAlertController alertControllerWithTitle:title message:@" " preferredStyle:1];
-    partPanel=panel;
-    [panel addTextFieldWithConfigurationHandler:^(UITextField *field){
-        field.secureTextEntry=Hidden&&!self->reveal;
-        field.text=self->parts[key]?decimal(N(self->parts[key])):@"";
-        field.placeholder=@"0.00";amountFieldStyle(field,RZTypeLead);
-        [field addTarget:self action:@selector(validatePart:) forControlEvents:1<<17];
-    }];
-    UITextField *field=panel.textFields.firstObject;
-    [panel addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-    Choice apply=^(NSString *value){
-        NSString *error=nil;
-        if(!setSavingsPart(self->parts,key,value,self->goalID,self->target,self->withdrawal,self->physical,&error)){
-            notice(self,@"请核对金额",error);return;
-        }
-        [self reload];feedback();
-    };
-    NSInteger maximum=savingsPartLimit(key,goalID,target,withdrawal,physical,parts);
-    if(maximum>0&&maximum<=999999999999L){
-        NSString *all=Hidden&&!reveal?@"全部":F(@"全部（%@）",[self figure:maximum]);
-        [panel addAction:[UIAlertAction actionWithTitle:all style:0 handler:^(UIAlertAction *a){apply(decimal(maximum));}]];
-    }
-    UIAlertAction *confirm=[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *a){
-        apply(field.text);
-    }];
-    partConfirm=confirm;[panel addAction:confirm];[self validatePart:field];
-    [self presentViewController:panel animated:easeOn() completion:nil];
+    if(done||b.tag<0||b.tag>=sources.count||self.presentedViewController)return;
+    RZSavingsAmount *editor=[RZSavingsAmount new];
+    editor->account=sources[b.tag];editor->goalID=goalID;editor->target=target;
+    editor->withdrawal=withdrawal;editor->physical=physical;editor->reveal=reveal;
+    editor->parts=parts;editor->owner=self;
+    presentSheet(self,editor,RZPartSheetHeight);
 }
 - (void)save{
     if(done||!parts.count)return;

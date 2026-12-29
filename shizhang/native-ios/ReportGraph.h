@@ -216,7 +216,7 @@ static NSString *shortBar(NSInteger value,BOOL compact){
     NSUInteger n=[(NSArray *)(pick?pick[@"rows"]:current[@"included"]) count];
     centerLabel.text=title;centerLabel.textColor=pick?INK:MUTED;
     price.textColor=receiptTint(income);
-    countLabel.text=pick&&read1>0?F(@"%.1f%% · %lu 笔",100*read1/hi(1,total),n):n?F(@"共 %lu 笔",n):@"暂无记录";
+    countLabel.text=pick&&read1>0?F(@"%.1f%% · %lu 笔 ›",100*read1/hi(1,total),n):n?F(@"共 %lu 笔 ›",n):@"暂无记录";
     double high=0,low=0;
     for(RZReportBar *bar in columns){high=hi(high,bar->amount);low=lo(low,bar->amount);}
     scale=reportScale(W(self),H(self)-RZPlotTop-RZPlotBottom,(int)columnCount,low,high);

@@ -227,7 +227,11 @@ static int checkSavingsLimits(void){
     TEST(!setSavingsPart(draft,a,@"60000",nil,bank,NO,NO,&why));
     Hidden=YES;
     TEST(!setSavingsPart(draft,a,@"60000",@"g",nil,NO,NO,&why)&&![why containsString:@"6,000"]);
+    TEST(EQ(savingsInputText(@"632.10",NO),@"¥ ••••")&&EQ(savingsFillTitle(600000,NO),@"全部"));
+    TEST(EQ(savingsInputText(@"632.10",YES),@"¥632.10")&&EQ(savingsFillTitle(600000,YES),@"全部（¥6,000.00）"));
+    TEST(Hidden&&Book==prior&&N(draft[a])==600000);
     Hidden=NO;
+    TEST(EQ(savingsInputText(@"12.",NO),@"¥12.")&&EQ(savingsInputText(@"",NO),@"¥0.00"));
     TEST(setSavingsPart(draft,a,@"",@"g",nil,NO,NO,&why)&&!draft[a]);
     TEST(setSavingsPart(draft,a,@"5900",nil,bank,YES,YES,&why));
     TEST(!setSavingsPart(draft,a,@"5900.01",nil,bank,YES,YES,&why));
@@ -674,6 +678,42 @@ static int checkDueDay(void){
     puts("PASS: due-day only, once per day, multi-card, unknown amount, insufficient funds, partial and full repayment, duplicate/stale protection, undo.");
     return 0;
 }
+static int checkAmountPad(void){
+    NSDictionary *snapshot=Book;
+    TEST(([entryAmountKeys() isEqual:@[@"1",@"2",@"3",@"删除",@"4",@"5",@"6",@"+",
+                                      @"7",@"8",@"9",@"−",@".",@"0",@"00",@"完成"]]));
+    RZEntryAmount *input=[RZEntryAmount new];
+    TEST(EQ([input actionTitle],@"完成")&&!input->op&&[input result]==0);
+    for(NSString *key in @[@"1",@"2",@".",@"3",@"+",@"0",@".",@"0",@"5"])TEST(![input pressKey:key]);
+    TEST(EQ([input actionTitle],@"=")&&input->accumulator==1230&&[input result]==1235);
+    TEST(![input pressKey:@"="]&&EQ(input->digits,@"12.35")&&!input->op&&!input->accumulator);
+    TEST(EQ([input actionTitle],@"完成")&&snapshot==Book);
+    for(NSString *key in @[@"−",@"2",@".",@"4",@"5",@"="])TEST(![input pressKey:key]);
+    TEST(EQ(input->digits,@"9.90")&&[input result]==990);
+    // Typing a digit after equals starts a new figure. Replacing an
+    // operator does not repeat the previous operand.
+    for(NSString *key in @[@"2",@"00",@"+",@"−",@"5",@"+",@"1",@"="])TEST(![input pressKey:key]);
+    TEST([input result]==19600&&EQ(input->digits,@"196.00"));
+    for(NSString *key in @[@"−",@"1",@"删除",@"删除"])TEST(![input pressKey:key]);
+    TEST(!input->op&&[input result]==19600&&EQ([input actionTitle],@"完成"));
+    for(NSString *key in @[@"+",@"1",@"9",@".",@"3"])TEST(![input pressKey:key]);
+    // Long delete and its VoiceOver action send the same clear command.
+    TEST(![input pressKey:@"清空"]&&!input->digits.length&&!input->op&&!input->accumulator);
+    TEST(EQ([input actionTitle],@"完成")&&![input result]);
+    for(NSString *key in @[@".",@"0",@"1",@"−",@".",@"0",@"2"])TEST(![input pressKey:key]);
+    TEST([input pressKey:@"="]&&input->op&&EQ(input->digits,@"0.02")&&input->accumulator==1);
+    TEST(![input pressKey:@"删除"]&&![input pressKey:@"1"]&&![input pressKey:@"="]&&[input result]==0);
+    input->digits=@"9999999999.99";
+    TEST(![input pressKey:@"+"]&&![input pressKey:@"1"]&&[input pressKey:@"="]&&input->op);
+    TEST(![input pressKey:@"清空"]&&!input->accumulator&&!input->op);
+    for(NSString *key in @[@"00",@".",@".",@"3",@"0",@"9",@"+",@".",@"7",@"="])TEST(![input pressKey:key]);
+    TEST(EQ(input->digits,@"1.00")&&[input result]==100&&Book==snapshot);
+    TEST(EQ(recordNote(@{@"note":@"  午餐\n\tApple One  续费\r\n"}),@"午餐 Apple One 续费"));
+    TEST(!recordNote(@{@"note":@" \n "}).length&&!recordNote(@{}).length);
+    TEST(EQ(appendAmountDigit(@"1.23",@"0"),@"1.23")&&EQ(appendAmountDigit(@"0",@"00"),@"0"));
+    puts("Amount pad PASS: 16 keys, exact cents, chaining, equals without save, long clear, negative and overflow correction, one-line notes");
+    return 0;
+}
 static int checkDrafts(void){
   NSString *browse=Day;
   for(NSString *past in @[@"2001-12-26",@"1998-02-01",@"2099-10-31"]){
@@ -1081,6 +1121,7 @@ int main(int argc,char **argv){
   TEST(checkAnnualReports()==0);
   TEST(checkCategoryTrends()==0);
   TEST(checkDueDay()==0);
+  TEST(checkAmountPad()==0);
   TEST(checkDrafts()==0);
   TEST(checkCategoriesAndFeedback()==0);
   TEST(checkEffects()==0);

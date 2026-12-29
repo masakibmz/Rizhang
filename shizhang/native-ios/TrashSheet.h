@@ -1,7 +1,7 @@
 #pragma once
 // Each action carries its immutable transaction. A delayed touch must not
 // target the next entry after an expiry pass or a table reload.
-@interface RZTrashAction:UIButton
+@interface RZTrashAction:RZPressButton
 @property(strong) NSDictionary *record;
 @end
 @implementation RZTrashAction @end
@@ -73,6 +73,7 @@ enum { RZTrashRowHeight=92,RZTrashRestoreWidth=62 };
         cell->meta=label(cell->info,box(inset,36,available,21),@"",RZTypeCaption,RZRegular,MUTED,0);
         cell->retention=label(cell->info,box(inset,58,available,22),@"",RZTypeCaption,RZRegular,MUTED,0);
         cell->restore=[[RZTrashAction alloc]initWithFrame:box(infoWidth,(h-RZAction)*.5,RZTrashRestoreWidth,RZAction)];
+        cell->restore.pressStyle=RZPressKey;
         [cell->restore addTarget:self action:@selector(recover:) forControlEvents:tapEvent];[host addSubview:cell->restore];
         label(cell->restore,cell->restore.bounds,@"恢复",RZTypeValue,RZSemibold,ORANGE,1);
         cell->rule=block(host,box(inset,0,w-2*inset,RZStroke),hairlineColor(),0);

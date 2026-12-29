@@ -24,6 +24,48 @@ static double rzLinear(int channel){
 static double rzLuma(unsigned color){
     return .2126*rzLinear(color>>16)+.7152*rzLinear((color>>8)&255)+.0722*rzLinear(color&255);
 }
+static unsigned blend(unsigned fg,unsigned bg,double opacity){
+    unsigned rgb=0;
+    for(int shift=0;shift<=16;shift+=8){
+        double a=(fg>>shift)&255,b=(bg>>shift)&255;
+        rgb|=(unsigned)round(b+(a-b)*opacity)<<shift;
+    }
+    return rgb;
+}
+static double contrastRatio(unsigned a,unsigned b){
+    double x=rzLuma(a)+.05,y=rzLuma(b)+.05;
+    return hi(x,y)/lo(x,y);
+}
+static void checkPress(void){
+    VERIFY_MOTION(RZRuleDay>0&&RZRuleDay<.115&&RZRuleNight>=.14);
+    for(int dark=0;dark<=1;dark++){
+        unsigned card=dark?rzPalette[RZFloating].night:rzPalette[RZCard].day;
+        unsigned tool=dark?rzPalette[RZFunctionKey].night:rzPalette[RZFunctionKey].day;
+        unsigned text=dark?rzPalette[RZText].night:rzPalette[RZText].day;
+        unsigned caption=dark?rzPalette[RZSecondary].night:rzPalette[RZSecondary].day;
+        unsigned sheet=dark?rzPalette[RZSheet].night:rzPalette[RZSheet].day;
+        VERIFY_MOTION(contrastRatio(tool,card)>1.12&&contrastRatio(text,tool)>4.5);
+        for(int mode=0;mode<=2;mode++){
+            RZPressPose row=pressPose(RZPressRow,1,dark,mode==RZMotionStandard);
+            RZPressPose key=pressPose(RZPressKey,1,dark,mode==RZMotionStandard);
+            VERIFY_MOTION(row.overlay==(dark?.07:.045)&&row.scale==1&&row.alpha==1);
+            VERIFY_MOTION(key.overlay==0&&key.alpha==.88&&key.scale==(mode?1:.975));
+            for(int style=0;style<2;style++){
+                RZPressPose rest=pressPose(style,0,dark,mode==RZMotionStandard);
+                VERIFY_MOTION(rest.alpha==1&&rest.scale==1&&rest.overlay==0);
+            }
+            unsigned tint=dark?0xffffff:0;
+            VERIFY_MOTION(contrastRatio(blend(tint,caption,row.overlay),blend(tint,card,row.overlay))>=4.5);
+            VERIFY_MOTION(contrastRatio(blend(text,sheet,key.alpha),blend(tool,sheet,key.alpha))>=4.5);
+            for(int i=0;i<8;i++){
+                unsigned action=dark?nights[i]:accents[i],ink=dark?rzPalette[RZCanvas].night:0xffffff;
+                VERIFY_MOTION(contrastRatio(ink,action)>=4.5);
+                VERIFY_MOTION(contrastRatio(blend(ink,sheet,key.alpha),blend(action,sheet,key.alpha))>=4.5);
+            }
+        }
+    }
+    puts("PASS: press, release, motion-off and reduced poses, row highlights, keycap and action contrast.");
+}
 static void checkTokens(void){
     int paper[]={RZCanvas,RZSheet,RZCard,RZFloating,RZReceipt};
     int inks[]={RZText,RZSecondary,RZNegative,RZPositive};
@@ -64,6 +106,16 @@ static void checkTokens(void){
     }
     for(int width=320;width<=440;width++){
         RZReceiptColumns receipt=receiptColumns(width);
+        for(int name=17;name<220;name+=17)for(int price=40;price<=320;price+=24){
+            RZTimelineText t=timelineText(width,name,price,96);
+            VERIFY_MOTION(t.name>0&&128+t.name+RZSpaceS<=t.priceX+.001);
+            VERIFY_MOTION(fabs(t.priceX+t.price-(width-RZLineTextInset))<.001);
+            if(t.note)VERIFY_MOTION(t.note>=56&&128+t.name+2*RZSpaceS+t.note<=t.priceX+.001);
+            else VERIFY_MOTION(t.detail==width-RZLineTextInset-128);
+            double stub=width-34-65-114-RZSpaceS;
+            double account=accountWithNoteWidth(stub,name,200);
+            VERIFY_MOTION(account>0&&account<=name&&stub-account>=52);
+        }
         VERIFY_MOTION(receipt.amount>=130&&receipt.name>=54);
         for(int i=0;i<=100;i++){
             double t=i/100.;
@@ -251,6 +303,15 @@ static void checkTransferPath(void){
 static void checkEntry(void){
     for(int width=320;width<=440;width++){
         double w=entryLayout(width,640).w;
+        for(int available=358;available<=RZPartSheetHeight;available++){
+            RZKeyFrame ok=partKeyFrame(width-36,available,11),last=partKeyFrame(width-36,available,14);
+            VERIFY_MOTION(ok.h>=2*44+RZPartGap&&fabs(ok.y+ok.h-last.y-last.h)<.001);
+            VERIFY_MOTION(ok.y+ok.h<=available&&last.x+last.w+RZPartGap<=ok.x+.001);
+            for(int i=0;i<15;i++){
+                RZKeyFrame f=partKeyFrame(width-36,available,i);
+                VERIFY_MOTION(f.w>=44&&f.h>=44&&f.y>=RZPartKeysY&&f.x+f.w<=width-36+.001);
+            }
+        }
         for(int flag=0;flag<=108;flag+=12)for(int tags=0;tags<=500;tags+=20){
             RZEntryBadges s=entryBadges(w,flag,tags);
             VERIFY_MOTION(s.note>=63&&fabs(s.note+101+s.flag+s.tags-w)<.001);
@@ -279,6 +340,12 @@ static void checkEntry(void){
         for(int height=468;height<=855;height++){
             RZEntryLayout normal=entryLayoutWithTools(widths[i],height,0);
             RZEntryLayout transfer=entryLayoutWithTools(widths[i],height,1);
+            for(int key=0;key<16;key++){
+                RZKeyFrame f=keyFrame(normal.w,normal.keyH,normal.keyGap,key);
+                VERIFY_MOTION(f.w>=64&&f.h==normal.keyH&&f.x+f.w<=normal.w+.001);
+                VERIFY_MOTION(normal.keysY+f.y+f.h<=normal.end+.001);
+                if(key==15)VERIFY_MOTION(fabs(normal.keysY+f.y+f.h-normal.end)<.001);
+            }
             VERIFY_MOTION(normal.end<=height+.001&&normal.grid>=116&&transfer.grid>=160);
             VERIFY_MOTION(transfer.end<=hi(height,512)+.001&&normal.keyH>=42);
             VERIFY_MOTION(normal.keysY-normal.grid-normal.head-2*(normal.meta+normal.gap)==RZEntryToolbar);
@@ -324,7 +391,7 @@ static void checkEntry(void){
     RZCategoryGrid g=entryGrid(tall,13);
     VERIFY_MOTION(g.rows==4&&g.visible==13&&entryCellX(g,12)==g.inset);
     VERIFY_MOTION(entryCellX(g,13)==entryCellX(g,1)&&entryCellX(g,13)+g.cellW<tall.w-g.inset);
-    puts("PASS: one-slot All, left aligned last row, currency and capture toolbar, entry headers and keypad, 8 widths x 388 heights.");
+    puts("PASS: 4x4 entry keys at 8 widths x 388 heights, compact savings pad, entry headers and category grid.");
 }
 static void checkReelWindow(void){
     for(long n=1;n<=305;n++){
@@ -552,6 +619,15 @@ static void checkFoldedWallet(void){
     for(int k=0;k<7;k++){
         double w=phones[k][0],h=phones[k][1]-phones[k][2],b=phones[k][3];
         RZWalletOverview layout=walletOverview(RZPageTop,h,b);
+        double eye=pageActionsX(w)-RZActionStep;
+        VERIFY_MOTION(eye>=RZPageInset+60+RZSpaceS&&eye+RZAction+RZSpaceS<=pageActionsX(w));
+        VERIFY_MOTION(RZTopCenter+RZAction*.5<RZPageTop);
+        for(int title=26;title<320;title+=9){
+            RZNetHeader row=walletNetHeader(w-38,layout,title);
+            VERIFY_MOTION(row.stashW>=78&&row.stashX>=row.pad+66+RZSpaceL);
+            VERIFY_MOTION(row.stashX+row.stashW<=w-38-row.pad+.001);
+            VERIFY_MOTION(row.netY>=row.center+14&&row.netH>=32&&row.netY+row.netH<layout.divider);
+        }
         double card=(w-38)/1.605,top=layout.first;
         VERIFY_MOTION(layout.divider>=67&&layout.summary-layout.divider>=72);
         VERIFY_MOTION(layout.actions>=layout.summary&&layout.actions+44<=top-RZPageTop);
@@ -830,9 +906,9 @@ static void checkReportScrolling(void){
         VERIFY_MOTION(t.scopeX>=t.next+RZAction+4&&t.chartX>=t.scopeX+t.scopeWidth+4);
         VERIFY_MOTION(t.chartX+t.chartWidth==w-t.margin);
         RZCalendarTools tools=calendarTools(w);
-        VERIFY_MOTION(tools.detail>=44&&tools.chooser>=44&&tools.toggle>=44);
+        VERIFY_MOTION(tools.detail>=44&&tools.chooser>=60);
         VERIFY_MOTION(tools.detail-tools.heading>=30);
-        VERIFY_MOTION(tools.margin+tools.detail+tools.chooser+tools.toggle+8<=tools.nav);
+        VERIFY_MOTION(tools.margin+tools.detail+RZSpaceS+tools.chooser+RZSpaceM<=tools.nav);
         VERIFY_MOTION(tools.nav+3*RZAction==w-tools.margin);
         for(int text=46;text<=500;text+=25)for(int value=48;value<=280;value+=14){
             RZDetailHeading heading=reportHeading(w,text,value);
@@ -855,7 +931,7 @@ static void checkReportScrolling(void){
             }
         }
     }
-    puts("PASS: monthly and annual toolbar targets, calendar switch, long totals, all 12 months and negative bars at 121 widths.");
+    puts("PASS: monthly and annual toolbar targets, calendar menu, long totals, all 12 months and negative bars at 121 widths.");
     for(long w=320;w<=440;w++)for(long weeks=4;weeks<=6;weeks++)for(int both=0;both<2;both++){
         double cell=(w-38)/7.-3;
         for(int h=160;h<=540;h++){
@@ -1012,7 +1088,7 @@ static void checkChartGeometry(double width,int count){
     }
 }
 int main(void){
-    checkTokens();checkCaughtCards();checkCelebration();
+    checkTokens();checkPress();checkCaughtCards();checkCelebration();
     checkSheetMotion();
     checkFoldedWallet();
     checkPeriodMotion();

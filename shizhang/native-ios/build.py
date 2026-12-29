@@ -97,6 +97,9 @@ for item in (b'RZCategoryTrend',b'RZTrendIndex',b'RZReportBar',b'layoutAxis:',b'
     assert item+b'\0' in binary, 'Missing trend binding '+item.decode()
 for selector in (b'dragOutside',b'dragInside',b'cancelCapture',b'releaseVoice',b'savedDestinations',b'askDeleteBook:'):
     assert selector+b'\0' in binary, 'Missing action '+selector.decode()
+for selector in (b'RZPressButton',b'setHighlighted:',b'holdDelete:',b'clearAmount',b'calendarMode:icons:',
+                 b'menuWithTitle:image:identifier:options:children:',b'RZSavingsAmount',b'confirmPart'):
+    assert selector+b'\0' in binary, 'Missing native control '+selector.decode()
 # Lock the SDK-free declarations to the selectors actually emitted by Clang.
 for required in (b'_OBJC_CLASS_$_VNRecognizeTextRequest', b'_OBJC_CLASS_$_VNImageRequestHandler',
                  b'_OBJC_CLASS_$_SFSpeechRecognizer', b'_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest',
@@ -138,7 +141,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.48',CFBundleVersion='65',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.49',CFBundleVersion='66',
     NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
     NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
     CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],

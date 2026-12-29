@@ -147,6 +147,24 @@ static void showSaveConfirmation(NSString *title,NSDictionary *prior,NSDictionar
 #import "Pickers.h"
 #import "TransferAccounts.h"
 
+// Shared keycaps for entry and the compact savings editor.
+typedef enum { RZDigitKey,RZToolKey,RZActionKey } RZKeyStyle;
+static RZPressButton *amountKeyButton(UIView *host,CGRect frame,NSString *title,RZKeyStyle style,id owner,SEL action,long tag){
+    BOOL primary=style==RZActionKey,backspace=EQ(title,@"删除");
+    double h=frame.size.height,r=lo(RZRadiusControl,h*.31);
+    double font=primary||EQ(title,@"清空")?RZTypeLead:h<44?22:25;
+    RZPressButton *b=button(host,frame,backspace?@"":title,primary?onAccent():INK,font,owner,action,tag);
+    b.accessibilityLabel=title;
+    b.backgroundColor=primary?ORANGE:style==RZToolKey?semantic(RZFunctionKey):PAPER;
+    roundView(b,r);
+    if(style==RZDigitKey){
+        b.clipsToBounds=NO;
+        roundedShadow(b,r,RZKeyShadow.blur,RZKeyShadow.dy,isNight()?RZKeyShadow.night:RZKeyShadow.day);
+    }
+    if(backspace){[b setImage:symbol(@"delete.left",21) forState:0];b.tintColor=INK;}
+    return b;
+}
+
 // One live label, one baseline. The old price is never drawn over the
 // toolbar. A new keystroke discards the previous mask immediately.
 static void revealEntryDigits(UILabel *label,NSString *previous){
@@ -191,8 +209,8 @@ static NSString *lastEntryUnit(void){
 @interface Entry:LedgerScreen{
 @public
     NSMutableDictionary *item;
-    NSString *digits,*op;
-    long accumulator;
+    RZEntryAmount *calculator;
+    __weak UIButton *actionKey;
     BOOL editing,accountPicked,repeating;
     NSString *captureSource,*initialAction;
     NSString *originalTime;
@@ -283,7 +301,8 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     unit=blank?lastEntryUnit():item[@"currency"]?:@"CNY";quote=item[@"fxRate"];fxStatus=@"已锁定";
     if(!editing&&!EQ(unit,@"CNY")&&!quote)fxStatus=@"待刷新";
     NSInteger original=entryOriginalAmount(item);
-    digits=(editing||original>0)?decimal(original):[Review hasSuffix:@"-entry"]?@"26.80":@"";
+    calculator=[RZEntryAmount new];
+    calculator->digits=(editing||original>0)?decimal(original):[Review hasSuffix:@"-entry"]?@"26.80":@"";
     NSArray *kinds=[self availableKinds];
     mode=segments(kinds,@"账单类型");
     mode.frame=box(0,0,lo(252,hi(184,W(self.view)-134)),34);
@@ -340,7 +359,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
 }
 - (void)clearRepaymentSuggestion{
     if(!repaySuggestion)return;
-    repaySuggestion=nil;digits=@"";item[@"amount"]=@0;
+    repaySuggestion=nil;[calculator pressKey:@"清空"];item[@"amount"]=@0;
     [self updateAmount];
 }
 - (void)switchType{
@@ -371,15 +390,24 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         item[@"from"]=entryAccount(item[@"type"],item[@"category"],item[@"sub"]);
 }
 - (void)updateAmount{
+    NSString *digits=calculator->digits,*op=calculator->op;
     NSString *s=digits.length?digits:@"0";
     if(![s containsString:@"."])s=F(@"%@.00",s);
     NSString *symbol=EQ(unit,@"CNY")?@"¥":F(@"%@ ",unit);
-    NSString *value=op?F(@"%@%@ %@ %@",symbol,decimal(accumulator),op,s):F(@"%@%@",symbol,s);
+    NSString *value=op?F(@"%@%@ %@ %@",symbol,decimal(calculator->accumulator),op,digits.length?s:@""):F(@"%@%@",symbol,s);
+    NSString *title=[calculator actionTitle];
+    if(actionKey&&!EQ(actionKey.accessibilityLabel,title)){
+        [UIView performWithoutAnimation:^{
+            self->actionKey.accessibilityLabel=title;
+            [self->actionKey setTitle:title forState:0];
+            self->actionKey.titleLabel.font=rzFont(op?25:RZTypeLead,RZSemibold);
+        }];
+    }
     [self showConversion];
     NSString *previous=amount.text;
     amount.maskView=nil;
     amount.text=value;
-    amount.textColor=digits.length?rowColor(item):MUTED;
+    amount.textColor=digits.length||op?rowColor(item):MUTED;
     double name=[captionText sizeThatFits:(CGSize){4096,layout.head}].width+1;
     double price=[amount sizeThatFits:(CGSize){4096,layout.head}].width+1;
     RZReadout r=entryReadout(layout,name,price,!caret.hidden);
@@ -581,17 +609,24 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     photoButton=tap(meta,box(w-55,row,53,row),@"添加图片",self,@selector(editPhotos),0);
     [self updatePhotos];
 
-    double gap=layout.keyGap,keyH=layout.keyH,kw=(w-gap*3)/4,y=top+layout.keysY;
-    NSArray *keys=@[@"1",@"2",@"3",@"删除",@"4",@"5",@"6",@"清空",@"7",@"8",@"9",@"完成",@".",@"0",@"00"];
-    for(int j=0;j<15;j++){
-        NSString *k=keys[j];BOOL ok=j==11;
-        CGRect frame=box(pad+j%4*(kw+gap),y+j/4*(keyH+gap),kw,ok?keyH*2+gap:keyH);
-        UIButton *b=button(scroll,frame,j==3?@"":k,ok?onAccent():INK,ok||j==7?17:keyH<44?22:25,self,@selector(key:),j);
-        b.accessibilityLabel=k;
-        // Touch down only primes feedback. Lifting outside cancels.
-        if(ok)[b addTarget:[HapticsManager class] action:@selector(prepareSave) forControlEvents:1<<0];
-        b.backgroundColor=ok?ORANGE:PAPER;roundView(b,lo(RZRadiusControl,keyH*.31));
-        if(j==3){[b setImage:symbol(@"delete.left",21) forState:0];b.tintColor=INK;}
+    NSArray *keys=entryAmountKeys();
+    for(int j=0;j<16;j++){
+        RZKeyFrame f=keyFrame(w,layout.keyH,layout.keyGap,j);
+        CGRect frame=box(pad+f.x,top+layout.keysY+f.y,f.w,f.h);
+        NSString *key=j==15?[calculator actionTitle]:keys[j];
+        RZKeyStyle style=j==15?RZActionKey:j%4==3?RZToolKey:RZDigitKey;
+        UIButton *b=amountKeyButton(scroll,frame,key,style,self,@selector(key:),j);
+        if(j==15){
+            actionKey=b;b.titleLabel.font=rzFont(calculator->op?25:RZTypeLead,RZSemibold);
+            [b addTarget:self action:@selector(primeSave) forControlEvents:1<<0];
+        }else if(j==3){
+            UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(holdDelete:)];
+            hold.minimumPressDuration=.48;hold.cancelsTouchesInView=YES;[b addGestureRecognizer:hold];
+            __weak Entry *owner=self;
+            b.accessibilityCustomActions=@[[[UIAccessibilityCustomAction alloc]initWithName:@"清空金额" actionHandler:^BOOL(UIAccessibilityCustomAction *a){
+                [owner clearAmount];return YES;
+            }]];
+        }
     }
     scroll.delaysContentTouches=NO;
     scroll.contentSize=(CGSize){width,hi(height,top+layout.end+hi(10,bottom))};
@@ -736,16 +771,20 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
             if(self->repaySuggestion&&EQ(k,@"fee")){
                 NSInteger total=suggestedDebit(self->repaySuggestion,n,N(self->item[@"coupon"]));
                 if(!total){notice(self,@"请核对含手续费的实付金额",nil);return;}
-                self->item[@"amount"]=@(total);self->digits=decimal(total);
+                self->item[@"amount"]=@(total);self->calculator->digits=decimal(total);
             }
             self->item[k]=@(n);[self updateAmount];
         });
     });
 }
-- (long)result{
-    long n=parseAmount(digits.length?digits:@"0");
-    return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
+- (NSInteger)result{return [calculator result];}
+- (void)primeSave{if(!calculator->op)[HapticsManager prepareSave];}
+- (void)clearAmount{
+    if(committed)return;
+    if(!N(Book[@"muteKeys"]))[HapticsManager send:RZLight];
+    [self pressKey:@"清空"];
 }
+- (void)holdDelete:(UILongPressGestureRecognizer *)hold{if(hold.state==1)[self clearAmount];}
 - (void)key:(UIButton *)b{
     if(committed)return;
     NSString *key=b.accessibilityLabel;
@@ -753,31 +792,22 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     // unchanged draft only the ordinary keypad preference applies.
     BOOL waitForSave=EQ(key,@"完成")&&saveFeedbackEnabled();
     if(!waitForSave)[HapticsManager amountKey:b];
-    if(easeOn())pop(b);
     [self pressKey:key];
     if(waitForSave&&!committed)[HapticsManager amountKey:b];
 }
 - (void)pressKey:(NSString *)k{
     [note resignFirstResponder];
-    if(EQ(k,@"完成")){[self save];return;}
+    if(EQ(k,@"完成")&&!calculator->op){[self save];return;}
     if(repaySuggestion){
         // Treat the prefill like selected text. Typing replaces it in one tap.
         if(EQ(k,@"+")||EQ(k,@"−"))repaySuggestion=nil;
-        else [self clearRepaymentSuggestion];
+        else{
+            [self clearRepaymentSuggestion];
+            if(EQ(k,@"删除")||EQ(k,@"清空"))return;
+        }
     }
-    if(EQ(k,@"删除")){
-        if(digits.length)digits=prefix(digits,digits.length-1);
-        else if(op){digits=decimal(accumulator);op=nil;}
-    }else if(EQ(k,@"清空")){digits=@"";op=nil;}
-    else if(EQ(k,@"+")||EQ(k,@"−")){
-        if(digits.length||!op){long n=[self result];if(n<0||n>999999999999)return;accumulator=n;}
-        op=k;digits=@"";
-    }else if(EQ(k,@".")){if(![digits containsString:@"."])digits=digits.length?F(@"%@.",digits):@"0.";}
-    else{
-        NSString *next=EQ(digits,@"0")?k:F(@"%@%@",digits,k);
-        if(EQ(next,@"00"))next=@"0";
-        if(parseAmount(next)<0)return;digits=next;
-    }
+    NSString *error=[calculator pressKey:EQ(k,@"完成")?@"=":k];
+    if(error){showResult(error);return;}
     [self updateAmount];
 }
 - (void)altAccount{[self account:nil];}

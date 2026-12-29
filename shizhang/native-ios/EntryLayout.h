@@ -21,6 +21,19 @@ static RZEntryLayout entryLayout(double width,double available){
     return s;
 }
 enum { RZEntryToolbar=44 };
+typedef struct {double x,y,w,h;} RZKeyFrame;
+static RZKeyFrame keyFrame(double width,double height,double gap,int index){
+    double col=(width-3*gap)/4;
+    return (RZKeyFrame){index%4*(col+gap),index/4*(height+gap),col,height};
+}
+enum { RZPartSheetHeight=436,RZPartKeysY=154,RZPartGap=6 };
+static RZKeyFrame partKeyFrame(double width,double available,int index){
+    double h=lo(52,hi(44,floor((available-RZPartKeysY-3*RZPartGap-16)/4)));
+    RZKeyFrame f=keyFrame(width,h,RZPartGap,index);
+    f.y+=RZPartKeysY;
+    if(index==11)f.h=h*2+RZPartGap;
+    return f;
+}
 // The note starts at 41, followed by a 5pt gap, optional badges and the
 // existing 55pt photo target. Leave at least 63pt for typing on a phone.
 typedef struct {double note,flag,tags;} RZEntryBadges;

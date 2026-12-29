@@ -1,4 +1,5 @@
 #pragma once
+#include "DesignTokens.h"
 #include "MotionSpec.h"
 typedef struct {double x,y,w,h,gap;} RZWalletGrid;
 // Reserve a compact summary and toolbar first. Any remaining space belongs
@@ -9,6 +10,14 @@ static RZWalletOverview walletOverview(double start,double height,double bottom)
     double summary=hi(140,lo(204,available*.285));
     double row=hi(56,lo(78,available*.105));
     return (RZWalletOverview){summary,round(summary*.485),summary+(row-44)*.5,start+summary+row};
+}
+typedef struct {double pad,center,stashX,stashW,netY,netH;} RZNetHeader;
+static RZNetHeader walletNetHeader(double width,RZWalletOverview layout,double textWidth){
+    int compact=layout.summary<166;
+    double pad=compact?RZSpaceM:RZInset,center=compact?19:24;
+    double span=lo(width-2*pad-92,hi(78,textWidth+43));
+    double netY=center+15;
+    return (RZNetHeader){pad,center,width-pad-span,span,netY,layout.divider-netY-2};
 }
 // Match the savings row margins. More accounts add rows, never shrink cards.
 static RZWalletGrid walletGrid(double width,double first){

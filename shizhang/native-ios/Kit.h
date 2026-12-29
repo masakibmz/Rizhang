@@ -86,13 +86,74 @@ static UIImageView *glyph(UIView *host,CGRect frame,NSString *name,double size,U
     UIImageView *v=[[UIImageView alloc]initWithFrame:frame];v.contentMode=4;v.image=symbol(name,size);v.tintColor=ink;
     [host addSubview:v];return v;
 }
-static UIButton *tap(UIView *host,CGRect frame,NSString *title,id target,SEL action,long tag){
-    UIButton *b=[[UIButton alloc]initWithFrame:frame];b.tag=tag;b.accessibilityLabel=title;
+// A row never changes its own transform or opacity. The reel and the
+// wallet own those properties throughout their interactive transitions.
+@interface RZPressButton:UIButton{
+    UIView *wash;
+    BOOL pressed;
+    CGAffineTransform restingTransform;
+    double restingAlpha;
+}
+@property RZPressStyle pressStyle;
+@property(weak) UIView *pressSurface;
+@end
+@implementation RZPressButton
+- (void)setHighlighted:(BOOL)highlighted{
+    [super setHighlighted:highlighted];
+    BOOL down=highlighted&&self.enabled;
+    if(pressed==down)return;
+    pressed=down;
+    BOOL key=self.pressStyle==RZPressKey,dark=self.traitCollection.userInterfaceStyle==2;
+    RZPressPose pose=pressPose(self.pressStyle,down,dark,easeOn());
+    if(key){
+        if(down){restingTransform=self.transform;restingAlpha=self.alpha;}
+        CGAffineTransform t=restingTransform;
+        t.a*=pose.scale;t.b*=pose.scale;t.c*=pose.scale;t.d*=pose.scale;
+        rzAnimate(down?0:MotionSpec.focus,0,^{
+            self.transform=t;self.alpha=self->restingAlpha*pose.alpha;
+        },nil);
+        return;
+    }
+    if(down){
+        [UIView performWithoutAnimation:^{
+            if(!self->wash){
+                UIView *overlay=[[UIView alloc]initWithFrame:self.bounds];
+                overlay.userInteractionEnabled=NO;overlay.autoresizingMask=2|16;
+                self->wash=overlay;
+            }
+            UIView *surface=self.pressSurface?:self;
+            UIView *overlay=self->wash,*parent=surface.superview;
+            [overlay.layer removeAnimationForKey:@"opacity"];
+            overlay.frame=surface.bounds;
+            overlay.backgroundColor=rgb(dark?0xffffff:0x000000);
+            double radius=surface.layer.cornerRadius;
+            NSUInteger corners=surface.layer.maskedCorners;
+            // Clip the first and last rows to the enclosing card without
+            // clipping its shadow or rounding internal separators.
+            if(surface==self&&!radius&&parent.layer.cornerRadius>0){
+                CGRect f=self.frame;
+                NSUInteger sides=(f.origin.x<=.5?5:0)|(f.origin.x+W(self)>=W(parent)-.5?10:0);
+                NSUInteger ends=(f.origin.y<=.5?3:0)|(f.origin.y+H(self)>=H(parent)-.5?12:0);
+                corners=sides&ends&parent.layer.maskedCorners;radius=parent.layer.cornerRadius;
+            }
+            roundView(overlay,radius);overlay.layer.maskedCorners=corners;
+            [surface addSubview:overlay];overlay.alpha=pose.overlay;
+        }];
+    }else{
+        UIView *overlay=wash;
+        rzAnimate(fadeTime(),0,^{overlay.alpha=0;},^(BOOL ok){
+            if(ok&&!self->pressed)[overlay removeFromSuperview];
+        });
+    }
+}
+@end
+static RZPressButton *tap(UIView *host,CGRect frame,NSString *title,id target,SEL action,long tag){
+    RZPressButton *b=[[RZPressButton alloc]initWithFrame:frame];b.tag=tag;b.accessibilityLabel=title;
     if(action)[b addTarget:target action:action forControlEvents:tapEvent];
     [host addSubview:b];return b;
 }
-static UIButton *button(UIView *v,CGRect frame,NSString *title,UIColor *color,double size,id target,SEL action,long tag){
-    UIButton *b=tap(v,frame,title,target,action,tag);b.titleLabel.font=rzFont(size,RZMedium);
+static RZPressButton *button(UIView *v,CGRect frame,NSString *title,UIColor *color,double size,id target,SEL action,long tag){
+    RZPressButton *b=tap(v,frame,title,target,action,tag);b.pressStyle=RZPressKey;b.titleLabel.font=rzFont(size,RZMedium);
     [b setTitleColor:color forState:0];[b setTitle:title forState:0];return b;
 }
 // Symbols have their own bounds. Both centres stay on the touch target's
@@ -144,32 +205,29 @@ static UILabel *sectionTitle(UIView *host,double x,double y,double w,NSString *n
     return label(host,box(x,y,w,RZAction),name,RZTypeSection,RZBold,INK,0);
 }
 static UIButton *sectionIcon(UIView *host,double x,double y,NSString *icon,NSString *title,id target,SEL action,long tag){
-    UIButton *b=[UIButton buttonWithType:1];
-    b.frame=box(x,y,RZAction,RZAction);b.tag=tag;b.accessibilityLabel=title;
+    RZPressButton *b=tap(host,box(x,y,RZAction,RZAction),title,target,action,tag);
+    b.pressStyle=RZPressKey;
     [b setImage:symbol(icon,18) forState:0];b.tintColor=ORANGE;
     b.backgroundColor=selectionTint();roundView(b,RZAction*.5);
-    if(action)[b addTarget:target action:action forControlEvents:tapEvent];
-    [host addSubview:b];return b;
+    return b;
 }
 static void periodNavigator(UIView *host,double x,double y,NSString *reset,id target,SEL action,BOOL annual){
     for(int i=-1;i<=1;i++){
-        UIButton *b=[UIButton buttonWithType:1];b.frame=box(x+(i+1)*RZAction,y,RZAction,RZAction);
-        b.tag=i;b.tintColor=ORANGE;
-        b.accessibilityLabel=i<0?(annual?@"上一年":@"上个月"):i?(annual?@"下一年":@"下个月"):reset;
+        NSString *title=i<0?(annual?@"上一年":@"上个月"):i?(annual?@"下一年":@"下个月"):reset;
+        RZPressButton *b=tap(host,box(x+(i+1)*RZAction,y,RZAction,RZAction),title,target,action,i);
+        b.pressStyle=RZPressKey;b.tintColor=ORANGE;
         if(i)[b setImage:symbol(i<0?@"chevron.left":@"chevron.right",15) forState:0];
-        else [b setTitle:reset forState:0];
-        [b addTarget:target action:action forControlEvents:tapEvent];[host addSubview:b];
+        else{b.titleLabel.font=rzFont(15,RZMedium);[b setTitleColor:ORANGE forState:0];[b setTitle:reset forState:0];}
     }
 }
 static UIButton *glassButton(UIView *host,CGRect frame,NSString *icon,NSString *title,id target,SEL sel,BOOL prominent){
-    UIButton *b=[UIButton buttonWithType:1];b.frame=frame;b.accessibilityLabel=title;
+    RZPressButton *b=tap(host,frame,title,target,sel,0);b.pressStyle=RZPressKey;
     BOOL glass=[UIButtonConfiguration respondsToSelector:@selector(glassButtonConfiguration)];
     UIButtonConfiguration *cfg=glass?(prominent?[UIButtonConfiguration prominentGlassButtonConfiguration]:[UIButtonConfiguration glassButtonConfiguration]):[UIButtonConfiguration filledButtonConfiguration];
     if(prominent||!glass)cfg.baseBackgroundColor=prominent?ORANGE:PAPER;
     cfg.baseForegroundColor=prominent?onAccent():INK;
     cfg.image=symbol(icon,prominent?25:18);
     b.configuration=cfg;
-    [b addTarget:target action:sel forControlEvents:tapEvent];[host addSubview:b];
     return b;
 }
 static void separator(UIView *v,double x,double y){block(v,box(x,y,W(v)-x-RZSpaceM,.5),hairlineColor(),0).userInteractionEnabled=NO;}
@@ -401,7 +459,7 @@ enum { RZHorizontalSurface=739010 };
 - (double)rows:(NSArray *)list y:(double)y limit:(NSUInteger)limit;
 - (void)close;
 @end
-@interface RowButton:UIButton
+@interface RowButton:RZPressButton
 @property(strong) NSDictionary *record;
 @property(strong) UIView *mark;
 @property(strong) UILabel *nameLabel,*priceLabel,*noteLabel,*detailLabel;

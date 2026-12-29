@@ -35,6 +35,22 @@ static RZRecordColumns recordColumns(double width,int timeline){
     double amount=lo(120,room*(timeline?.60:.54));
     return (RZRecordColumns){start,room-amount,width-inset-amount,amount};
 }
+// Reserve the actual amount width. If the category and a useful note
+// preview cannot share the first line, the second line spans both columns.
+typedef struct {double name,priceX,price,detail,note;} RZTimelineText;
+static RZTimelineText timelineText(double width,double name,double price,double note){
+    RZRecordColumns c=recordColumns(width,1);
+    double right=c.amountX+c.amount;
+    double priceW=note?lo(c.amount,price):c.amount;
+    double room=right-priceW-RZSpaceS-c.start;
+    double spare=room-name-RZSpaceS;
+    int inlineNote=note>0&&spare>=lo(56,note);
+    return (RZTimelineText){inlineNote?name:room,right-priceW,priceW,
+                            note&&!inlineNote?right-c.start:room,inlineNote?spare:0};
+}
+static double accountWithNoteWidth(double room,double account,double note){
+    return note?lo(account,hi(room*.47,room-lo(70,note))):room;
+}
 // The count and the full-precision amount share a single fixed-height row.
 // Preserve the gutter even when a large amount has to shrink to fit.
 typedef struct {double count,captionX,valueX,valueWidth;} RZSearchColumns;
@@ -85,12 +101,12 @@ static RZDetailHeading reportHeading(double w,double title,double amount){
 }
 static double reportToolsY(double offset){return RZReportHeading+offset;}
 enum { RZCalendarBoth,RZCalendarOut,RZCalendarIn };
-typedef struct {double margin,nav,heading,detail,chooser,toggle;} RZCalendarTools;
+typedef struct {double margin,nav,heading,detail,chooser;} RZCalendarTools;
 static RZCalendarTools calendarTools(double w){
-    double margin=lo(20,hi(8,(w-304)*.5)),nav=w-margin-3*RZAction;
-    double chooser=w>=400?58:50,toggle=w>=400?52:46;
-    double detail=nav-margin-chooser-toggle-8;
-    return (RZCalendarTools){margin,nav,detail>=116?82:detail>=74?42:0,detail,chooser,toggle};
+    double margin=lo(RZPageInset,hi(12,(w-296)*.5)),nav=w-margin-3*RZAction;
+    double chooser=w>=375?66:60;
+    double detail=nav-margin-chooser-RZSpaceS-RZSpaceM;
+    return (RZCalendarTools){margin,nav,detail>=116?82:42,detail,chooser};
 }
 typedef struct {double height,side,iconY,amountY,line,number,content;int scroll;double numberY;} RZCalendarRows;
 static RZCalendarRows calendarRows(double viewport,double cell,long weeks,int both,int icons){

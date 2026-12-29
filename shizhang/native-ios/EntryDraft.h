@@ -2,6 +2,55 @@
 // Session-only values. The ledger row keeps the original id, source fields,
 // note, tags and timestamps. No draft state is serialized.
 static NSArray *entryKinds(void){return @[@"支出",@"收入",@"转账",@"还款"];}
+static NSArray *entryAmountKeys(void){
+    return @[@"1",@"2",@"3",@"删除",@"4",@"5",@"6",@"+",@"7",@"8",@"9",@"−",@".",@"0",@"00",@"完成"];
+}
+static NSString *appendAmountDigit(NSString *digits,NSString *key){
+    if(EQ(key,@"."))return [digits containsString:@"."]?digits:digits.length?F(@"%@.",digits):@"0.";
+    NSString *next=EQ(digits,@"0")?key:F(@"%@%@",digits,key);
+    if(EQ(next,@"00"))next=@"0";
+    return parseAmount(next)<0?digits:next;
+}
+// Both operands stay in the original currency's minor units. Only a
+// completed, non-negative result may replace the expression in the draft.
+@interface RZEntryAmount:NSObject{
+ @public NSString *digits,*op;
+    NSInteger accumulator;
+ @private BOOL resolved;
+}
+- (NSInteger)result;
+- (NSString *)actionTitle;
+- (NSString *)pressKey:(NSString *)key;
+@end
+@implementation RZEntryAmount
+- (instancetype)init{self=[super init];if(self)digits=@"";return self;}
+- (NSInteger)result{
+    NSInteger n=parseAmount(digits.length?digits:@"0");
+    return n<0?-1:op?accumulator+(EQ(op,@"+")?n:-n):n;
+}
+- (NSString *)actionTitle{return op?@"=":@"完成";}
+- (NSString *)pressKey:(NSString *)key{
+    if(EQ(key,@"清空")){
+        digits=@"";op=nil;accumulator=0;resolved=NO;
+    }else if(EQ(key,@"删除")){
+        resolved=NO;
+        if(digits.length)digits=prefix(digits,digits.length-1);
+        else if(op){digits=decimal(accumulator);op=nil;accumulator=0;}
+    }else if(EQ(key,@"+")||EQ(key,@"−")||EQ(key,@"=")){
+        BOOL equals=EQ(key,@"=");
+        if(equals&&!op)return nil;
+        NSInteger n=[self result];
+        if(n<0)return @"金额不能为负数，请调整算式";
+        if(n>999999999999LL)return @"计算结果超出金额上限";
+        resolved=equals;
+        if(equals){digits=decimal(n);op=nil;accumulator=0;}
+        else{accumulator=n;op=key;digits=@"";}
+    }else{
+        digits=appendAmountDigit(resolved?@"":digits,key);resolved=NO;
+    }
+    return nil;
+}
+@end
 // The amount is right-aligned. Match the prefix first so typing another
 // identical digit highlights the new one. Ignore unchanged suffixes like .00.
 static NSRange entryChangedDigits(NSString *old,NSString *next){

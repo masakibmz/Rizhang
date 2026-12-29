@@ -183,7 +183,11 @@
        l.superview.layer.borderColor=hairlineColor().CGColor;l.superview.layer.borderWidth=selected?RZStroke:0;
        NSString *name=(@[@"支出",@"收入",@"结余"])[k];
        long change=k?delta.in:delta.out;
-       metricCaption(captions[k],name,change,k<2&&delta.available,annual,YES);
+       if(k==2){
+           UIView *heading=captions[k];empty(heading);heading.userInteractionEnabled=NO;
+           UILabel *textView=label(heading,heading.bounds,name,RZTypeCaption,RZMedium,MUTED,1);
+           fitChevron(textView,glyph(heading,heading.bounds,@"chevron.right",11,MUTED));
+       }else metricCaption(captions[k],name,change,delta.available,annual,YES);
        if(k<2){
            NSString *comparison=delta.available?F(@"，较%@%@%@",annual?@"上年":@"上月",change>0?@"增加":change<0?@"减少":@"",differenceText(change)):@"";
            l.superview.accessibilityLabel=F(@"%@，%@%@",name,money(n[k]),comparison);

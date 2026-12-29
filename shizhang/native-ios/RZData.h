@@ -154,6 +154,14 @@ static NSString *rowAccountsIn(NSDictionary *r,NSDictionary *wallet,NSDictionary
 static NSString *rowAccounts(NSDictionary *r){
     return rowAccountsIn(r,Book[@"wallet"],Book[@"pendingExpenses"]);
 }
+static NSString *recordNote(NSDictionary *r){
+    NSString *value=text(r[@"note"]);
+    if(!value.length)return @"";
+    NSMutableArray *parts=[NSMutableArray new];
+    for(NSString *part in [value componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]])
+        if(part.length)[parts addObject:part];
+    return [parts componentsJoinedByString:@" "];
+}
 static long accountKind(NSString *name){long k=N(accountInfo(name)[@"type"]);return k<0||k>=typeNames().count?1:k;}
 static BOOL creditType(long n){return n==2||n==4;}
 static BOOL savingsType(long n){return n==5;}

@@ -83,6 +83,13 @@ static NSArray *savingsOptions(BOOL destinations){
 static NSInteger savingsTotal(NSDictionary *parts){
     NSInteger total=0;for(NSString *source in parts)total+=N(parts[source]);return total;
 }
+static NSString *savingsInputText(NSString *digits,BOOL reveal){
+    if(Hidden&&!reveal)return moneyWithPrivacy(0,YES);
+    return digits.length?F(@"¥%@",digits):@"¥0.00";
+}
+static NSString *savingsFillTitle(NSInteger cap,BOOL reveal){
+    return Hidden&&!reveal?@"全部":F(@"全部（%@）",moneyWithPrivacy(cap,NO));
+}
 // Editing an existing draft replaces that source's amount. Only a real
 // withdrawal shares one ceiling with other rows in the same draft.
 static NSInteger savingsPartLimit(NSString *key,NSString *goal,NSString *target,BOOL take,BOOL physical,NSDictionary *parts){
