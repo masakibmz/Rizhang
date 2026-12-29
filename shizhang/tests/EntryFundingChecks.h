@@ -15,11 +15,11 @@ static int checkEntryFunding(void){
     NSArray *sources=err[@"sources"];
     TEST(sources.count==1&&EQ(sources[0][@"goal"],@"g")&&N(sources[0][@"amount"])==96100);
     TEST(N(err[@"actual"])==100000&&N(err[@"held"])==96100&&N(err[@"payable"])==3900&&N(err[@"deficit"])==4700);
-    TEST(EQ(releaseTitle(err),@"从「旅行」取回 ¥47.00 并记账"));
-    for(NSString *part in @[@"¥1,000.00",@"¥961.00",@"¥39.00",@"¥47.00"])TEST([shortfallMessage(err) containsString:part]);
+    TEST(EQ(releaseTitle(err,Hidden),@"从「旅行」取回 ¥47.00 并记账"));
+    for(NSString *part in @[@"¥1,000.00",@"¥961.00",@"¥39.00",@"¥47.00"])TEST([shortfallMessage(err,Hidden) containsString:part]);
     Hidden=YES;
-    TEST(EQ(shortfallMessage(err),@"实际余额 ¥ ••••，已存留存 ¥ ••••\n当前可支配 ¥ ••••，本次还差 ¥ ••••"));
-    TEST(EQ(releaseTitle(err),@"从「旅行」取回差额并记账")&&EQ(moneyWithPrivacy(4700,NO),@"¥47.00")&&Hidden);
+    TEST(EQ(shortfallMessage(err,Hidden),@"实际余额 ¥ ••••，已存留存 ¥ ••••\n当前可支配 ¥ ••••，本次还差 ¥ ••••"));
+    TEST(EQ(releaseTitle(err,Hidden),@"从「旅行」取回差额并记账")&&EQ(moneyWithPrivacy(4700,NO),@"¥47.00")&&Hidden);
     Hidden=NO;
     TEST(Book==base&&[cost isEqual:draft]&&!saveFundedEntry(base,cost,@[],nil)&&Book==base);
     NSDictionary *choice=@{a:sources};
@@ -38,7 +38,7 @@ static int checkEntryFunding(void){
     TEST([savingJournal() isEqual:base[@"savingJournal"]]&&!undoSavedEntry(base,saved));
     discardNewPhoto(posted[@"receiptPhotos"][0]);
     cost[@"amount"]=@100001;err=shortfall(nil,cost);
-    TEST(err[@"actual"]&&!err[@"deficit"]&&!err[@"sources"]&&[shortfallMessage(err) containsString:@"实际余额"]);
+    TEST(err[@"actual"]&&!err[@"deficit"]&&!err[@"sources"]&&[shortfallMessage(err,Hidden) containsString:@"实际余额"]);
     TEST(!saveFundedEntry(Book,cost,@[],choice));
     cost[@"amount"]=@3900;TEST(!shortfall(nil,cost));
     cost[@"amount"]=@3901;TEST(N(shortfall(nil,cost)[@"deficit"])==1);
@@ -58,7 +58,7 @@ static int checkEntryFunding(void){
     TEST(([allSavingsParts(@[a,b],nil,legacy) isEqual:@{a:@92100}]));
     err=shortfall(nil,cost);sources=err[@"sources"];
     TEST(sources.count==3&&N(err[@"deficit"])==4701&&EQ(sources[2][@"target"],legacy));
-    TEST(EQ(releaseTitle(err),@"从存钱取回 ¥47.01 并记账"));
+    TEST(EQ(releaseTitle(err,Hidden),@"从存钱取回 ¥47.01 并记账"));
     TEST(!saveFundedEntry(base,cost,@[],@{a:@[sources[0]]})&&Book==base);
     TEST(!saveFundedEntry(base,cost,@[],(@{a:@[sources[1],sources[1]]}))&&Book==base);
     TEST(saveFundedEntry(base,cost,@[],@{a:@[sources[2]]})&&ROWS.count==3);
@@ -97,6 +97,50 @@ static int checkEntryFunding(void){
     puts("Entry funding PASS: exact cents, actual vs held, masked alerts, cancel, stale and failed photos, single and mixed releases, edits and joint undo");
     return 0;
 }
+static int checkDueFunding(void){
+    TEST(Demo);Book=blankBook();Hidden=NO;
+    NSString *card=@"到期卡",*bank=@"还款账户",*deposit=@"旧存款",*day=@"2026-12-19",*now=@"2026-12-19 10:00:00";
+    NSDictionary *bill=@{@"due":day,@"amount":@8600,@"id":@"test-cycle",@"since":@"2026-12-02"};
+    TEST(configureAccount(card,(@{@"type":@2,@"statement":bill}),@"86"));
+    TEST(configureAccount(bank,@{@"type":@1},@"1000")&&configureAccount(deposit,@{@"type":@5},@"0"));
+    TEST(saveGoalItem(@"savingGoals",@{@"id":@"reserve",@"name":@"旅行",@"target":@0},NO));
+    NSString *why=nil,*posted=nil;
+    TEST(saveToGoal(@"reserve",@{bank:@96100},NO,now,&why));
+    NSDictionary *before=Book,*preview=nil;
+    TEST(!prepareDuePayment(before,day,card,bank,8600,now,&preview));
+    NSDictionary *issue=entryShortfalls(nil,preview).firstObject;
+    NSArray *options=issue[@"sources"];
+    TEST(options.count==1&&N(issue[@"deficit"])==4700&&EQ(preview[@"statementID"],bill[@"id"]));
+    TEST(postDuePayment(before,day,card,bank,8600,now,&posted)&&!posted&&Book==before);
+    TEST(postDuePaymentWithSources(before,day,card,bank,8601,now,options,&posted)&&!posted&&Book==before);
+    TEST(postDuePaymentWithSources(before,day,card,bank,8600,@"2026-12-20 00:00:01",options,&posted)&&Book==before);
+    TEST(!postDuePaymentWithSources(before,day,card,bank,8600,now,options,&posted));
+    TEST(ROWS.count==1&&EQ(ROWS[0][@"id"],posted)&&EQ(ROWS[0][@"statementID"],bill[@"id"]));
+    TEST(N(Book[@"revision"])==N(before[@"revision"])+1&&goalPair(@"reserve",bank)==91400);
+    TEST(actualFunds(bank)==91400&&!payableFunds(bank)&&!currentFunds(card)&&!creditDueOn(card,day));
+    TEST(!sum(ROWS,nil).out&&!sum(ROWS,nil).in&&!budgetSpent(ROWS));
+    NSDictionary *saved=Book;
+    TEST(postDuePaymentWithSources(before,day,card,bank,8600,now,options,&posted)&&!posted&&Book==saved);
+    TEST(undoSavedEntry(before,saved)&&!cardPayments(card).count&&outstandingCredit(card,bill)==8600);
+    TEST(creditDueOn(card,day)&&currentFunds(card)==-8600&&payableFunds(bank)==3900&&goalSaved(@"reserve")==96100);
+    // Mixed release, partial payment, duplicate confirmation, then joint undo.
+    TEST(saveToGoal(@"reserve",@{bank:@95100},YES,now,&why)&&depositSavings(deposit,@{bank:@95100},NO,NO,now,&why));
+    before=Book;
+    TEST(!prepareDuePayment(before,day,card,bank,7000,now,&preview));
+    options=shortfall(nil,preview)[@"sources"];
+    TEST(options.count==2&&[options isEqual:releaseSources(bank,nil,nil)]);
+    TEST(postDuePaymentWithSources(before,day,card,bank,7000,now,@[options[0]],&posted)&&Book==before);
+    TEST(!postDuePaymentWithSources(before,day,card,bank,7000,now,options,&posted));
+    TEST(outstandingCredit(card,bill)==1600&&!goalSaved(@"reserve")&&savedPair(bank,deposit)==93000);
+    TEST(actualFunds(bank)==93000&&!actualFunds(deposit)&&!payableFunds(bank)&&cardPayments(card).count==1);
+    TEST(undoSavedEntry(before,Book)&&[ROWS isEqual:before[@"rows"]]&&[savingJournal() isEqual:before[@"savingJournal"]]);
+    TEST(saveToGoal(@"reserve",@{bank:@100},YES,now,&why));
+    saved=Book;
+    TEST(postDuePaymentWithSources(before,day,card,bank,7000,now,options,&posted)&&Book==saved);
+    TEST(configureAccount(@"小额",@{@"type":@1},@"5")&&prepareDuePayment(Book,day,card,@"小额",8600,now,&preview)&&!preview);
+    puts("Due funding PASS: protected balance, exact and partial repayments, statement link, stale/duplicate/date checks, mixed sources and one undo");
+    return 0;
+}
 static int checkRepeatAndList(void){
     Book=blankBook();
     NSMutableDictionary *seed=newRow();
@@ -106,12 +150,18 @@ static int checkRepeatAndList(void){
         @"receiptPhotos":@[@"photo"],@"localID":@"imported",@"sent":@"old",@"statementID":@"old"}];
     NSDictionary *original=fxPreparedRow(seed,1234,@"USD",fxParse(@"7.20",seed[@"date"]));
     NSMutableDictionary *copy=repeatEntryDraft(original);
-    TEST(validFXRow(copy)&&!EQ(copy[@"id"],original[@"id"])&&!EQ(copy[@"date"],original[@"date"]));
+    TEST(!copy[@"fxRate"]&&!EQ(copy[@"id"],original[@"id"])&&!EQ(copy[@"date"],original[@"date"]));
     TEST(EQ(copy[@"origin"],@"local")&&!text(copy[@"ref"]).length&&!text(copy[@"image"]).length);
     TEST(!copy[@"receiptPhotos"]&&!copy[@"localID"]&&!copy[@"sent"]&&!copy[@"statementID"]);
-    for(NSString *field in @[@"type",@"amount",@"originalAmount",@"currency",@"fxRate",@"from",@"category",@"sub",@"note",@"tags",@"flag"])
+    for(NSString *field in @[@"type",@"amount",@"originalAmount",@"currency",@"from",@"category",@"sub",@"note",@"tags",@"flag"])
         TEST([copy[field] isEqual:original[field]]);
     TEST(entryOriginalAmount(copy)==1234&&N(copy[@"fee"])==1&&N(copy[@"coupon"])==2);
+    NSDictionary *latest=fxParse(@"7.10",copy[@"date"]),*cached=fxParse(@"7.00",copy[@"date"]);
+    NSDictionary *rates=@{@"USD":cached};
+    NSDictionary *online=fxPreparedRow(copy,1234,@"USD",fxFallback(rates,@"USD",latest));
+    NSDictionary *offline=fxPreparedRow(copy,1234,@"USD",fxFallback(rates,@"USD",nil));
+    TEST(validFXRow(online)&&validFXRow(offline)&&CENTS(online)==8761&&CENTS(offline)==8638);
+    TEST(!fxPreparedRow(copy,1234,@"USD",nil)&&CENTS(original)==8885&&!copy[@"fxRate"]);
     NSMutableDictionary *r=newRow();r[@"amount"]=@550;r[@"date"]=@"2024-05-01 10:00:00";r[@"note"]=@"午饭";
     TEST(saveRow(r,NO));NSDictionary *before=Book;
     RZSearchIndex *old=[[RZSearchIndex alloc]initWithRows:ROWS book:Book];
@@ -125,6 +175,14 @@ static int checkRepeatAndList(void){
     TEST(undoSavedEntry(before,Book)&&[old matches:Book]);
     before=Book;TEST(saveRow(ROWS[0],YES)&&![old matches:Book]&&!categoryListRows(ROWS,@"餐饮",nil,NO,nil).count);
     TEST(undoSavedEntry(before,Book)&&categoryListRows(ROWS,@"餐饮",nil,NO,nil).count==1);
+    NSMutableDictionary *repeat=repeatEntryDraft(ROWS[0]);
+    repeat[@"date"]=@"2024-05-03 14:30:00";before=Book;
+    BOOL (^month)(NSDictionary *)=^BOOL(NSDictionary *row){return matchesListPeriod(row,@"2024-05",nil);};
+    TEST(saveRow(repeat,NO)&&filteredListRows(ROWS,month).count==2);
+    TEST(EQ(filteredListRows(ROWS,month).firstObject[@"id"],repeat[@"id"]));
+    TEST(!matchesListPeriod(repeat,@"2024-05-02",nil)&&matchesListPeriod(repeat,@"2024-05-03",@"支出"));
+    TEST(!matchesListPeriod(repeat,@"2024-04",nil)&&!matchesListPeriod(repeat,@"2024-05",@"收入"));
+    TEST(undoSavedEntry(before,Book)&&filteredListRows(ROWS,month).count==1);
     puts("Repeat and list PASS: fresh FX draft, isolated metadata, query invalidation, changed category, period filter, delete and undo");
     return 0;
 }

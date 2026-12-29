@@ -20,8 +20,7 @@
 - (BOOL)available{
     LedgerScreen *p=self.page;
     return p&&p.view.window&&[p canSwipeBack]&&!p.presentedViewController&&
-        !p.navigationController.presentedViewController&&
-        (!p.navigationController.modalInPresentation||[p confirmBeforeClosing])&&
+        !p.navigationController.presentedViewController&&!p.navigationController.modalInPresentation&&
         (!p.navigationController||p.navigationController.topViewController==p);
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
@@ -44,7 +43,7 @@
     LedgerScreen *p=self.page;if(!p)return;
     if(g.state==1){
         trackingBack=YES;
-        if(![p confirmBeforeClosing]&&[p closesSheetOnBack]&&[p.navigationController isKindOfClass:[RZPageSheet class]]){
+        if([p closesSheetOnBack]&&[p.navigationController isKindOfClass:[RZPageSheet class]]){
             RZSideReturn *candidate=[RZSideReturn new];
             if([candidate begin:(RZPageSheet *)p.navigationController direction:1])reveal=candidate;
         }

@@ -476,33 +476,33 @@ static void editFunds(UIViewController *vc,NSString *original,Choice cb){
  RZAccount *a=[RZAccount new];a->original=original;a->callback=[cb copy];showSheet(vc,a);
 }
 typedef void (^RZReleaseChoice)(NSArray *);
-static void chooseRelease(UIViewController *vc,NSDictionary *err,RZReleaseChoice confirm){
+static void chooseRelease(UIViewController *vc,NSDictionary *err,BOOL mask,RZReleaseChoice confirm){
     NSArray *sources=err[@"sources"];NSInteger deficit=N(err[@"deficit"]);
     UIAlertController *list=[UIAlertController alertControllerWithTitle:@"选择取回来源"
         message:@"选一个金额足够的来源，或按顺序取回差额。确认后将同时记账。" preferredStyle:0];
     for(NSDictionary *source in sources){
-        NSString *title=F(@"%@ · %@  %@",source[@"goal"]?@"目标":@"存款",source[@"name"],money(N(source[@"amount"])));
+        NSString *title=F(@"%@ · %@  %@",source[@"goal"]?@"目标":@"存款",source[@"name"],moneyWithPrivacy(N(source[@"amount"]),mask));
         UIAlertAction *choice=[UIAlertAction actionWithTitle:title style:0 handler:^(UIAlertAction *action){confirm(@[source]);}];
         choice.enabled=N(source[@"amount"])>=deficit;
         [list addAction:choice];
     }
-    NSString *automatic=Hidden?@"按列表顺序自动扣满差额":F(@"按列表顺序自动扣满 %@",money(deficit));
+    NSString *automatic=mask?@"按列表顺序自动扣满差额":F(@"按列表顺序自动扣满 %@",moneyWithPrivacy(deficit,mask));
     [list addAction:[UIAlertAction actionWithTitle:automatic style:0 handler:^(UIAlertAction *action){confirm(sources);}]];
     [list addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
     [vc presentViewController:list animated:easeOn() completion:nil];
 }
-static void warnBalance(UIViewController *vc,NSDictionary *err,Choice swap,RZReleaseChoice confirm){
+static void warnBalance(UIViewController *vc,NSDictionary *err,NSString *context,BOOL mask,Choice swap,RZReleaseChoice confirm){
  NSString *a=err[@"name"];BOOL known=err[@"actual"]!=nil,reserved=err[@"deficit"]!=nil;
  NSString *title=reserved?@"可支配余额不足":known?@"实际余额不足":@"余额未填写";
- NSString *caption=shortfallMessage(err);
+ NSString *caption=shortfallMessage(err,mask);
  NSArray *sources=err[@"sources"];
  NSInteger available=0;for(NSDictionary *s in sources)available+=N(s[@"amount"]);
  BOOL canRelease=reserved&&confirm&&available>=N(err[@"deficit"]);
  if(reserved&&!canRelease)caption=F(@"%@\n请先在钱包核对并取回相关留存。",caption);
- UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:F(@"%@\n%@",accountDisplay(a),caption) preferredStyle:1];
+ UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:F(@"%@\n%@",context?:accountDisplay(a),caption) preferredStyle:1];
  if(canRelease){
-     UIAlertAction *release=[UIAlertAction actionWithTitle:releaseTitle(err) style:0 handler:^(UIAlertAction *x){
-         if(sources.count==1)confirm(sources);else chooseRelease(vc,err,confirm);
+     UIAlertAction *release=[UIAlertAction actionWithTitle:releaseTitle(err,mask) style:0 handler:^(UIAlertAction *x){
+         if(sources.count==1)confirm(sources);else chooseRelease(vc,err,mask,confirm);
      }];
      [alert addAction:release];alert.preferredAction=release;
  }

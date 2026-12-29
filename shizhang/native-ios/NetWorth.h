@@ -175,8 +175,8 @@ static RZWorthAxis worthAxis(NSInteger minimum,NSInteger maximum){
     }
     return axis;
 }
-static NSString *worthTickLabel(NSInteger value,NSInteger step){
-    if(Hidden)return @"";
+static NSString *worthTickLabel(NSInteger value,NSInteger step,BOOL mask){
+    if(mask)return @"";
     if(value==0)return @"¥0";
     NSUInteger mag=value<0?0-(NSUInteger)value:(NSUInteger)value;
     NSString *sign=value<0?@"−¥":@"¥";

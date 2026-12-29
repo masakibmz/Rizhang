@@ -8,7 +8,7 @@
     fetchFXRate(code,^(NSDictionary *online){
         Entry *page=weak;
         if(!page||page->committed||page->fxRequest!=serial||!EQ(page->unit,code))return;
-        NSDictionary *prior=page->quote?:Book[@"fxRates"][code];
+        NSDictionary *prior=page->quote?:fxFallback(Book[@"fxRates"],code,nil);
         page->quote=online?:prior;
         if(online){
             BOOL saved=cacheFXRate(code,online);
@@ -100,7 +100,8 @@
 - (void)showConversion{
     if(!rateValue)return;
     NSInteger value=fxConvert([self result],quote);
-    rateValue.text=value>=0?F(@"折合 %@",money(value)):quote?@"折算金额超限":@"点此设置汇率";
+    rateValue.text=value>=0?F(@"折合 %@",money(value)):quote?@"折算金额超限":
+        EQ(fxStatus,@"获取中")?@"正在获取参考汇率":@"点此设置汇率";
     rateDetail.text=quote?F(@"× %@ · %@",fxText(quote),fxStatus?:@"锁定"):fxStatus;
     rateValue.superview.accessibilityLabel=F(@"%@，%@，修改或刷新汇率",rateValue.text,rateDetail.text);
 }

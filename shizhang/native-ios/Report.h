@@ -252,7 +252,13 @@
         if(focus)[self full];
         else{
            NSArray *items=window[graph->active][@"included"];
-           if(items.count)openList(self,items,annual?F(@"%@年%@",prefix(period,4),income?@"收入":@"支出"):income?@"本月收入":@"本月支出");
+           if(items.count){
+               NSString *scope=annual?prefix(period,4):period;BOOL incoming=income;
+               NSString *title=annual?F(@"%@年%@",scope,income?@"收入":@"支出"):income?@"本月收入":@"本月支出";
+               openFilteredList(self,items,title,^BOOL(NSDictionary *row){
+                   return [row[@"date"] hasPrefix:scope]&&reportValue(row,incoming)!=0;
+               });
+           }
         }
         return;
     }
@@ -265,7 +271,12 @@
     if(scroll.contentOffset.y>target)[scroll setContentOffset:(CGPoint){0,lo(scrollLimit(scroll),target)} animated:easeOn()];
 }
 - (void)reset{[self chooseFocus:nil];}
-- (void)periodDetails{openList(self,records,annual?F(@"%@年明细",prefix(period,4)):F(@"%@ 明细",period));}
+- (void)periodDetails{
+    NSString *scope=annual?prefix(period,4):period;
+    openFilteredList(self,records,annual?F(@"%@年明细",scope):F(@"%@ 明细",scope),^BOOL(NSDictionary *row){
+        return [row[@"date"] hasPrefix:scope];
+    });
+}
 - (void)trends{
     openCategoryTrend(self,focus?:ranking.firstObject,nil,income,period,nil);
 }

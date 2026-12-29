@@ -28,7 +28,8 @@ static NSMutableDictionary *freshEntry(NSString *category){
 // timestamp, and has no receipt, refund, import or credit-statement links.
 static NSMutableDictionary *repeatEntryDraft(NSDictionary *record){
     NSMutableDictionary *draft=newRow();
-    for(NSString *key in @[@"type",@"category",@"sub",@"amount",@"currency",@"originalAmount",@"fxRate",
+    // A new foreign-currency entry resolves today's quote on appearance.
+    for(NSString *key in @[@"type",@"category",@"sub",@"amount",@"currency",@"originalAmount",
                            @"fee",@"coupon",@"originalFee",@"originalCoupon",@"from",@"to",@"savingsFlow",
                            @"note",@"tags",@"flag"])
         if(record[key])draft[key]=record[key];

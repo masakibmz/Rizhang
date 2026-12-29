@@ -122,6 +122,36 @@ static BOOL migrateDefaultLedger(void){
     if(ok&&[fs moveItemAtURL:stage toURL:folder error:0])return YES;
     [fs removeItemAtURL:stage error:0];return NO;
 }
+// The primary index is the commit point. A directory renamed just before
+// an interruption can either be restored or safely unlinked on next launch.
+static NSString *const deletionPrefix=@".deleting-";
+static NSURL *bookDeletionStage(NSString *uid){
+    if(!validLedgerID(uid)||EQ(uid,@"default"))return nil;
+    return [LedgerDirectory URLByAppendingPathComponent:F(@"%@%@",deletionPrefix,uid)];
+}
+static void finishBookRemoval(NSString *uid){
+    NSURL *stage=bookDeletionStage(uid);
+    if(!stage||!BookIndex||bookMetadata(BookIndex,uid))return;
+    NSUserDefaults *prefs=[NSUserDefaults standardUserDefaults];
+    NSString *suffix=F(@".%@",uid);
+    for(NSString *key in [prefs dictionaryRepresentation])
+        if([key hasSuffix:suffix])[prefs removeObjectForKey:key];
+    // A failed unlink leaves only the private staging name for a retry.
+    [[NSFileManager defaultManager] removeItemAtURL:stage error:0];
+}
+static void recoverBookRemovals(void){
+    NSFileManager *fs=[NSFileManager defaultManager];
+    for(NSString *name in [fs contentsOfDirectoryAtPath:LedgerDirectory.path error:0]){
+        if(![name hasPrefix:deletionPrefix])continue;
+        NSString *uid=[name substringFromIndex:deletionPrefix.length];
+        NSURL *stage=bookDeletionStage(uid);
+        if(!stage)continue;
+        if(!bookMetadata(BookIndex,uid)){finishBookRemoval(uid);continue;}
+        NSURL *folder=directoryForBook(uid);
+        if(![fs fileExistsAtPath:folder.path]&&[fs moveItemAtURL:stage toURL:folder error:0])
+            writeBookJSON(BookIndex,[LedgerDirectory URLByAppendingPathComponent:@"books.recovery.json"]);
+    }
+}
 static BOOL openBookDirectory(void){
     NSURL *primary=[LedgerDirectory URLByAppendingPathComponent:@"books.json"];
     NSURL *recovery=[LedgerDirectory URLByAppendingPathComponent:@"books.recovery.json"];
@@ -140,10 +170,15 @@ static BOOL openBookDirectory(void){
     // Preserve the directory list in read-only mode if one particular
     // book is damaged. A verified sibling can still be opened.
     BookIndex=index;ActiveBookID=index[@"activeBookId"];
+    recoverBookRemovals();
     NSDictionary *loaded=readLedgerSlots(directoryForBook(ActiveBookID));
     if(!loaded)return NO;
     Book=loaded;ReadError=nil;BookEpoch++;Hidden=amountsHidden(Book);
     return YES;
+}
+static void useLoadedBook(NSString *uid,NSDictionary *loaded){
+    ActiveBookID=uid;Book=loaded;ReadError=nil;Generation++;BookEpoch++;Day=today();Hidden=amountsHidden(Book);
+    if(ledgerDidSwitch)ledgerDidSwitch();
 }
 static BOOL activateBook(NSString *uid,NSArray *books){
     if(Demo||!BookIndex||!validLedgerID(uid)||(ledgerCanSwitch&&!ledgerCanSwitch()))return NO;
@@ -151,8 +186,7 @@ static BOOL activateBook(NSString *uid,NSArray *books){
     if(!validBookIndex(index))return NO;
     NSDictionary *loaded=readLedgerSlots(directoryForBook(uid));
     if(!loaded||!publishBookIndex(index))return NO;
-    ActiveBookID=uid;Book=loaded;ReadError=nil;Generation++;BookEpoch++;Day=today();Hidden=amountsHidden(Book);
-    if(ledgerDidSwitch)ledgerDidSwitch();
+    useLoadedBook(uid,loaded);
     return YES;
 }
 static BOOL switchLedgerBook(NSString *uid){
@@ -179,4 +213,44 @@ static BOOL renameLedgerBook(NSString *uid,NSString *name){
     }
     if(!publishBookIndex(@{@"activeBookId":ActiveBookID,@"books":[books copy]}))return NO;
     Generation++;return YES;
+}
+static BOOL canDeleteLedgerBook(NSString *uid){
+    return !Demo&&!ReadError&&LedgerDirectory&&[BookIndex[@"books"] count]>1&&
+        validLedgerID(uid)&&!EQ(uid,@"default")&&bookMetadata(BookIndex,uid);
+}
+static BOOL deleteLedgerBook(NSDictionary *expected,NSString *uid){
+    if(expected!=BookIndex||!canDeleteLedgerBook(uid)||(ledgerCanSwitch&&!ledgerCanSwitch()))return NO;
+    NSURL *primary=[LedgerDirectory URLByAppendingPathComponent:@"books.json"];
+    NSURL *recovery=[LedgerDirectory URLByAppendingPathComponent:@"books.recovery.json"];
+    if(![readBookJSON(primary) isEqual:expected]||!EQ(ActiveBookID,expected[@"activeBookId"]))return NO;
+    BOOL current=EQ(uid,ActiveBookID);
+    NSString *nextID=current?nil:ActiveBookID;
+    NSDictionary *loaded=nil;
+    NSMutableArray *remaining=[NSMutableArray new];
+    for(NSDictionary *item in expected[@"books"]){
+        NSString *key=item[@"id"];if(EQ(key,uid))continue;
+        [remaining addObject:item];
+        if(!nextID){
+            loaded=readLedgerSlots(directoryForBook(key));
+            if(loaded)nextID=key;
+        }
+    }
+    if(!nextID)return NO;
+    NSDictionary *next=@{@"activeBookId":nextID,@"books":[remaining copy]};
+    if(!validBookIndex(next))return NO;
+    NSFileManager *fs=[NSFileManager defaultManager];
+    NSURL *dir=directoryForBook(uid),*stage=bookDeletionStage(uid);
+    if(![fs moveItemAtURL:dir toURL:stage error:0])return NO;
+    // Both copies must exclude the removed book before its bytes are erased.
+    if(!writeBookJSON(next,recovery)||!writeBookJSON(next,primary)){
+        BOOL restored=[fs moveItemAtURL:stage toURL:dir error:0];
+        writeBookJSON(expected,recovery);
+        if(!restored||(![readBookJSON(primary) isEqual:expected]&&!writeBookJSON(expected,primary)))
+            ReadError=@"账本索引未恢复，已暂停写入。请重启日账检查。";
+        return NO;
+    }
+    BookIndex=next;
+    finishBookRemoval(uid);
+    if(current)useLoadedBook(nextID,loaded);else Generation++;
+    return YES;
 }

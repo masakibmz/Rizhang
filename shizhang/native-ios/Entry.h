@@ -24,6 +24,7 @@ static void dismissToRoot(void){
 // The row may be in a UIKit sheet or the custom record transition. Dismiss
 // everything above the nearest list so its query and scroll view stay alive.
 static LedgerScreen *presentedLedgerList(void);
+static BOOL revealRepeatedRow(LedgerScreen *list,NSDictionary *record);
 static void finishEntry(LedgerScreen *list,void (^completion)(void)){
     UIViewController *host=list?list.navigationController:Tabs;
     refreshPage();
@@ -187,12 +188,12 @@ static NSString *lastEntryUnit(void){
     NSString *code=[[NSUserDefaults standardUserDefaults] stringForKey:bookPreference(lastEntryUnitKey)];
     return !Demo&&code&&[cardCurrencies() containsObject:code]?code:@"CNY";
 }
-@interface Entry:LedgerScreen<UIAdaptivePresentationControllerDelegate>{
+@interface Entry:LedgerScreen{
 @public
     NSMutableDictionary *item;
     NSString *digits,*op;
     long accumulator;
-    BOOL editing,accountPicked;
+    BOOL editing,accountPicked,repeating;
     NSString *captureSource,*initialAction;
     NSString *originalTime;
     NSDictionary *repaySuggestion;
@@ -201,9 +202,6 @@ static NSString *lastEntryUnit(void){
     UILabel *amount;
 @private
     NSMutableDictionary *drafts;
-    NSDictionary *initialItem;
-    NSString *initialDigits,*initialUnit;
-    BOOL initialPhysical;
     BOOL committed,transferUpward,savingsPhysical,readingScreenshot;
     RZEntryLayout layout;
     RZCategoryGrid grid;
@@ -228,7 +226,6 @@ static NSString *lastEntryUnit(void){
 - (void)readScreenshot;
 - (void)save;
 - (void)saveWithReleases:(NSDictionary *)selections;
-- (void)updateProtection;
 - (void)editFlag;
 - (void)editTags;
 @end
@@ -287,7 +284,6 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     if(!editing&&!EQ(unit,@"CNY")&&!quote)fxStatus=@"待刷新";
     NSInteger original=entryOriginalAmount(item);
     digits=(editing||original>0)?decimal(original):[Review hasSuffix:@"-entry"]?@"26.80":@"";
-    initialItem=[item copy];initialDigits=digits;initialUnit=unit;initialPhysical=savingsPhysical;
     NSArray *kinds=[self availableKinds];
     mode=segments(kinds,@"账单类型");
     mode.frame=box(0,0,lo(252,hi(184,W(self.view)-134)),34);
@@ -300,50 +296,19 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     note=[UITextField new];note.text=item[@"note"];note.placeholder=@"添加备注…";note.font=rzFont(RZTypeValue,RZRegular);
     note.returnKeyType=9;[note addTarget:self action:@selector(endNote) forControlEvents:1<<19];
     [note addTarget:self action:@selector(noteFocus) forControlEvents:(1<<16)|(1<<18)];
-    [note addTarget:self action:@selector(updateProtection) forControlEvents:1<<17];
-    [self updateProtection];
-}
-- (BOOL)confirmBeforeClosing{
-    if(committed||!initialItem)return NO;
-    if(!editing&&(initialDigits.length||text(initialItem[@"note"]).length||photoItems.count))return YES;
-    return op!=nil||!EQ(digits,initialDigits)||!EQ(note.text?:@"",text(initialItem[@"note"]))||
-        ![item isEqual:initialItem]||![photoItems isEqual:arrayOrEmpty(initialItem[@"receiptPhotos"])]||
-        !EQ(unit,initialUnit)||savingsPhysical!=initialPhysical||
-        (editing&&initialItem[@"fxRate"]&&![quote isEqual:initialItem[@"fxRate"]])||EQ(fxStatus,@"手动");
-}
-- (void)updateProtection{
-    BOOL dirty=[self confirmBeforeClosing];
-    if(self.navigationController.modalInPresentation!=dirty)self.navigationController.modalInPresentation=dirty;
-    if(self.modalInPresentation!=dirty)self.modalInPresentation=dirty;
-}
-- (void)close{
-    if(committed||self.presentedViewController)return;
-    if(![self confirmBeforeClosing]){[super close];return;}
-    [self endNote];
-    UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"放弃未保存的更改？"
-        message:@"本次填写的内容和照片将不会保存。" preferredStyle:1];
-    [ask addAction:[UIAlertAction actionWithTitle:@"继续编辑" style:1 handler:nil]];
-    [ask addAction:[UIAlertAction actionWithTitle:@"放弃更改" style:2 handler:^(UIAlertAction *action){
-        [self dismissViewControllerAnimated:easeOn() completion:nil];
-    }]];
-    [self presentViewController:ask animated:easeOn() completion:nil];
-}
-- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController{
-    if(presentationController==self.navigationController.presentationController)[self close];
 }
 - (void)viewDidAppear:(BOOL)animated{
     [super viewDidAppear:animated];
-    self.navigationController.presentationController.delegate=self;
-    [self updateProtection];
     if(EQ(fxStatus,@"待刷新")){
-        quote=fxFallback(Book[@"fxRates"],unit,nil);
+        // A repeated bill must not be saved at a cached rate while today's
+        // request is still pending. refreshQuote falls back when offline.
+        if(!repeating)quote=fxFallback(Book[@"fxRates"],unit,nil);
         [self refreshQuote];
     }
     if(EQ(initialAction,@"ocr")){initialAction=nil;[self readScreenshot];}
 }
 - (void)endNote{[note resignFirstResponder];}
 - (void)updatePhotos{
-    [self updateProtection];
     empty(photoButton);
     double w=W(photoButton),h=H(photoButton);
     photoButton.accessibilityLabel=photoItems.count?F(@"查看或编辑 %lu 张图片",photoItems.count):@"添加图片";
@@ -406,7 +371,6 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         item[@"from"]=entryAccount(item[@"type"],item[@"category"],item[@"sub"]);
 }
 - (void)updateAmount{
-    [self updateProtection];
     NSString *s=digits.length?digits:@"0";
     if(![s containsString:@"."])s=F(@"%@.00",s);
     NSString *symbol=EQ(unit,@"CNY")?@"¥":F(@"%@ ",unit);
@@ -506,12 +470,10 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         notice(self,@"请选择两个不同的账户",nil);return;
     }
     accountPicked=YES;
-    [self updateProtection];
     [(RZTransferAccounts *)body reverseWithDraft:item upward:transferUpward];
     feedback();
 }
 - (void)drawBody{
-    [self updateProtection];
     [body removeFromSuperview];
     double w=layout.w,h=layout.grid;
     quickButtons=nil;allNames=quickNames=nil;
@@ -550,7 +512,6 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     l.frame=box(x+icon+gap,0,textW,h);l.minimumScaleFactor=.82;
 }
 - (void)updateTools{
-    [self updateProtection];
     empty(tools);
     NSString *d=prefix(item[@"date"],10);
     NSString *day=dayName(d);
@@ -576,7 +537,6 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     });
 }
 - (void)updateBadges{
-    [self updateProtection];
     [badges removeFromSuperview];badges=nil;
     NSString *flag=text(item[@"flag"]),*tags=text(item[@"tags"]);
     double row=layout.meta;
@@ -829,6 +789,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         notice(self,@"请重新核对还款",@"账期、还款金额或日期已变化。已清除预填金额，请按实际还款重新输入。");return;
     }
     if(readingScreenshot||photoRequest.busy){notice(self,@"正在处理图片",@"请稍等片刻再保存。");return;}
+    if(!quote&&EQ(fxStatus,@"获取中")){showResult(@"正在获取参考汇率，也可点汇率栏手动输入");return;}
     if(!EQ(unit,@"CNY")&&!validFXRate(quote)){notice(self,@"缺少汇率",@"请点金额下方的汇率栏，刷新或手动输入。");return;}
     NSMutableDictionary *prepared=fxPreparedRow(item,[self result],unit,quote);
     if(!prepared){notice(self,@"折算金额无效",@"请核对汇率，金额折算后须至少为 1 分且不能超出上限。");return;}
@@ -880,7 +841,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         Choice swap=nil;
         if(EQ(err[@"name"],prepared[@"from"])&&!plusRow(prepared))
             swap=^(NSString *name){ [self performSelector:@selector(altAccount) withObject:nil afterDelay:.35]; };
-        warnBalance(self,err,swap,^(NSArray *sources){
+        warnBalance(self,err,nil,Hidden,swap,^(NSArray *sources){
             if(priorBook!=Book||![fxPreparedRow(self->item,[self result],self->unit,self->quote)[@"amount"] isEqual:prepared[@"amount"]]){
                 notice(self,@"请重新核对",@"账本或折算金额已变化，未取回存钱。草稿已保留。");return;
             }
@@ -905,6 +866,9 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         [[NSUserDefaults standardUserDefaults] setObject:unit forKey:bookPreference(lastEntryUnitKey)];
     savedFeedback(RZRecorded,!previous);
     NSString *message=saveFeedbackTitle(editing,item[@"type"]);
+    // A repeat can land in another month or outside a fixed snapshot. The
+    // day tab can always focus the new id without changing the old filter.
+    if(repeating&&list&&!revealRepeatedRow(list,saving))list=nil;
     if(list)Day=undoDay;
     else{lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;}
     finishEntry(list,^{
@@ -1102,7 +1066,7 @@ static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^fini
 - (void)repeatEntry{
     if(deleting||self.presentedViewController)return;
     [saveConfirmation expire];
-    Entry *entry=[Entry new];entry->item=repeatEntryDraft(record);
+    Entry *entry=[Entry new];entry->item=repeatEntryDraft(record);entry->repeating=YES;
     showSheet(self,entry);
 }
 - (void)edit{openEntry(self,record);}
@@ -1117,7 +1081,7 @@ static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^fini
         NSString *problem=trashProblem(self->record);
         if(problem){notice(self,@"未能移入回收站",problem);return;}
         NSDictionary *err=shortfall(self->record,nil);
-        if(err){warnBalance(self,err,nil,nil);return;}
+        if(err){warnBalance(self,err,nil,Hidden,nil,nil);return;}
         NSDictionary *prior=Book;NSString *day=Day;
         UIViewController *host=self.navigationController?:self;
         BOOL locked=host.modalInPresentation;

@@ -80,6 +80,7 @@ typedef struct { unsigned long state; __unsafe_unretained id *itemsPtr; unsigned
 extern NSString * const UIApplicationDidBecomeActiveNotification;
 @interface NSUserDefaults:NSObject
 + (instancetype)standardUserDefaults;
+- (NSDictionary *)dictionaryRepresentation;
 - (NSInteger)integerForKey:(NSString *)key;
 - (void)setInteger:(NSInteger)n forKey:(NSString *)key;
 - (void)setObject:(id)value forKey:(NSString *)key;
@@ -1047,20 +1048,12 @@ extern double CACurrentMediaTime(void);
 + (instancetype)largeDetent;
 + (instancetype)customDetentWithIdentifier:(NSString *)identifier resolver:(CGFloat (^)(id<UISheetPresentationControllerDetentResolutionContext>))resolver;
 @end
-@class UIPresentationController;
-@protocol UIAdaptivePresentationControllerDelegate <NSObject>
-- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController;
-@end
-@interface UIPresentationController:NSObject
-@property(weak) id<UIAdaptivePresentationControllerDelegate> delegate;
-@end
-@interface UISheetPresentationController:UIPresentationController
+@interface UISheetPresentationController:NSObject
 @property(copy) NSArray *detents;
 @property BOOL prefersGrabberVisible;
 @property CGFloat preferredCornerRadius;
 @end
 @interface UIViewController (Sheet)
-@property(readonly) UIPresentationController *presentationController;
 @property(readonly) UISheetPresentationController *sheetPresentationController;
 @end
 @interface NSLayoutConstraint:NSObject

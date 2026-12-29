@@ -299,6 +299,7 @@ static void openEntry(UIViewController *vc,NSDictionary *record);
 static void openDetail(UIViewController *vc,NSDictionary *record);
 static void openDetailFrom(UIViewController *vc,NSDictionary *record,UIView *icon,UILabel *title,UILabel *amount);
 static void openList(UIViewController *vc,NSArray *list,NSString *title);
+static void openFilteredList(UIViewController *vc,NSArray *list,NSString *title,BOOL (^include)(NSDictionary *));
 static void searchLedger(UIViewController *vc);
 static void openSettings(UIViewController *vc);
 static void openTransfer(UIViewController *vc);
@@ -390,7 +391,6 @@ enum { RZHorizontalSurface=739010 };
 }
 - (BOOL)canSwipeBack;
 - (BOOL)closesSheetOnBack;
-- (BOOL)confirmBeforeClosing;
 - (void)layoutPageForWidthChange:(BOOL)newWidth;
 - (void)swipeBack;
 - (void)draw;
@@ -413,7 +413,6 @@ enum { RZHorizontalSurface=739010 };
 @implementation LedgerScreen
 - (BOOL)canSwipeBack{return self.navigationController!=nil;}
 - (BOOL)closesSheetOnBack{return self.navigationController!=nil;}
-- (BOOL)confirmBeforeClosing{return NO;}
 - (void)swipeBack{[self close];}
 - (BOOL)scrollBelowStatusBar{return NO;}
 - (void)layoutPageForWidthChange:(BOOL)newWidth{

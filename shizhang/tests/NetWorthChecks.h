@@ -29,19 +29,21 @@ static int checkWorthSampling(void){
         BOOL foundZero=NO;
         for(int i=0;i<axis.count;i++){
             NSInteger amount=axis.values[i];
-            TEST(amount>=low&&amount<=high&&worthTickLabel(amount,axis.step).length);
+            TEST(amount>=low&&amount<=high&&worthTickLabel(amount,axis.step,Hidden).length);
             if(!amount)foundZero=YES;
             if(i){
                 TEST(amount>axis.values[i-1]&&amount-axis.values[i-1]==axis.step);
-                TEST(!EQ(worthTickLabel(amount,axis.step),worthTickLabel(axis.values[i-1],axis.step)));
+                TEST(!EQ(worthTickLabel(amount,axis.step,Hidden),worthTickLabel(axis.values[i-1],axis.step,Hidden)));
                 TEST(worthPlotRatio(amount,low,high)<worthPlotRatio(axis.values[i-1],low,high));
             }
         }
         if(low<=0&&high>=0)TEST(foundZero);
     }
-    TEST(EQ(worthTickLabel(-1500000,100000),@"−¥1.5万")&&EQ(worthTickLabel(25000000000LL,1000000000),@"¥2.5亿"));
-    TEST(EQ(worthTickLabel(0,1),@"¥0")&&EQ(worthTickLabel(-1,1),@"−¥0.01"));
-    Hidden=YES;TEST(!worthTickLabel(12345,100).length);Hidden=NO;
+    TEST(EQ(worthTickLabel(-1500000,100000,Hidden),@"−¥1.5万")&&EQ(worthTickLabel(25000000000LL,1000000000,Hidden),@"¥2.5亿"));
+    TEST(EQ(worthTickLabel(0,1,Hidden),@"¥0")&&EQ(worthTickLabel(-1,1,Hidden),@"−¥0.01"));
+    Hidden=YES;TEST(!worthTickLabel(12345,100,Hidden).length);
+    TEST(EQ(worthTickLabel(-1500000,100000,NO),@"−¥1.5万")&&EQ(moneyWithPrivacy(-1234567,NO),@"−¥12,345.67"));
+    TEST(EQ(money(-1234567),@"¥ ••••")&&Hidden);Hidden=NO;
     puts("PASS: adaptive net-worth labels, one-cent separation, signed range, zero line, large units and masking.");
     puts("PASS: one-cent changes above 2^53, signed extremes, flat ranges and cursor bounds.");
     NSInteger first=civilDay(@"1999-01-01"),last=first+9999,sum=0,low=0,high=0;

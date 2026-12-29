@@ -23,7 +23,7 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
         [[NSUserDefaults standardUserDefaults] setInteger:civilDay(day) forKey:bookPreference(duePromptPreference)];
 }
 - (NSString *)figure:(long)n{
-    return Hidden&&reveal?F(@"¥%@",decimal(n)):money(n);
+    return moneyWithPrivacy(n,Hidden&&!reveal);
 }
 - (void)privacy{reveal=!reveal;[self reload];}
 - (void)pickBill:(UIButton *)b{
@@ -51,30 +51,32 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     if(history.count)openList(self,history,@"还款记录");
 }
 - (void)confirmFrom:(UIButton *)sender{
-    if(busy||self.presentedViewController||sender.tag>=payers.count)return;
+    if(busy||self.presentedViewController||sender.tag<0||sender.tag>=payers.count)return;
     if(!amount){[self editAmount];return;}
     if(Hidden&&!reveal){notice(self,@"请先核对还款金额",@"点右上角的眼睛，可暂时查看本页金额。");return;}
     NSString *payer=payers[sender.tag],*key=recipient;
-    NSString *problem=duePaymentProblem(key,payer,amount);
-    if(problem){notice(self,@"暂时无法记录",problem);return;}
-    [HapticsManager prepareSave];
     NSDictionary *snapshot=shownBook;
     long value=amount;
+    NSDictionary *preview=nil;
+    NSString *problem=prepareDuePayment(snapshot,day,key,payer,value,stamp([NSDate date]),&preview);
+    if(problem){[self reload];notice(self,@"暂时无法记录",problem);return;}
+    [HapticsManager prepareSave];
     NSString *info=F(@"%@ → %@\n还款 %@\n仅记录已发生的还款，不会发起银行扣款。",
         accountDisplay(payer),accountDisplay(key),[self figure:value]);
-    UIAlertController *confirm=[UIAlertController alertControllerWithTitle:@"确认已还款？" message:info preferredStyle:1];
-    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-    [confirm addAction:[UIAlertAction actionWithTitle:@"确认记还款" style:0 handler:^(UIAlertAction *a){
+    RZReleaseChoice post=^(NSArray *sources){
         if(self->busy)return;
         self->busy=YES;
         [HapticsManager prepareSave];
         NSString *priorDay=Day;
         NSString *posted=nil;
-        NSString *error=postDuePayment(snapshot,self->day,key,payer,value,stamp([NSDate date]),&posted);
+        NSString *now=stamp([NSDate date]);
+        NSString *error=postDuePaymentWithSources(snapshot,self->day,key,payer,value,now,sources,&posted);
         if(error){
             self->busy=NO;[self reload];notice(self,@"未记录还款",error);return;
         }
         NSDictionary *saved=Book;
+        NSString *title=sources.count?@"已取回差额并记还款":@"已记还款";
+        NSString *undo=sources.count?@"撤销还款和取回":@"撤销还款";
         savedFeedback(RZRecorded,YES);
         [saveConfirmation expire];
         // For several cards leave the remaining choices in the same sheet.
@@ -82,15 +84,20 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
         if(left.count&&(![left containsObject:key]||left.count>1)){
             self->recipient=nil;self->amount=0;self->busy=NO;self->completed=YES;
             [self reload];placeScroll(self->scroll,0);refreshPage();
-            showSaveConfirmation(@"已记还款",snapshot,saved,priorDay,self,@"撤销还款");
+            showSaveConfirmation(title,snapshot,saved,priorDay,self,undo);
             return;
         }
         lastSavedRecord=posted;
         Tabs.selectedIndex=RZDayTab;
         [self dismissViewControllerAnimated:easeOn() completion:^{
-            refreshPage();showSaveConfirmation(@"已记还款",snapshot,saved,priorDay,nil,@"撤销还款");
+            refreshPage();showSaveConfirmation(title,snapshot,saved,priorDay,nil,undo);
         }];
-    }]];
+    };
+    NSDictionary *issue=entryShortfalls(nil,preview).firstObject;
+    if(issue){warnBalance(self,issue,info,Hidden&&!reveal,nil,post);return;}
+    UIAlertController *confirm=[UIAlertController alertControllerWithTitle:@"确认已还款？" message:info preferredStyle:1];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"确认记还款" style:0 handler:^(UIAlertAction *a){post(nil);}]];
     [self presentViewController:confirm animated:easeOn() completion:nil];
 }
 - (void)draw{
@@ -105,7 +112,10 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
     if(!amount||shownBook!=Book)amount=outstandingCredit(recipient,creditPromptBill(recipient,day));
     shownBook=Book;
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:completed?@"完成":@"暂不还" style:0 target:self action:@selector(close)];
-    if(Hidden)self.navigationItem.rightBarButtonItem=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
+    if(Hidden){
+        self.navigationItem.rightBarButtonItem=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
+        self.navigationItem.rightBarButtonItem.accessibilityLabel=reveal?@"隐藏本页金额":@"临时显示本页金额";
+    }
     label(scroll,box(22,y,w-8,32),F(@"今天有 %lu 个账户到还款日",due.count),18,.5,INK,0);y+=39;
     UIView *bills=block(scroll,box(18,y,w,56*due.count),PAPER,RZRadiusCard);
     for(long i=0;i<due.count;i++){
@@ -145,11 +155,13 @@ static NSString *const duePromptPreference=@"RZLastPresentedDueDay";
             NSString *key=payers[i];BOOL known=knownAccount(key);
             long available=known?payableFunds(key):0;
             BOOL low=known&&amount>0&&available<amount;
-            NSString *detail=known?F(@"%@ %@",low?@"余额不足":@"可支付",[self figure:available]):@"未填写余额";
+            BOOL covered=low&&actualFunds(key)>=amount;
+            NSString *detail=known?F(@"%@ %@",covered?@"可取回补足":low?@"实际余额不足":@"可支付",
+                [self figure:covered?amount-available:low?actualFunds(key):available]):@"未填写余额";
             UIButton *row=tap(choices,box(0,57*i,w,57),F(@"%@，%@",accountDisplay(key),detail),self,@selector(confirmFrom:),i);
             tile(row,14,14,29,badgeName(key));
             label(row,box(53,0,w*.43-40,57),accountDisplay(key),15,.25,INK,0);
-            trailingValue(row,box(w*.43+16,0,w*.57-31,57),detail,14,.14,low?semantic(RZNegative):MUTED);
+            trailingValue(row,box(w*.43+16,0,w*.57-31,57),detail,14,.14,covered?ORANGE:low?semantic(RZNegative):MUTED);
             if(i)separator(choices,53,i*57);
         }
         y+=H(choices);

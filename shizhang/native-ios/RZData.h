@@ -340,16 +340,17 @@ static NSArray *entryShortfalls(NSDictionary *prior,NSDictionary *after){
 static NSDictionary *shortfall(NSDictionary *prior,NSDictionary *after){
     return entryShortfalls(prior,after).firstObject;
 }
-static NSString *shortfallMessage(NSDictionary *err){
+static NSString *shortfallMessage(NSDictionary *err,BOOL mask){
     if(!err[@"actual"])return F(@"请先填写%@",fundName(accountKind(err[@"name"])));
-    if(!err[@"deficit"])return F(@"实际余额 %@，本次需扣 %@",money(N(err[@"actual"])),money(N(err[@"need"])));
+    if(!err[@"deficit"])return F(@"实际余额 %@，本次需扣 %@",moneyWithPrivacy(N(err[@"actual"]),mask),moneyWithPrivacy(N(err[@"need"]),mask));
     return F(@"实际余额 %@，已存留存 %@\n当前可支配 %@，本次还差 %@",
-             money(N(err[@"actual"])),money(N(err[@"held"])),money(N(err[@"payable"])),money(N(err[@"deficit"])));
+             moneyWithPrivacy(N(err[@"actual"]),mask),moneyWithPrivacy(N(err[@"held"]),mask),
+             moneyWithPrivacy(N(err[@"payable"]),mask),moneyWithPrivacy(N(err[@"deficit"]),mask));
 }
-static NSString *releaseTitle(NSDictionary *err){
+static NSString *releaseTitle(NSDictionary *err,BOOL mask){
     NSArray *sources=err[@"sources"];
     NSString *from=sources.count==1?F(@"「%@」",sources.firstObject[@"name"]):@"存钱";
-    return F(@"从%@取回%@并记账",from,Hidden?@"差额":F(@" %@ ",money(N(err[@"deficit"]))));
+    return F(@"从%@取回%@并记账",from,mask?@"差额":F(@" %@ ",moneyWithPrivacy(N(err[@"deficit"]),mask)));
 }
 // Selections are only proposals. Check the snapshot, all affected accounts,
 // source identity, caps and order before staging photos or publishing anything.

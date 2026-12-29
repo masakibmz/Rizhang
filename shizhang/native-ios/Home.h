@@ -299,7 +299,13 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     [self reload];
 }
 - (void)add{openEntry(self,nil);}
-- (void)allHere{openList(self,page.displayed,month?@"本月明细":dayName(Day));}
+- (void)allHere{
+    NSString *period=month?prefix(page.date,7):page.date;
+    NSString *kind=!month&&filter>=0?ledgerFilters()[filter+1]:nil;
+    openFilteredList(self,page.displayed,month?@"本月明细":dayName(Day),^BOOL(NSDictionary *row){
+        return matchesListPeriod(row,period,kind);
+    });
+}
 - (void)selectFilter:(NSInteger)index{
  if(index==filter)return;
  [self finishPaging];filter=index;[self reload];appear(page.list,RZSpaceS);feedback();

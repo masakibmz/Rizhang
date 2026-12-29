@@ -64,19 +64,14 @@ static NSString *duePaymentProblemOn(NSString *key,NSString *from,NSInteger amou
     NSDictionary *bill=creditPromptBill(key,day);
     if(bill[@"amount"]&&amount>outstandingCredit(key,bill))return @"金额超过本期剩余应还，请核对本期账单。";
     if(!knownAccount(from))return @"付款账户尚未填写余额，请先在钱包中核对，或换一个账户。";
-    long available=payableFunds(from);
-    if(available<amount)return Hidden?@"可支付余额不足，请更换付款账户或修改金额。":
-        F(@"可支付 %@，还差 %@。请更换付款账户或修改金额。",money(available),money(amount-(available>0?available:0)));
+    if(actualFunds(from)<amount)return @"实际余额不足，请更换付款账户或修改金额。";
     return nil;
 }
-static NSString *duePaymentProblem(NSString *key,NSString *from,NSInteger amount){
-    return duePaymentProblemOn(key,from,amount,today());
-}
-// The explicit confirmation action is the only caller that may write.
-// Re-check the date, book identity, outstanding balance and protected funds
-// at that moment. Concurrent changes and double taps never post a second row.
-static NSString *postDuePayment(NSDictionary *expected,NSString *due,NSString *key,NSString *from,NSInteger amount,NSString *now,NSString **savedID){
-    if(savedID)*savedID=nil;
+// Build the same linked repayment for the preview and the final validation.
+// Merely viewing the prompt or selecting a source never writes the ledger.
+static NSString *prepareDuePayment(NSDictionary *expected,NSString *due,NSString *key,NSString *from,
+                                   NSInteger amount,NSString *now,NSDictionary **prepared){
+    *prepared=nil;
     if(ReadError)return ReadError;
     if(expected!=Book||!validLedgerStamp(now)||!EQ(due,prefix(now,10))||!creditDueOn(key,due))
         return @"账单或日期已变化，请在钱包中重新核对。";
@@ -90,8 +85,25 @@ static NSString *postDuePayment(NSDictionary *expected,NSString *due,NSString *k
     NSDictionary *bill=creditPromptBill(key,due);
     if(bill[@"amount"]&&(!text(bill[@"id"]).length||!EQ(row[@"statementID"],bill[@"id"])))
         return @"本期账单需要重新确认，请先核对本期应还。";
-    if(shortfall(nil,row))return @"可支付余额不足，请更换付款账户。";
-    if(!saveRow(row,NO))return ReadError?:@"还款未保存，请稍后再试。";
+    *prepared=[row copy];
+    return nil;
+}
+static NSString *postDuePaymentWithSources(NSDictionary *expected,NSString *due,NSString *key,NSString *from,
+                                            NSInteger amount,NSString *now,NSArray *sources,NSString **savedID){
+    if(savedID)*savedID=nil;
+    NSDictionary *row=nil;
+    NSString *problem=prepareDuePayment(expected,due,key,from,amount,now,&row);
+    if(problem)return problem;
+    if(sources.count){
+        if(!saveFundedEntry(expected,row,[NSArray array],@{from:sources}))
+            return ReadError?:@"还款和取回均未保存，请重新核对留存。";
+    }else{
+        if(shortfall(nil,row))return @"可支配余额不足，请先确认取回差额。";
+        if(!saveRow(row,NO))return ReadError?:@"还款未保存，请稍后再试。";
+    }
     if(savedID)*savedID=row[@"id"];
     return nil;
+}
+static NSString *postDuePayment(NSDictionary *expected,NSString *due,NSString *key,NSString *from,NSInteger amount,NSString *now,NSString **savedID){
+    return postDuePaymentWithSources(expected,due,key,from,amount,now,nil,savedID);
 }

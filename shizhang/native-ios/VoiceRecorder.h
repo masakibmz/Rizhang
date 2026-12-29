@@ -13,6 +13,7 @@
     UILabel *transcript,*hint;
     NSString *spoken,*message;
     BOOL authorized,requested,holding,tapped,network,finishing,sessionOwned;
+    BOOL outside,finalReady;
     NSInteger serial;
     long ledgerEpoch;
 @public
@@ -24,6 +25,17 @@
 static __weak RZVoiceRecorder *activeVoice;
 @implementation RZVoiceRecorder
 - (void)status:(NSString *)value{message=value;hint.text=value;}
+- (BOOL)canSwipeBack{return !holding&&[super canSwipeBack];}
+- (void)showHoldState{
+    if(!holding)return;
+    NSString *title=outside?@"松开手指，取消录音":@"松开结束";
+    [hold setTitle:title forState:0];hold.accessibilityLabel=title;
+    hold.backgroundColor=outside?semantic(RZNegative):ORANGE;
+    [self status:outside?title:finalReady?@"已完成转写 · 松开结束":
+        network?@"本次使用联网识别 · 松开结束":@"本机识别中 · 松开结束"];
+}
+- (void)dragOutside{if(holding){outside=YES;[self showHoldState];}}
+- (void)dragInside{if(holding){outside=NO;[self showHoldState];}}
 - (void)viewDidLoad{
     [super viewDidLoad];self.title=@"语音记账";
     recognizer=[[SFSpeechRecognizer alloc]initWithLocale:[NSLocale localeWithLocaleIdentifier:@"zh-CN"]];
@@ -51,7 +63,7 @@ static __weak RZVoiceRecorder *activeVoice;
                     if(!current||!current.view.window)return;
                     current->authorized=granted;
                     [current status:!granted?@"未获得麦克风权限。可在系统设置中允许，或改用文字输入。":
-                        current->recognizer.supportsOnDeviceRecognition?@"本机识别 · 松开结束，滑出取消":
+                        current->recognizer.supportsOnDeviceRecognition?@"本机识别 · 松开结束，滑出后松开取消":
                         @"此设备暂不支持离线中文。按下后可选择联网识别或输入文字。"];
                 }];
             }];
@@ -69,7 +81,10 @@ static __weak RZVoiceRecorder *activeVoice;
     hold=button(scroll,box(RZInset,y,w,64),holding?@"松开结束":@"按住说话",onAccent(),19,self,@selector(releaseVoice),0);
     hold.backgroundColor=ORANGE;roundView(hold,RZRadiusCard);
     [hold addTarget:self action:@selector(pressVoice) forControlEvents:1<<0];
-    [hold addTarget:self action:@selector(cancelCapture) forControlEvents:(1<<5)|(1<<7)|(1<<8)];
+    [hold addTarget:self action:@selector(dragOutside) forControlEvents:1<<5];
+    [hold addTarget:self action:@selector(dragInside) forControlEvents:1<<4];
+    [hold addTarget:self action:@selector(cancelCapture) forControlEvents:(1<<7)|(1<<8)];
+    [self showHoldState];
     y+=76;
     button(scroll,box(RZInset,y,w,48),@"输入或修正文字",ORANGE,RZTypeBody,self,@selector(typeInstead),0);
     y+=58;
@@ -87,11 +102,12 @@ static __weak RZVoiceRecorder *activeVoice;
         [session setActive:NO error:0];[session setCategory:AVAudioSessionCategoryAmbient error:0];
         sessionOwned=NO;
     }
-    if(activeVoice==self){if(!finishing)activeVoice=nil;cueRecording=NO;}
+    if(activeVoice==self){if(!holding&&!finishing)activeVoice=nil;cueRecording=NO;}
     [hold setTitle:@"按住说话" forState:0];
+    hold.accessibilityLabel=@"按住说话";hold.backgroundColor=ORANGE;
 }
 - (void)cancelCapture{
-    serial++;holding=NO;finishing=NO;network=NO;
+    serial++;holding=NO;finishing=NO;network=NO;outside=NO;finalReady=NO;
     [self stopAudio];
     [task cancel];task=nil;
     if(request){[request endAudio];request=nil;}
@@ -126,12 +142,19 @@ static __weak RZVoiceRecorder *activeVoice;
     if(!holding)return;
     holding=NO;finishing=YES;
     [self stopAudio];
+    if(finalReady){[self finishText:@(serial)];return;}
     if(!request){[self cancelCapture];return;}
     [request endAudio];request=nil;
     [self status:@"正在整理文字…"];
     [self performSelector:@selector(finishText:) withObject:@(serial) afterDelay:2.0];
 }
-- (void)limitVoice:(NSNumber *)token{if(N(token)==serial&&holding)[self releaseVoice];}
+- (void)limitVoice:(NSNumber *)token{
+    if(N(token)!=serial||!holding)return;
+    // Stop the microphone at 30s even if the finger is in the cancel area.
+    // Releasing outside must never open a draft.
+    if(outside){[self stopAudio];[self showHoldState];return;}
+    [self releaseVoice];
+}
 - (void)beginListening:(NSInteger)token{
     if(token!=serial||!holding||!self.view.window||!cueForeground||ledgerEpoch!=BookEpoch){
         if(token==serial)[self cancelCapture];return;
@@ -159,10 +182,12 @@ static __weak RZVoiceRecorder *activeVoice;
                 [page status:@"识别被中断。可检查系统语言和听写设置，或点下方修正文字。"];return;
             }
             if(final){
-                // A final transcription may arrive before touch-up.
-                // Never finish or end a speech request twice.
+                // Recognition can end before touch-up. The finger still
+                // decides whether to keep or discard the result.
                 page->task=nil;page->request=nil;
-                page->holding=NO;page->finishing=YES;
+                if(page->holding){
+                    page->finalReady=YES;[page stopAudio];[page showHoldState];return;
+                }
                 [page finishText:@(token)];
             }
         }];
@@ -180,7 +205,7 @@ static __weak RZVoiceRecorder *activeVoice;
         }
     }@catch(...){started=NO;}
     if(!started){[self cancelCapture];[self status:@"录音启动失败。请检查麦克风或改用文字输入。"];return;}
-    [self status:network?@"本次使用联网识别 · 松开结束":@"本机识别中 · 松开结束"];
+    [self showHoldState];
     [self performSelector:@selector(limitVoice:) withObject:@(token) afterDelay:30];
 }
 - (void)pressVoice{
@@ -195,8 +220,8 @@ static __weak RZVoiceRecorder *activeVoice;
         });
         return;
     }
-    activeVoice=self;holding=YES;spoken=@"";transcript.text=@"请说话…";
-    [hold setTitle:@"松开结束" forState:0];
+    activeVoice=self;holding=YES;outside=NO;finalReady=NO;spoken=@"";transcript.text=@"请说话…";
+    [self showHoldState];
     NSInteger token=++serial;
     // Drain the existing audio FIFO before taking over the shared session.
     cueRecording=YES;stopCues();

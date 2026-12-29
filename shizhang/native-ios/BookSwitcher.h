@@ -8,14 +8,20 @@
     for(NSInteger i=0;i<items.count;i++){
         NSDictionary *item=items[i];
         BOOL current=EQ(item[@"id"],ActiveBookID);
+        BOOL removable=canDeleteLedgerBook(item[@"id"]);
+        double actionX=w-(removable?96:52);
         UIView *row=block(scroll,box(RZInset,y,w,74),PAPER,RZRadiusCard);
-        UIButton *open=tap(row,box(0,0,w-54,74),F(@"%@，%@",item[@"name"],current?@"当前账本":@"切换到此账本"),self,@selector(selectBook:),i);
+        UIButton *open=tap(row,box(0,0,actionX,74),F(@"%@，%@",item[@"name"],current?@"当前账本":@"切换到此账本"),self,@selector(selectBook:),i);
         glyph(open,box(10,0,39,74),current?@"checkmark.circle.fill":@"book.closed",22,current?ORANGE:MUTED);
-        label(open,box(52,11,w-110,26),item[@"name"],RZTypeBody,RZSemibold,INK,0);
+        label(open,box(52,11,actionX-56,26),item[@"name"],RZTypeBody,RZSemibold,INK,0);
         NSString *detail=current?(ReadError?@"暂时无法读取":F(@"正在使用 · %lu 笔",ROWS.count)):F(@"创建于 %@",prefix(item[@"createdAt"],10));
-        label(open,box(52,38,w-110,23),detail,RZTypeCaption,RZRegular,MUTED,0);
-        UIButton *rename=tap(row,box(w-54,8,54,58),F(@"重命名%@",item[@"name"]),self,@selector(renameBook:),i);
+        label(open,box(52,38,actionX-56,23),detail,RZTypeCaption,RZRegular,MUTED,0);
+        UIButton *rename=tap(row,box(actionX,8,44,58),F(@"重命名%@",item[@"name"]),self,@selector(renameBook:),i);
         glyph(rename,rename.bounds,@"pencil",18,ORANGE);
+        if(removable){
+            UIButton *remove=tap(row,box(actionX+44,8,44,58),F(@"删除账本%@",item[@"name"]),self,@selector(askDeleteBook:),i);
+            glyph(remove,remove.bounds,@"trash",17,semantic(RZNegative));
+        }
         y+=74+RZSpaceS;
     }
     UIButton *add=button(scroll,box(RZInset,y,w,RZFormRow),@"＋  新建账本",ORANGE,RZTypeBody,self,@selector(newBook),0);
@@ -24,6 +30,26 @@
     UILabel *info=label(scroll,box(RZInset+4,y,w-8,68),@"每个账本独立保存流水、账户、预算和备份。新建后将切换到空账本。自动计划和还款提醒仅处理当前账本。",RZTypeCaption,RZRegular,MUTED,0);
     info.numberOfLines=4;
     [self finish:y+85];
+}
+- (void)askDeleteBook:(UIButton *)sender{
+    NSDictionary *index=BookIndex;
+    if(self.presentedViewController||sender.tag<0||sender.tag>=[index[@"books"] count])return;
+    NSDictionary *item=index[@"books"][sender.tag];
+    NSString *uid=item[@"id"];
+    if(!canDeleteLedgerBook(uid))return;
+    BOOL current=EQ(uid,ActiveBookID);
+    NSString *message=F(@"%@此账本在本机的流水、账户、照片、备份和偏好将永久删除，无法恢复。已导出的文件和云端数据不受影响。",
+                         current?@"删除后将切换到其他账本。\n":@"");
+    UIAlertController *ask=[UIAlertController alertControllerWithTitle:F(@"删除账本「%@」？",item[@"name"]) message:message preferredStyle:1];
+    [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [ask addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *action){
+        if(!deleteLedgerBook(index,uid)){
+            [self reload];notice(self,@"未删除账本",ReadError?:@"请等待备份完成，并检查其他账本能否正常打开和本机剩余空间。");return;
+        }
+        feedback();
+        if(!current){[self reload];refreshPage();showResult(@"账本已删除");}
+    }]];
+    [HapticsManager send:RZWarning];[self presentViewController:ask animated:easeOn() completion:nil];
 }
 - (void)selectBook:(UIButton *)sender{
     NSString *uid=BookIndex[@"books"][sender.tag][@"id"];

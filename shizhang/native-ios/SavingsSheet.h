@@ -42,7 +42,7 @@ static NSString *savingsCaption(long amount,long target){
 - (void)showSavings:(NSString *)key from:(long)before to:(long)after;
 @end
 @interface RZSavingsSheet:LedgerScreen{
- @public NSString *target,*goalID;
+ @public NSString *target,*goalID,*sourceAccount;
     BOOL withdrawal;
  @private NSArray *sources;
     NSMutableDictionary *parts;
@@ -60,7 +60,7 @@ static NSString *savingsCaption(long amount,long target){
     [super viewDidLoad];
     if(!withdrawal)prepareCues();
     parts=[NSMutableDictionary new];date=stamp([NSDate date]);
-    physical=!goalID&&withdrawal&&!savedIn(target);
+    physical=!sourceAccount&&!goalID&&withdrawal&&!savedIn(target);
     self.title=goalID?(withdrawal?@"取回":@"存入目标"):(withdrawal?@"取回存款":@"存入存款");
     saveButton=[[UIBarButtonItem alloc]initWithTitle:@"记账" style:2 target:self action:@selector(save)];
     saveButton.enabled=NO;
@@ -86,19 +86,20 @@ static NSString *savingsCaption(long amount,long target){
     long total=savingsTotal(parts);
     UIButton *summary=tap(scroll,box(18,y,w,106),@"选择存款账户",self,@selector(pickTarget),0);
     surfaceStyle(summary,RZRadiusCard);
+    if(sourceAccount)summary.userInteractionEnabled=NO;
     if(goalID){
         glyph(summary,box(12,8,34,36),@"target",22,ORANGE);
         summary.userInteractionEnabled=NO;
     }else tile(summary,14,12,30,badgeName(target));
     label(summary,box(54,6,w-94,42),goalID?savingItem(savingGoals(),goalID)[@"name"]:accountDisplay(target),17,.42,INK,0);
-    if(!goalID&&savingsOptions(YES).count>1)glyph(summary,box(w-39,9,25,34),@"chevron.down",14,MUTED);
+    if(!sourceAccount&&!goalID&&savingsOptions(YES).count>1)glyph(summary,box(w-39,9,25,34),@"chevron.down",14,MUTED);
     label(summary,box(15,49,w*.48-18,19),withdrawal?@"本次取回":@"本次存入",13,.12,MUTED,0);
     amountLabel(summary,box(14,68,w*.52-20,31),[self figure:total],21,.51,ORANGE,0);
     label(summary,box(w*.53,49,w*.47-15,19),@"记账后存款",13,.12,MUTED,2);
     long balance=goalID?goalSaved(goalID):currentFunds(target);
     amountLabel(summary,box(w*.53,68,w*.47-15,31),[self figure:balance+(withdrawal?-total:total)],19,.43,INK,2);
     y+=118;
-    if(!goalID){
+    if(!goalID&&!sourceAccount){
         UISegmentedControl *mode=segments(@[withdrawal?@"释放留存":@"留在原账户",withdrawal?@"已实际转回":@"已实际转出"],@"存取方式");
         mode.frame=box(18,y,w,36);mode.selectedSegmentIndex=physical;
         [mode addTarget:self action:@selector(method:) forControlEvents:changedEvent];[scroll addSubview:mode];y+=43;
@@ -107,6 +108,7 @@ static NSString *savingsCaption(long amount,long target){
     UILabel *tip=label(scroll,box(22,y,w-8,41),help,13,.06,MUTED,0);tip.numberOfLines=2;y+=51;
     NSMutableArray *list=[NSMutableArray new];
     for(NSString *a in (goalID?goalSources(goalID,withdrawal):savingsOptions(NO))){
+        if(sourceAccount&&!EQ(sourceAccount,a))continue;
         if(!goalID&&withdrawal&&!physical&&savedPair(a,target)<=0)continue;
         [list addObject:a];
     }
@@ -221,6 +223,11 @@ static NSString *savingsCaption(long amount,long target){
     NSString *key=goalID?:target,*action=withdrawal?@"撤销取回":@"撤销存入";
     BOOL goal=goalID!=nil;
     [self dismissViewControllerAnimated:easeOn() completion:^{
+        // A withdrawal opened from an everyday card stays on that card.
+        // Its destination may be a goal id, which is never a wallet key.
+        if(self->sourceAccount){
+            refreshPage();showSaveConfirmation(@"已取回",prior,after,priorDay,nil,action);return;
+        }
         if(!page||Book!=after){[page reload];refreshPage();return;}
         if(goal)refreshPage();
         [page showSavings:key from:previous to:current];

@@ -9,7 +9,7 @@
     double leftEdge;
 }
 @property(readonly) double leftEdge;
-- (void)show:(RZWorthRange *)window series:(RZWorthSeries *)series;
+- (void)show:(RZWorthRange *)window series:(RZWorthSeries *)series masked:(BOOL)mask;
 - (void)positionDay:(NSInteger)day amount:(NSInteger)cents;
 - (NSInteger)dayAt:(double)x;
 @end
@@ -39,12 +39,12 @@
     double ratio=hi(0,lo(1,(x-leftEdge)/hi(1,W(self)-leftEdge-RZSpaceS)));
     return range->first+(NSInteger)round(ratio*(range->last-range->first));
 }
-- (void)layoutAxis{
+- (void)layoutAxis:(BOOL)mask{
     RZWorthAxis axis=worthAxis(range->minimum,range->maximum);
     double labelWidth=0;
     for(int i=0;i<RZWorthTickCount;i++){
         UILabel *tick=ticks[i];tick.hidden=i>=axis.count;
-        tick.text=tick.hidden?nil:worthTickLabel(axis.values[i],axis.step);
+        tick.text=tick.hidden?nil:worthTickLabel(axis.values[i],axis.step,mask);
         if(!tick.hidden)labelWidth=hi(labelWidth,[tick sizeThatFits:(CGSize){500,16}].width+2);
     }
     labelWidth=lo(labelWidth,lo(94,W(self)*.34));
@@ -59,7 +59,7 @@
         [line moveToPoint:(CGPoint){leftEdge,y}];[line addLineToPoint:(CGPoint){W(self)-RZSpaceS,y}];
     }
 }
-- (void)show:(RZWorthRange *)window series:(RZWorthSeries *)series{
+- (void)show:(RZWorthRange *)window series:(RZWorthSeries *)series masked:(BOOL)mask{
     BOOL animate=range&&self.window&&motionLevel()!=RZMotionOff;
     range=window;
     [self.layer removeAnimationForKey:@"rz.worth"];
@@ -67,7 +67,7 @@
         CATransition *fade=[CATransition animation];fade.type=kCATransitionFade;fade.duration=fadeTime();
         [self.layer addAnimation:fade forKey:@"rz.worth"];
     }
-    [self layoutAxis];
+    [self layoutAxis:mask];
     trace=[UIBezierPath bezierPath];trace.lineWidth=2;
     double lastY=0;BOOL leading=YES;
     for(NSNumber *index in range->indices){
@@ -104,6 +104,7 @@
     NSDictionary *sourceBook;
     NSString *asOf;
     NSInteger request,selection,selectedDay,gripDay;
+    BOOL reveal;
     RZWorthSeries *series;
     NSArray *ranges;
     RZWorthRange *range;
@@ -118,6 +119,8 @@
     selection=1;worker=[NSOperationQueue new];worker.maxConcurrentOperationCount=1;
 }
 - (void)dealloc{[worker cancelAllOperations];}
+- (void)privacy{reveal=!reveal;[self reload];feedback();}
+- (NSString *)figure:(NSInteger)value{return moneyWithPrivacy(value,Hidden&&!reveal);}
 - (void)loadSeries:(NSString *)day{
     sourceBook=Book;asOf=day;series=nil;ranges=nil;range=nil;selectedDay=0;
     NSDictionary *snapshot=worthSnapshot(account,day);
@@ -143,13 +146,13 @@
     if(i<0||origin<0||day>range->last||day<range->first)return;
     NSInteger n=N(series->totals[i]),delta=n-N(series->totals[origin]);
     dateLabel.text=F(@"%@  ·  %@",worthDate(day),account?accountDisplay(account):F(@"计入 %ld 个账户",(long)N(series->coverage[i])));
-    if(animate)rollAmount(number,money(n),day>=selectedDay);
+    if(animate)rollAmount(number,[self figure:n],day>=selectedDay);
     else{
         [number.layer removeAnimationForKey:@"rz.amount"];
-        number.text=money(n);
+        number.text=[self figure:n];
     }
-    number.accessibilityLabel=F(@"%@，%@",dateLabel.text,money(n));
-    change.text=F(@"较期初  %@%@",delta>0?@"+":@"",money(delta));
+    number.accessibilityLabel=F(@"%@，%@",dateLabel.text,[self figure:n]);
+    change.text=F(@"较期初  %@%@",delta>0?@"+":@"",[self figure:delta]);
     [plot positionDay:day amount:n];selectedDay=day;
 }
 - (BOOL)moveCursor:(NSInteger)step{
@@ -163,12 +166,12 @@
         if(index<0||index>=ranges.count||index==selection)return;
         selection=index;feedback();
     }
-    range=ranges[selection];[plot show:range series:series];
+    range=ranges[selection];[plot show:range series:series masked:Hidden&&!reveal];
     double x=plot.frame.origin.x+plot.leftEdge,y=left.frame.origin.y;
     double half=(W(plot)-RZSpaceS-plot.leftEdge)*.5;
     left.frame=box(x,y,half-2,26);right.frame=box(x+half+2,y,half-2,26);
     left.text=worthDate(range->first);right.text=worthDate(range->last);
-    low.text=money(range->minimum);high.text=money(range->maximum);
+    low.text=[self figure:range->minimum];high.text=[self figure:range->maximum];
     NSInteger day=selectedDay>=range->first&&selectedDay<=range->last?selectedDay:range->last;
     [self selectDay:day animated:changed];
 }
@@ -187,9 +190,16 @@
 }
 - (void)draw{
     double y=top+RZSpaceM,w=width-2*RZInset,pad=RZSpaceL,inner=w-2*pad;
-    BOOL masked=Hidden||(account&&walletHidden(account));
+    BOOL hiddenCard=account&&walletHidden(account);
+    BOOL masked=(Hidden&&!reveal)||hiddenCard;
+    if(Hidden&&!hiddenCard){
+        UIBarButtonItem *eye=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
+        eye.accessibilityLabel=reveal?@"隐藏本页金额":@"临时显示本页金额";
+        self.navigationItem.rightBarButtonItem=eye;
+    }else self.navigationItem.rightBarButtonItem=nil;
     if(masked){
         request++;[worker cancelAllOperations];sourceBook=nil;series=nil;ranges=nil;range=nil;
+        plot=nil;number=change=dateLabel=left=right=low=high=nil;
     }else if(sourceBook!=Book||!EQ(asOf,today()))[self loadSeries:today()];
     if(!masked&&!series){
         UIActivityIndicatorView *spinner=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:100];
@@ -198,7 +208,7 @@
     }
     if(masked||!series->days.count){
         UIView *card=block(scroll,box(RZInset,y,w,RZEmptyHeight),PAPER,RZRadiusCard);
-        NSString *hint=masked?@"取消隐藏后再查看趋势。":account?@"在账户详情中校准余额后即可查看。":@"请填写余额，并确认有账户计入净资产。";
+        NSString *hint=hiddenCard?@"请先在钱包显示这张卡片。":masked?@"点右上角的眼睛，临时查看本页金额。":account?@"在账户详情中校准余额后即可查看。":@"请填写余额，并确认有账户计入净资产。";
         emptyState(card,card.bounds,masked?@"eye.slash":@"chart.xyaxis.line",masked?@"金额已隐藏":@"暂无可用余额",
                    hint,@"返回钱包",self,@selector(close));
         [self finish:y+H(card)];return;
@@ -217,7 +227,7 @@
     number=amountLabel(card,box(pad,36,inner,48),@"",RZTypeHero,RZHeavy,INK,0);
     if(!chart){
         dateLabel.text=F(@"%@  ·  %@",asOf,account?accountDisplay(account):@"净资产");
-        number.text=money(N(series->totals.lastObject));
+        number.text=[self figure:N(series->totals.lastObject)];
         UIView *emptyCard=block(scroll,box(RZInset,y+cardH+RZSpaceM,w,RZEmptyHeight),PAPER,RZRadiusCard);
         emptyState(emptyCard,emptyCard.bounds,@"calendar",@"目前只有当天余额",@"有更多日期的记录后即可查看变化。",@"返回钱包",self,@selector(close));
         [self finish:y+cardH+RZSpaceM+RZEmptyHeight];return;

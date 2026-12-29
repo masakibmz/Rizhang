@@ -1074,6 +1074,7 @@ int main(int argc,char **argv){
   TEST(checkGoalPlans()==0);
   TEST(checkSavingsLimits()==0);
   TEST(checkEntryFunding()==0);
+  TEST(checkDueFunding()==0);
   TEST(checkRepeatAndList()==0);
   TEST(checkRepayment()==0);
   TEST(checkLookupIndexes()==0);

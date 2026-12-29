@@ -165,7 +165,10 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
         }
     });
 }
-- (void)month:(UIButton *)sender{openList(self,rowsFor(sender.accessibilityLabel),sender.accessibilityLabel);}
+- (void)month:(UIButton *)sender{
+    NSString *period=sender.accessibilityLabel;
+    openFilteredList(self,rowsFor(period),period,^BOOL(NSDictionary *row){return matchesListPeriod(row,period,nil);});
+}
 - (void)account:(UIButton *)sender{
     NSString *name=sender.accessibilityLabel;
     openList(self,rowsForAccount(name),name);

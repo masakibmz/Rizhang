@@ -443,6 +443,28 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSString *key=opened&&[targets containsObject:opened]?opened:targets.firstObject;
     openSavings(self,key,button.tag!=0);
 }
+- (void)savedDestinations{
+    if(!opened||turnStage||self.presentedViewController)return;
+    NSString *account=opened;
+    NSArray *sources=releaseSources(account,nil,nil);
+    if(!sources.count){notice(self,@"暂无可取回的留存",@"请核对存钱目标和已移出的存款账户。");return;}
+    UIAlertController *list=[UIAlertController alertControllerWithTitle:F(@"%@ · 已存金额",accountDisplay(account))
+        message:@"选择一项，查看或取回这个账户的留存。" preferredStyle:0];
+    for(NSDictionary *source in sources){
+        NSString *title=F(@"%@ · %@  %@",source[@"goal"]?@"目标":@"存款",source[@"name"],money(N(source[@"amount"])));
+        [list addAction:[UIAlertAction actionWithTitle:title style:0 handler:^(UIAlertAction *action){
+            if(!EQ(account,self->opened)||![releaseSources(account,nil,nil) containsObject:source]){
+                [self reload];notice(self,@"留存已变化",@"请重新选择取回来源。");return;
+            }
+            [saveConfirmation expire];
+            RZSavingsSheet *sheet=[RZSavingsSheet new];
+            sheet->sourceAccount=account;sheet->goalID=source[@"goal"];sheet->target=source[@"target"];
+            sheet->withdrawal=YES;showSheet(self,sheet);
+        }]];
+    }
+    [list addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [self presentViewController:list animated:easeOn() completion:nil];
+}
 - (void)updateAccount{if(opened)editFunds(self,opened,nil);}
 - (void)reconcile{if(opened&&!turnStage)openBalanceCheck(self,opened);}
 - (NSArray *)related:(NSUInteger)limit{
@@ -480,8 +502,13 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             double x=14+j*col;
             NSString *title=goal?(j?@"实际转入余额":@"原账户留存"):(j?@"已存金额":@"实际余额");
             long value=goal?(j?payableFunds(opened):savedIn(opened)):(j?savedAt(opened):actualFunds(opened));
-            label(allocation,box(x,9,col-23,23),title,13,.15,MUTED,0);
+            BOOL interactive=j&&!goal&&!credit;
+            label(allocation,box(x,9,col-23,23),title,13,.15,interactive?ORANGE:MUTED,0);
             amountLabel(allocation,box(x,33,col-23,31),money(value),18,.43,INK,0);
+            if(interactive){
+                UIButton *link=tap(allocation,box(col,0,col,78),F(@"已存金额 %@，查看留存去向",money(value)),self,@selector(savedDestinations),0);
+                disclosure(link,box(col-29,9,16,23));
+            }
         }
         y+=86;
         if(goal){

@@ -17,6 +17,8 @@
     BOOL trendIncome,fromTrend;
     NSArray *sourceRows;
     NSMutableSet *scopeIDs;
+    BOOL (^includeRow)(NSDictionary *);
+    NSString *focusID;
     NSArray *filtered;
     NSOperationQueue *searchQueue;
     RZSearchIndex *index;
@@ -35,7 +37,7 @@
 - (void)viewDidLoad{
     [super viewDidLoad];
     sourceRows=ROWS;
-    if(!trendParent&&records!=sourceRows){
+    if(!trendParent&&!includeRow&&records!=sourceRows){
         // Other drill-downs retain their original membership across an
         // edit, a move to Trash and the five-second undo.
         scopeIDs=[NSMutableSet new];
@@ -141,6 +143,18 @@
     // transition from one the new result may recycle beneath the sheet.
     if(!searching)[super openRow:sender];
 }
+- (void)positionResults:(double)offset{
+    [table layoutIfNeeded];
+    if(focusID){
+        NSUInteger row=0;
+        for(NSDictionary *record in filtered){
+            if(EQ(record[@"id"],focusID)){offset=row*RZRecordRow;break;}
+            row++;
+        }
+        focusID=nil;
+    }
+    placeScroll(table,offset);
+}
 - (void)search:(NSString *)query offset:(double)offset{
     NSInteger request=++queryID;
     [searchQueue cancelAllOperations];
@@ -148,6 +162,7 @@
     if(sourceRows!=ROWS){
         sourceRows=ROWS;
         if(trendParent)records=categoryListRows(sourceRows,trendParent,trendChild,trendIncome,trendPeriod);
+        else if(includeRow)records=filteredListRows(sourceRows,includeRow);
         else if(scopeIDs){
             NSMutableArray *latest=[NSMutableArray new];
             for(NSDictionary *r in sourceRows)if([scopeIDs containsObject:r[@"id"]])[latest addObject:r];
@@ -156,7 +171,7 @@
     }
     if(index&&![index matches:Book])index=nil;
     if(!query.length){
-        searching=NO;summary=(RZSearchSummary){0};filtered=records;[self draw];[table layoutIfNeeded];placeScroll(table,offset);return;
+        searching=NO;summary=(RZSearchSummary){0};filtered=records;[self draw];[self positionResults:offset];return;
     }
     if(!index)index=[[RZSearchIndex alloc]initWithRows:records book:Book];
     searching=YES;[self showSearchSummary];
@@ -170,7 +185,7 @@
             if(!page||request!=page->queryID)return;
             if(![snapshot matches:Book]){[page search:query offset:offset];return;}
             page->filtered=results;page->summary=totals;page->searching=NO;
-            [page draw];[page->table layoutIfNeeded];placeScroll(page->table,offset);
+            [page draw];[page positionResults:offset];
         }];
     }];
 }
@@ -189,8 +204,23 @@ static LedgerScreen *presentedLedgerList(void){
     }
     return list;
 }
+static BOOL revealRepeatedRow(LedgerScreen *list,NSDictionary *record){
+    LedgerList *page=(LedgerList *)list;
+    if(page->scopeIDs||(page->includeRow&&!page->includeRow(record)))return NO;
+    if(page->trendParent&&!categoryListRows(@[record],page->trendParent,page->trendChild,page->trendIncome,page->trendPeriod).count)return NO;
+    NSString *query=page->searchBox.text;
+    if(query.length){
+        RZSearchSummary summary;
+        RZSearchIndex *single=[[RZSearchIndex alloc]initWithRows:@[record] book:Book];
+        if(![single results:query summary:&summary].count)return NO;
+    }
+    page->focusID=record[@"id"];return YES;
+}
+static void openFilteredList(UIViewController *vc,NSArray *list,NSString *title,BOOL (^include)(NSDictionary *)){
+    LedgerList *l=[LedgerList new];l->records=list;l->includeRow=[include copy];l.title=title;showSheet(vc,l);
+}
 static void openList(UIViewController *vc,NSArray *list,NSString *title){
-    LedgerList *l=[LedgerList new];l->records=list;l.title=title;showSheet(vc,l);
+    openFilteredList(vc,list,title,nil);
 }
 static void openCategoryList(UIViewController *vc,NSArray *rows,NSString *title,NSString *parent,
                              NSString *sub,BOOL income,NSString *period){

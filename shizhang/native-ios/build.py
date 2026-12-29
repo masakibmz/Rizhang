@@ -93,8 +93,10 @@ for required in (b'_OBJC_CLASS_$_AVAudioEngine',b'_OBJC_CLASS_$_AVAudioPlayerNod
 for selector in (b'constraintLessThanOrEqualToAnchor:constant:',b'setTranslatesAutoresizingMaskIntoConstraints:',
                  b'searchBarTextDidBeginEditing:',b'searchBarTextDidEndEditing:'):
     assert selector+b'\0' in binary, 'Missing search layout selector '+selector.decode()
-for item in (b'RZCategoryTrend',b'RZTrendIndex',b'RZReportBar',b'layoutAxis',b'selectYearMonth:'):
+for item in (b'RZCategoryTrend',b'RZTrendIndex',b'RZReportBar',b'layoutAxis:',b'selectYearMonth:'):
     assert item+b'\0' in binary, 'Missing trend binding '+item.decode()
+for selector in (b'dragOutside',b'dragInside',b'cancelCapture',b'releaseVoice',b'savedDestinations',b'askDeleteBook:'):
+    assert selector+b'\0' in binary, 'Missing action '+selector.decode()
 # Lock the SDK-free declarations to the selectors actually emitted by Clang.
 for required in (b'_OBJC_CLASS_$_VNRecognizeTextRequest', b'_OBJC_CLASS_$_VNImageRequestHandler',
                  b'_OBJC_CLASS_$_SFSpeechRecognizer', b'_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest',
@@ -136,7 +138,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.47',CFBundleVersion='64',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.48',CFBundleVersion='65',
     NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
     NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
     CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],

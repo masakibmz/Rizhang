@@ -1,4 +1,14 @@
 #pragma once
+static NSArray *filteredListRows(NSArray *rows,BOOL (^include)(NSDictionary *)){
+    NSMutableArray *matches=[NSMutableArray new];
+    for(NSDictionary *row in rows)if(include(row))[matches addObject:row];
+    return matches;
+}
+static BOOL matchesListPeriod(NSDictionary *row,NSString *period,NSString *kind){
+    if(![row[@"date"] hasPrefix:period])return NO;
+    if(!kind)return YES;
+    return EQ(kind,@"待报销")?pendingReimbursement(row):EQ(row[@"type"],kind);
+}
 // Overview categories use the original type, including excluded records.
 // Reports and trends use signed contributions and the selected year/month.
 static NSArray *categoryListRows(NSArray *rows,NSString *parent,NSString *sub,BOOL income,NSString *period){
