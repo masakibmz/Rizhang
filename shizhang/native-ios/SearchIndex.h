@@ -1,9 +1,22 @@
 #pragma once
+// Overview categories use the original type, including excluded records.
+// Reports and trends use signed contributions and the selected year/month.
+static NSArray *categoryListRows(NSArray *rows,NSString *parent,NSString *sub,BOOL income,NSString *period){
+    NSMutableArray *result=[NSMutableArray new];
+    for(NSDictionary *row in rows){
+        if(period){
+            if(period.length&&![row[@"date"] hasPrefix:period])continue;
+            if(!reportValue(row,income)||!EQ(reportCategory(row),parent))continue;
+        }else if(!EQ(row[@"type"],income?@"收入":@"支出")||!EQ(row[@"category"],parent))continue;
+        if(!sub||EQ(row[@"sub"],sub))[result addObject:row];
+    }
+    return result;
+}
 // One immutable display snapshot per list. Only the serial search queue
 // builds or reads terms. Workers never access Book, UIKit or the live caches.
 typedef struct {Totals flow;NSInteger pending;BOOL hasExpense;} RZSearchSummary;
 @interface RZSearchIndex:NSObject{
-    NSArray *rows,*terms;
+    NSArray *rows,*terms,*sourceRows;
     NSDictionary *categories,*wallet,*marks;
 }
 - (instancetype)initWithRows:(NSArray *)list book:(NSDictionary *)book;
@@ -14,12 +27,12 @@ typedef struct {Totals flow;NSInteger pending;BOOL hasExpense;} RZSearchSummary;
 - (instancetype)initWithRows:(NSArray *)list book:(NSDictionary *)book{
     self=[super init];
     if(self){
-        rows=list;categories=book[@"categoryPrefs"];wallet=book[@"wallet"];marks=book[@"pendingExpenses"];
+        rows=list;sourceRows=book[@"rows"];categories=book[@"categoryPrefs"];wallet=book[@"wallet"];marks=book[@"pendingExpenses"];
     }
     return self;
 }
 - (BOOL)matches:(NSDictionary *)book{
-    return categories==book[@"categoryPrefs"]&&wallet==book[@"wallet"]&&marks==book[@"pendingExpenses"];
+    return sourceRows==book[@"rows"]&&categories==book[@"categoryPrefs"]&&wallet==book[@"wallet"]&&marks==book[@"pendingExpenses"];
 }
 - (NSArray *)results:(NSString *)query summary:(RZSearchSummary *)summary{
     *summary=(RZSearchSummary){0};

@@ -63,6 +63,10 @@ static NSArray *goalSources(NSString *uid,BOOL take){
     for(NSString *key in allAccountKeys())if(goalPair(uid,key)>0)[keys addObject:key];
     return keys;
 }
+static NSDictionary *goalJournalPatch(NSMutableArray *events,NSDictionary *changes){
+    [events addObjectsFromArray:savingJournal()];
+    return @{@"savingJournal":sortedRows(events),@"savingPlans":plansAfterGoalProgress(savingPlans(),changes)};
+}
 static BOOL saveToGoal(NSString *uid,NSDictionary *parts,BOOL take,NSString *date,NSString **why){
     *why=@"请选择账户并填写金额。";
     if(!parts.count||!savingItem(savingGoals(),uid)||!toDate(date))return NO;
@@ -75,10 +79,8 @@ static BOOL saveToGoal(NSString *uid,NSDictionary *parts,BOOL take,NSString *dat
         if(failure){*why=F(@"「%@」%@",accountDisplay(key),failure);return NO;}
         [events addObject:goalEvent(uid,key,take?-n:n,date,nil,nil)];
     }
-    [events addObjectsFromArray:savingJournal()];
     *why=ReadError?:@"请检查可用存储空间。";
-    NSArray *plans=plansAfterGoalProgress(savingPlans(),@{uid:@(take?-savingsTotal(parts):savingsTotal(parts))});
-    return commit(@{@"savingJournal":sortedRows(events),@"savingPlans":plans});
+    return commit(goalJournalPatch(events,@{uid:@(take?-savingsTotal(parts):savingsTotal(parts))}));
 }
 static NSString *planLabel(NSDictionary *plan){
     NSString *at=text(plan[@"first"]),*h=piece(at,11,5);

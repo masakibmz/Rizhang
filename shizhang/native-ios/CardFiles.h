@@ -86,7 +86,7 @@ static NSArray *stagePhotoList(NSArray *items,NSMutableArray *created){
 }
 // A photograph-only edit must not be treated as an edit to the imported
 // row. In particular it cannot rebase an account or shuffle equal times.
-static BOOL saveRowWithPhotos(NSDictionary *row,NSArray *items,BOOL photosOnly){
+static BOOL saveEntryWithPhotos(NSDictionary *row,NSArray *items,BOOL photosOnly,NSArray *withdrawals,NSDictionary *goalPatch){
     NSMutableArray *created=[NSMutableArray new];
     NSArray *keys=stagePhotoList(items,created);
     BOOL success=NO;
@@ -98,9 +98,12 @@ static BOOL saveRowWithPhotos(NSDictionary *row,NSArray *items,BOOL photosOnly){
             for(NSUInteger i=0;i<rows.count;i++)if(EQ(rows[i][@"id"],entry[@"id"])){
                 rows[i]=[entry copy];success=commit(@{@"rows":rows});break;
             }
-        }else success=saveRow(entry,NO);
+        }else success=saveEntryRows(entry,withdrawals,goalPatch);
     }
     if(!success)discardDraftFiles(created);
     return success;
+}
+static BOOL saveRowWithPhotos(NSDictionary *row,NSArray *items,BOOL photosOnly){
+    return saveEntryWithPhotos(row,items,photosOnly,nil,nil);
 }
 #import "BackupFormat.h"

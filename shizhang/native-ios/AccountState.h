@@ -36,7 +36,12 @@ static BOOL undoSavedEntry(NSDictionary *before,NSDictionary *after){
     if([arrayOrEmpty(after[@"trash"]) count]==[arrayOrEmpty(before[@"trash"]) count]+1)
         return commit(@{@"rows":before[@"rows"],@"trash":arrayOrEmpty(before[@"trash"])});
     if(after[@"savingJournal"]!=before[@"savingJournal"]){
-        return commit(@{@"savingJournal":arrayOrEmpty(before[@"savingJournal"]),@"savingPlans":arrayOrEmpty(before[@"savingPlans"])});
+        NSMutableDictionary *patch=[@{@"savingJournal":arrayOrEmpty(before[@"savingJournal"]),
+                                        @"savingPlans":arrayOrEmpty(before[@"savingPlans"])} mutableCopy];
+        if(after[@"rows"]!=before[@"rows"]){
+            patch[@"rows"]=before[@"rows"];patch[@"balances"]=before[@"balances"];
+        }
+        return commit(patch);
     }
     return commit(@{@"rows":before[@"rows"],@"balances":before[@"balances"]});
 }

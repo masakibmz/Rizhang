@@ -418,6 +418,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property NSInteger contentMode;
 @end
 @interface UIControl : UIView
+@property(getter=isEnabled) BOOL enabled;
 @property(readonly,getter=isTracking) BOOL tracking;
 - (void)sendActionsForControlEvents:(NSUInteger)events;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
@@ -782,9 +783,11 @@ extern NSString *const NSFontAttributeName,*const NSForegroundColorAttributeName
 @interface UINavigationItem:NSObject
 @property(strong) UIBarButtonItem *leftBarButtonItem;
 @property(strong) UIBarButtonItem *rightBarButtonItem;
+@property(copy) NSArray *rightBarButtonItems;
 @property(strong) UIView *titleView;
 @end
 @interface UIBarButtonItem:NSObject
+@property(getter=isEnabled) BOOL enabled;
 @property(copy) NSString *accessibilityLabel;
 - (instancetype)initWithImage:(UIImage *)image style:(NSInteger)style target:(id)target action:(SEL)sel;
 - (instancetype)initWithTitle:(NSString *)title style:(NSInteger)style target:(id)target action:(SEL)sel;
@@ -846,6 +849,7 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 @property(strong) NSLocale *locale;
 @end
 @interface UITextField:UIControl
+@property(getter=isSecureTextEntry) BOOL secureTextEntry;
 @property(copy) NSString *placeholder;
 @property(copy) NSString *text;
 @property NSInteger keyboardType;
@@ -901,6 +905,7 @@ extern NSData *UIImageJPEGRepresentation(UIImage *image,CGFloat compression);
 + (instancetype)actionWithTitle:(NSString *)title style:(NSInteger)style handler:(void (^)(UIAlertAction *))handler;
 @end
 @interface UIAlertController:UIViewController
+@property(strong) UIAlertAction *preferredAction;
 @property(copy) NSString *message;
 + (instancetype)alertControllerWithTitle:(NSString *)title message:(NSString *)message preferredStyle:(NSInteger)style;
 - (void)addAction:(UIAlertAction *)action;
@@ -1042,12 +1047,20 @@ extern double CACurrentMediaTime(void);
 + (instancetype)largeDetent;
 + (instancetype)customDetentWithIdentifier:(NSString *)identifier resolver:(CGFloat (^)(id<UISheetPresentationControllerDetentResolutionContext>))resolver;
 @end
-@interface UISheetPresentationController:NSObject
+@class UIPresentationController;
+@protocol UIAdaptivePresentationControllerDelegate <NSObject>
+- (void)presentationControllerDidAttemptToDismiss:(UIPresentationController *)presentationController;
+@end
+@interface UIPresentationController:NSObject
+@property(weak) id<UIAdaptivePresentationControllerDelegate> delegate;
+@end
+@interface UISheetPresentationController:UIPresentationController
 @property(copy) NSArray *detents;
 @property BOOL prefersGrabberVisible;
 @property CGFloat preferredCornerRadius;
 @end
 @interface UIViewController (Sheet)
+@property(readonly) UIPresentationController *presentationController;
 @property(readonly) UISheetPresentationController *sheetPresentationController;
 @end
 @interface NSLayoutConstraint:NSObject

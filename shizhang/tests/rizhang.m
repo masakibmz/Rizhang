@@ -35,6 +35,7 @@
 #import "CloudChecks.h"
 #import "WidgetChecks.h"
 #import "CloudTransportChecks.h"
+#import "EntryFundingChecks.h"
 static int checkSearchSnapshot(void){
     NSMutableDictionary *row=newRow();
     [row addEntriesFromDictionary:@{@"id":@"claim-a",@"localID":@"draft-a",@"note":@"Lunch",@"amount":@1215,
@@ -1072,6 +1073,8 @@ int main(int argc,char **argv){
   TEST(checkSavings()==0);
   TEST(checkGoalPlans()==0);
   TEST(checkSavingsLimits()==0);
+  TEST(checkEntryFunding()==0);
+  TEST(checkRepeatAndList()==0);
   TEST(checkRepayment()==0);
   TEST(checkLookupIndexes()==0);
   TEST(checkAnnualReports()==0);

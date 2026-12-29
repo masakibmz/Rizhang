@@ -8,6 +8,10 @@ static RZViewport rzViewport(double height,double top,int belowStatusBar){
     double y=belowStatusBar?top:0;
     return (RZViewport){y,hi(0,height-y),top-y};
 }
+static int layoutChanged(double before,double after){return fabs(after-before)>.5;}
+static double formContentHeight(double end,double height,double bottom){
+    return hi(height,end+bottom+16);
+}
 
 // The tab bar floats over the same surface as the day and calendar lists.
 // Preserve the existing viewport for scrolling, hit testing and DayFlight.
@@ -115,7 +119,7 @@ static int reportHorizontalDrag(CGPoint delta,CGPoint velocity){
     return fabs(delta.x)>1.3*fabs(delta.y);
 }
 static int backIntent(CGPoint velocity,int reserved,int edge){
-    return fabs(velocity.x)>1.35*fabs(velocity.y)&&(!reserved||(edge&&velocity.x>0));
+    return velocity.x>1.35*fabs(velocity.y)&&(!reserved||edge);
 }
 static int backComplete(double dx,double vx,double width){
     return dx>hi(64,width*.22)||(dx>18&&vx>680);

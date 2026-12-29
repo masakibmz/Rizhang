@@ -292,16 +292,98 @@ static BOOL configureAccount(NSString *name,NSDictionary *info,NSString *amount)
     wallet[name]=[config copy];
     patch[@"wallet"]=wallet;patch[field]=bases;return commit(patch);
 }
-static NSDictionary *shortfall(NSDictionary *prior,NSDictionary *after){
+// Keep the display order stable. A goal id and a legacy account key may
+// have the same value, and their display names need not be unique.
+static NSArray *releaseSources(NSString *account,NSDictionary *prior,NSDictionary *after){
+    NSMutableArray *options=[NSMutableArray new];
+    if(accountRemoved(account)||!everydayAccount(account))return options;
+    for(NSDictionary *goal in savingGoals()){
+        NSInteger n=goalPair(goal[@"id"],account);
+        if(n>0)[options addObject:@{@"goal":goal[@"id"],@"name":goal[@"name"],@"amount":@(n)}];
+    }
+    for(NSString *target in savingsOptions(YES)){
+        NSInteger n=savedPair(account,target);
+        if(n<=0)continue;
+        // An edit can itself remove some of this pair's existing custody.
+        NSInteger available=n;
+        if(reserveChange(prior)&&EQ(account,reserveOrigin(prior))&&EQ(target,reserveDestination(prior)))
+            available-=reserveChange(prior);
+        if(reserveChange(after)&&EQ(account,reserveOrigin(after))&&EQ(target,reserveDestination(after)))
+            available+=reserveChange(after);
+        if(available<n)n=available;
+        if(n>0)[options addObject:@{@"target":target,@"name":accountDisplay(target),@"amount":@(n)}];
+    }
+    return [options copy];
+}
+static NSArray *entryShortfalls(NSDictionary *prior,NSDictionary *after){
     NSMutableArray *names=[NSMutableArray new];
+    NSMutableArray *issues=[NSMutableArray new];
     if(after)mergeNames(names,@[text(after[@"from"]),text(after[@"to"])]);
     if(prior)mergeNames(names,@[text(prior[@"from"]),text(prior[@"to"])]);
     for(NSString *a in names){
        if(creditType(accountKind(a)))continue;
        long diff=payableChange(prior,a)-payableChange(after,a);
-       if(diff>0&&(!knownAccount(a)||payableFunds(a)<diff))return @{@"name":a,@"need":@(diff)};
+       if(diff<=0)continue;
+       if(!knownAccount(a)){[issues addObject:@{@"name":a,@"need":@(diff)}];continue;}
+       NSInteger payable=payableFunds(a);
+       if(payable>=diff)continue;
+       NSInteger actual=actualFunds(a);
+       if(actual<diff){
+           [issues addObject:@{@"name":a,@"need":@(diff),@"actual":@(actual)}];
+       }else{
+           [issues addObject:@{@"name":a,@"need":@(diff),@"actual":@(actual),@"payable":@(payable),
+                              @"held":@(savedAt(a)),@"deficit":@(diff-payable),@"sources":releaseSources(a,prior,after)}];
+       }
     }
-    return nil;
+    return issues;
+}
+static NSDictionary *shortfall(NSDictionary *prior,NSDictionary *after){
+    return entryShortfalls(prior,after).firstObject;
+}
+static NSString *shortfallMessage(NSDictionary *err){
+    if(!err[@"actual"])return F(@"请先填写%@",fundName(accountKind(err[@"name"])));
+    if(!err[@"deficit"])return F(@"实际余额 %@，本次需扣 %@",money(N(err[@"actual"])),money(N(err[@"need"])));
+    return F(@"实际余额 %@，已存留存 %@\n当前可支配 %@，本次还差 %@",
+             money(N(err[@"actual"])),money(N(err[@"held"])),money(N(err[@"payable"])),money(N(err[@"deficit"])));
+}
+static NSString *releaseTitle(NSDictionary *err){
+    NSArray *sources=err[@"sources"];
+    NSString *from=sources.count==1?F(@"「%@」",sources.firstObject[@"name"]):@"存钱";
+    return F(@"从%@取回%@并记账",from,Hidden?@"差额":F(@" %@ ",money(N(err[@"deficit"]))));
+}
+// Selections are only proposals. Check the snapshot, all affected accounts,
+// source identity, caps and order before staging photos or publishing anything.
+static BOOL saveFundedEntry(NSDictionary *base,NSDictionary *row,NSArray *photos,NSDictionary *selections){
+    if(base!=Book||!selections.count)return NO;
+    NSDictionary *previous=catalog()[@"byId"][row[@"id"]];
+    if(savingsConflict(previous,row))return NO;
+    NSArray *issues=entryShortfalls(previous,row);
+    if(issues.count!=selections.count)return NO;
+    NSMutableArray *withdrawals=[NSMutableArray new],*events=[NSMutableArray new];
+    NSMutableDictionary *changes=[NSMutableDictionary new];
+    NSString *date=stamp([NSDate date]);
+    for(NSDictionary *err in issues){
+        NSString *account=err[@"name"];
+        NSInteger rest=N(err[@"deficit"]);
+        NSArray *selected=selections[account],*sources=err[@"sources"];
+        if(rest<=0||!selected.count)return NO;
+        if(selected.count==1){
+            if(![sources containsObject:selected.firstObject])return NO;
+        }else if(![selected isEqual:sources])return NO;
+        for(NSDictionary *source in selected){
+            NSInteger n=N(source[@"amount"]);if(n>rest)n=rest;
+            if(n<=0||n>999999999999L)return NO;
+            NSString *uid=source[@"goal"];
+            if(uid){
+                [events addObject:goalEvent(uid,account,-n,date,nil,nil)];
+                addCount(changes,uid,-n);
+            }else [withdrawals addObject:savingsTransfer(source[@"target"],account,n,YES,NO,date)];
+            rest-=n;if(!rest)break;
+        }
+        if(rest)return NO;
+    }
+    NSDictionary *journal=events.count?goalJournalPatch(events,changes):nil;
+    return saveEntryWithPhotos(row,photos,NO,withdrawals,journal);
 }
 #import "Trash.h"
 #import "WalletPreferences.h"

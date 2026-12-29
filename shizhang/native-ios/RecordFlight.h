@@ -14,7 +14,6 @@
     double ratio[3],sourceAlpha[3],progress,initial,goal,began,duration,grip;
     BOOL ready,down,interactive,exiting,offscreen,returning;
     CATransform3D idleDepth;
-    double horizontalSign;
     RZPageGlide returnGlide;
     double releaseSpeed;
     CADisplayLink *clock;
@@ -101,13 +100,13 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     progress=recordClamp(p);double t=progress;
     double w=W(self.view),h=H(nav.view);
     double y=H(self.view)-h;
-    RZPageDepth depth=pageDepth(t,w,returning&&!down?horizontalSign:0,easeOn());
+    RZPageDepth depth=pageDepth(t,w,returning&&!down?1:0,easeOn());
     dimmer.alpha=depth.darkness;
     double x=depth.offset*(1-t);
     backPage.layer.sublayerTransform=(CATransform3D){depth.scale,0,0,0,0,depth.scale,0,0,0,0,1,0,x,6*t,0,1};
     if(returning){
         nav.view.alpha=1;
-        nav.view.center=(CGPoint){w*.5+(down?0:horizontalSign*w*(1-t)),y+h*.5+(down?h*(1-t):0)};
+        nav.view.center=(CGPoint){w*.5+(down?0:w*(1-t)),y+h*.5+(down?h*(1-t):0)};
         return;
     }
     nav.view.alpha=recordClamp(t*1.82);
@@ -182,13 +181,12 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 }
 - (void)returnFromDetail{[self driveTo:0];}
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture{
-    if(!ready||exiting||self.presentedViewController||detail.presentedViewController)return NO;
+    if(!ready||exiting||detail->deleting||self.presentedViewController||detail.presentedViewController)return NO;
     CGPoint v=[(UIPanGestureRecognizer *)gesture velocityInView:self.view];
     if(returning)return down?fabs(v.y)>fabs(v.x):rzAcross((CGPoint){0,0},v);
     double y=[gesture locationInView:self.view].y;
     down=v.y>fabs(v.x)&&(y<nav.view.frame.origin.y+78||detail->scroll.contentOffset.y<.5);
-    horizontalSign=v.x<0?-1:1;
-    return down||rzAcross((CGPoint){0,0},v);
+    return down||(v.x>0&&rzAcross((CGPoint){0,0},v));
 }
 - (void)returnPan:(UIPanGestureRecognizer *)pan{
     if(pan.state==1){
@@ -200,11 +198,11 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
     if(!interactive)return;
     CGPoint delta=[pan translationInView:self.view];
     double length=down?H(nav.view):W(nav.view);
-    [self paint:sheetTravel(grip,down?delta.y:horizontalSign*delta.x,length)];
+    [self paint:sheetTravel(grip,down?delta.y:delta.x,length)];
     if(pan.state<3)return;
     interactive=NO;
     CGPoint velocity=[pan velocityInView:self.view];
-    releaseSpeed=down?velocity.y:horizontalSign*velocity.x;
+    releaseSpeed=down?velocity.y:velocity.x;
     BOOL back=pan.state==3&&(down?sheetShouldClose(progress,releaseSpeed,length):
         rzPageIntent((1-progress)*length,releaseSpeed,length)!=0);
     if(back)feedback();

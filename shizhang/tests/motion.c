@@ -249,6 +249,16 @@ static void checkTransferPath(void){
     puts("PASS: single direction arrow, fixed account positions and control bounds, panel heights 160-500.");
 }
 static void checkEntry(void){
+    for(int width=320;width<=440;width++){
+        double w=entryLayout(width,640).w;
+        for(int flag=0;flag<=108;flag+=12)for(int tags=0;tags<=500;tags+=20){
+            RZEntryBadges s=entryBadges(w,flag,tags);
+            VERIFY_MOTION(s.note>=63&&fabs(s.note+101+s.flag+s.tags-w)<.001);
+            VERIFY_MOTION(flag?s.flag>=52:s.flag==0);
+            VERIFY_MOTION(tags?s.tags>=48:s.tags==0);
+        }
+    }
+    puts("PASS: note, flags, tags and photo target fit 121 phone widths.");
     for(long width=288;width<=408;width++){
         RZDetailGrid items=detailGrid(width);
         VERIFY_MOTION(items.cols>=3&&items.cols<=5&&items.cell>=70);
@@ -683,13 +693,18 @@ static void checkFoldedWallet(void){
     VERIFY_MOTION(walletDropAction(1,0,1,1)==RZWalletCancel);
     VERIFY_MOTION(walletDropAction(1,0,0,0)==RZWalletCancel);
     VERIFY_MOTION(walletDropAction(1,0,0,1)==RZWalletSort);
-    VERIFY_MOTION(backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
+    VERIFY_MOTION(!backIntent((CGPoint){-640,120},0,0)&&backIntent((CGPoint){640,120},1,1));
+    VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,1)&&!backIntent((CGPoint){640,120},1,0));
+    VERIFY_MOTION(backIntent((CGPoint){640,120},0,0)&&!backIntent((CGPoint){0,0},0,0));
     VERIFY_MOTION(!backIntent((CGPoint){-640,120},1,0)&&!backIntent((CGPoint){100,600},0,0));
     VERIFY_MOTION(backComplete(110,100,390)&&!backComplete(24,50,390)&&backComplete(39,870,390));
     puts("PASS: four cards, three readable rear amounts, bounded warm area, skipped frames, opening, return, sorting and removal. 7 phones, 0-35 accounts.");
     puts("PASS: one-step wallet gestures, continuous rear order, high velocity, reversal and re-grab across the last/first seam.");
 }
 static void checkSheetMotion(void){
+    VERIFY_MOTION(!layoutChanged(59,59.33)&&!layoutChanged(812,811.5)&&layoutChanged(34,33.4));
+    VERIFY_MOTION(formContentHeight(600,812,34)==812&&formContentHeight(600,530,34)==650);
+    VERIFY_MOTION(formContentHeight(600,530,0)==616);
     for(double width=320;width<=440;width++){
         for(int day=0;day<=1;day++)for(int away=0;away<=1;away++){
             RZHeaderLayout home=pageHeaderLayout(width,0,59,day,away);
@@ -717,7 +732,7 @@ static void checkSheetMotion(void){
             VERIFY_MOTION(!sheetShouldClose(.25,-570,length)&&sheetShouldClose(.25,0,length));
         }
     }
-    puts("PASS: header alignment, continuous sheet dimming and reverse travel, both horizontal directions, down drag and reduced motion.");
+    puts("PASS: subpixel tolerance, form height, right-only back intent, continuous sheet dimming, reverse travel, down drag and reduced motion.");
 }
 static void checkPeriodMotion(void){
     const int hz[]={60,90,120};

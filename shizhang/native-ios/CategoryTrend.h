@@ -17,6 +17,8 @@ static void openCategoryList(UIViewController *owner,NSArray *rows,NSString *tit
 }
 @end
 @implementation RZCategoryTrend
+// The period table below the form sizes its rows to the available height.
+- (void)layoutPageForWidthChange:(BOOL)newWidth{[self reload];}
 - (void)viewDidLoad{
     [super viewDidLoad];self.title=@"收支趋势";
     worker=[NSOperationQueue new];worker.maxConcurrentOperationCount=1;
@@ -119,7 +121,8 @@ static void openCategoryList(UIViewController *owner,NSArray *rows,NSString *tit
     if(sourceRows!=ROWS){[self reload];return;}
     NSString *name=reportTitle(parent,income);
     if(sub)name=F(@"%@ / %@",name,trendTitle(parent,sub,income));
-    openList(self,part->rows,F(@"%@ · %@",period,name));
+    NSString *scope=part==total?(annual?@"":year):period;
+    openCategoryList(self,part->rows,F(@"%@ · %@",period,name),parent,sub,income,scope);
 }
 - (void)showTotal{[self openRows:total period:annual?@"历年":F(@"%@年",year)];}
 - (void)showPeriod:(UIButton *)button{

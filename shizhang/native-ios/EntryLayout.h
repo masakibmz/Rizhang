@@ -21,6 +21,15 @@ static RZEntryLayout entryLayout(double width,double available){
     return s;
 }
 enum { RZEntryToolbar=44 };
+// The note starts at 41, followed by a 5pt gap, optional badges and the
+// existing 55pt photo target. Leave at least 63pt for typing on a phone.
+typedef struct {double note,flag,tags;} RZEntryBadges;
+static RZEntryBadges entryBadges(double width,double flagText,double tagText){
+    double room=lo(178,hi(0,width-164));
+    double flag=flagText>0?lo(hi(0,room-(tagText>0?48:0)),hi(52,flagText+16)):0;
+    double tags=tagText>0?lo(room-flag,hi(48,tagText+16)):0;
+    return (RZEntryBadges){hi(1,width-101-flag-tags),flag,tags};
+}
 static RZEntryLayout entryLayoutWithTools(double width,double available,int transfer){
     RZEntryLayout s=entryLayout(width,available-RZEntryToolbar);
     s.keysY+=RZEntryToolbar;s.end+=RZEntryToolbar;

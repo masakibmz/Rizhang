@@ -14,7 +14,9 @@
 @public NSArray *records;
     BOOL searchOnOpen;
     NSString *trendParent,*trendChild,*trendPeriod;
-    BOOL trendIncome;
+    BOOL trendIncome,fromTrend;
+    NSArray *sourceRows;
+    NSMutableSet *scopeIDs;
     NSArray *filtered;
     NSOperationQueue *searchQueue;
     RZSearchIndex *index;
@@ -27,11 +29,19 @@
     NSLayoutConstraint *keyboardLimit;
     UILabel *countLabel,*totalTitle,*totalValue;
 }
+- (void)search:(NSString *)query offset:(double)offset;
 @end
 @implementation LedgerList
 - (void)viewDidLoad{
     [super viewDidLoad];
-    if(trendParent.length){
+    sourceRows=ROWS;
+    if(!trendParent&&records!=sourceRows){
+        // Other drill-downs retain their original membership across an
+        // edit, a move to Trash and the five-second undo.
+        scopeIDs=[NSMutableSet new];
+        for(NSDictionary *r in records)[scopeIDs addObject:r[@"id"]];
+    }
+    if(trendParent.length&&!fromTrend){
         self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"趋势" style:0 target:self action:@selector(trends)];
         self.navigationItem.rightBarButtonItem.accessibilityLabel=@"分类收支趋势";
     }
@@ -89,6 +99,9 @@
 }
 - (void)draw{
     searchBox.frame=box(10,top+4,width-20,53);
+    if(sourceRows!=ROWS||(index&&![index matches:Book])){
+        [self search:searchBox.text offset:table.contentOffset.y];return;
+    }
     [self showSearchSummary];[self refreshPlaceholder];
     [table reloadData];
 }
@@ -132,10 +145,20 @@
     NSInteger request=++queryID;
     [searchQueue cancelAllOperations];
     [placeholder removeFromSuperview];placeholder=nil;
-    if(!query.length){
-        searching=NO;summary=(RZSearchSummary){0};filtered=records;[self draw];placeScroll(table,offset);return;
+    if(sourceRows!=ROWS){
+        sourceRows=ROWS;
+        if(trendParent)records=categoryListRows(sourceRows,trendParent,trendChild,trendIncome,trendPeriod);
+        else if(scopeIDs){
+            NSMutableArray *latest=[NSMutableArray new];
+            for(NSDictionary *r in sourceRows)if([scopeIDs containsObject:r[@"id"]])[latest addObject:r];
+            records=latest;
+        }else records=sourceRows;
     }
-    if(!index||![index matches:Book])index=[[RZSearchIndex alloc]initWithRows:records book:Book];
+    if(index&&![index matches:Book])index=nil;
+    if(!query.length){
+        searching=NO;summary=(RZSearchSummary){0};filtered=records;[self draw];[table layoutIfNeeded];placeScroll(table,offset);return;
+    }
+    if(!index)index=[[RZSearchIndex alloc]initWithRows:records book:Book];
     searching=YES;[self showSearchSummary];
     __weak LedgerList *owner=self;
     RZSearchIndex *snapshot=index;
@@ -147,7 +170,7 @@
             if(!page||request!=page->queryID)return;
             if(![snapshot matches:Book]){[page search:query offset:offset];return;}
             page->filtered=results;page->summary=totals;page->searching=NO;
-            [page draw];placeScroll(page->table,offset);
+            [page draw];[page->table layoutIfNeeded];placeScroll(page->table,offset);
         }];
     }];
 }
@@ -158,12 +181,21 @@
 - (void)claimsChanged{[self search:searchBox.text offset:table.contentOffset.y];}
 - (void)searchBarSearchButtonClicked:(UISearchBar *)s{[s resignFirstResponder];}
 @end
+static LedgerScreen *presentedLedgerList(void){
+    LedgerScreen *list=nil;
+    for(UIViewController *vc=Tabs.presentedViewController;vc;vc=vc.presentedViewController){
+        UIViewController *content=[vc isKindOfClass:[UINavigationController class]]?((UINavigationController *)vc).topViewController:vc;
+        if([content isKindOfClass:[LedgerList class]])list=(LedgerScreen *)content;
+    }
+    return list;
+}
 static void openList(UIViewController *vc,NSArray *list,NSString *title){
     LedgerList *l=[LedgerList new];l->records=list;l.title=title;showSheet(vc,l);
 }
 static void openCategoryList(UIViewController *vc,NSArray *rows,NSString *title,NSString *parent,
                              NSString *sub,BOOL income,NSString *period){
     LedgerList *page=[LedgerList new];page->records=rows;page.title=title;
+    page->fromTrend=[vc isKindOfClass:[RZCategoryTrend class]];
     page->trendParent=parent;page->trendChild=sub;page->trendIncome=income;page->trendPeriod=period;
     showSheet(vc,page);
 }

@@ -87,7 +87,7 @@ static UIImageView *glyph(UIView *host,CGRect frame,NSString *name,double size,U
     [host addSubview:v];return v;
 }
 static UIButton *tap(UIView *host,CGRect frame,NSString *title,id target,SEL action,long tag){
-    UIButton *b=[UIButton buttonWithType:0];b.frame=frame;b.tag=tag;b.accessibilityLabel=title;
+    UIButton *b=[[UIButton alloc]initWithFrame:frame];b.tag=tag;b.accessibilityLabel=title;
     if(action)[b addTarget:target action:action forControlEvents:tapEvent];
     [host addSubview:b];return b;
 }
@@ -381,6 +381,7 @@ enum { RZHorizontalSurface=739010 };
     UIScrollView *scroll;
     RZPageHeader *pageHeader;
     double width,height,top,bottom;
+    double formEnd;
     BOOL dark;
     long generation;
     NSString *lastDay;
@@ -389,6 +390,8 @@ enum { RZHorizontalSurface=739010 };
 }
 - (BOOL)canSwipeBack;
 - (BOOL)closesSheetOnBack;
+- (BOOL)confirmBeforeClosing;
+- (void)layoutPageForWidthChange:(BOOL)newWidth;
 - (void)swipeBack;
 - (void)draw;
 - (void)showHeader:(NSInteger)index title:(NSString *)title;
@@ -410,9 +413,15 @@ enum { RZHorizontalSurface=739010 };
 @implementation LedgerScreen
 - (BOOL)canSwipeBack{return self.navigationController!=nil;}
 - (BOOL)closesSheetOnBack{return self.navigationController!=nil;}
+- (BOOL)confirmBeforeClosing{return NO;}
 - (void)swipeBack{[self close];}
 - (BOOL)scrollBelowStatusBar{return NO;}
-- (void)layoutPageForWidthChange:(BOOL)newWidth{[self reload];}
+- (void)layoutPageForWidthChange:(BOOL)newWidth{
+    // Forms ending in finish: have a fixed content edge independent of the
+    // viewport. Keep their controls, first responder and scroll position.
+    if(!newWidth&&formEnd>0&&self.navigationController){[self finish:formEnd];return;}
+    [self reload];
+}
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=BG;
     scroll=[self scrollBelowStatusBar]?[[RZButtonScroll alloc]initWithFrame:self.view.bounds]:[UIScrollView new];
@@ -438,10 +447,13 @@ enum { RZHorizontalSurface=739010 };
     [super viewDidLayoutSubviews];
     UIEdgeInsets insets=self.view.safeAreaInsets;
     RZViewport area=rzViewport(H(self.view),insets.top,[self scrollBelowStatusBar]);
-    BOOL newWidth=width!=W(self.view);
-    if(newWidth||height!=area.height||top!=area.top||bottom!=insets.bottom||scroll.frame.origin.y!=area.y){
+    BOOL newWidth=layoutChanged(width,W(self.view));
+    BOOL newTop=layoutChanged(top,area.top)||layoutChanged(scroll.frame.origin.y,area.y);
+    if(newWidth||newTop||layoutChanged(height,area.height)||layoutChanged(bottom,insets.bottom)){
+        if(newTop)formEnd=0;
         width=W(self.view);height=area.height;top=area.top;bottom=insets.bottom;
-        if(newWidth||H(scroll)!=height||scroll.frame.origin.y!=area.y)scroll.frame=box(0,area.y,width,height);
+        if(newWidth||layoutChanged(H(scroll),height)||layoutChanged(scroll.frame.origin.y,area.y))
+            scroll.frame=box(0,area.y,width,height);
         pageHeader.frame=box(0,area.y+area.top,width,RZPageTop);
         [self layoutPageForWidthChange:newWidth];
     }
@@ -450,7 +462,10 @@ enum { RZHorizontalSurface=739010 };
     if(width<150)return;
     dark=self.traitCollection.userInterfaceStyle==2;
     generation=Generation;lastDay=Day;
-    empty(scroll);[self draw];placeScroll(scroll,scroll.contentOffset.y);
+    formEnd=0;
+    [UIView performWithoutAnimation:^{
+        empty(self->scroll);[self draw];placeScroll(self->scroll,self->scroll.contentOffset.y);
+    }];
 }
 - (void)claimsChanged{[self reload];}
 - (void)showHeader:(NSInteger)index title:(NSString *)title{
@@ -462,7 +477,8 @@ enum { RZHorizontalSurface=739010 };
 }
 - (void)finish:(double)y{
     double offset=scroll.contentOffset.y;
-    scroll.contentSize=(CGSize){width,hi(height,y+bottom+16)};
+    formEnd=y;
+    scroll.contentSize=(CGSize){width,formContentHeight(y,height,bottom)};
     placeScroll(scroll,offset);
 }
 - (void)draw{}
@@ -496,9 +512,16 @@ enum { RZHorizontalSurface=739010 };
     RZRecordColumns columns=recordColumns(W(b),NO);
     NSString *name=displayRowLabel(r);
     b.nameLabel.text=name;
-    double nameWidth=name.length*18+1,noteX=columns.start+nameWidth+RZSpaceS;
-    double noteWidth=columns.amountX-RZSpaceS-noteX;
-    BOOL showNote=text(r[@"note"]).length&&name.length<=4&&noteWidth>=28;
+    NSString *price=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
+    b.priceLabel.text=price;b.priceLabel.textColor=rowColor(r);
+    BOOL hasNote=text(r[@"note"]).length>0;
+    double nameWidth=hasNote?[b.nameLabel sizeThatFits:(CGSize){4096,25}].width+1:columns.title;
+    // A short price can lend its unused space to the note on narrow phones.
+    double priceW=hasNote?lo(columns.amount,[b.priceLabel sizeThatFits:(CGSize){4096,40}].width+1):columns.amount;
+    double priceX=columns.amountX+columns.amount-priceW,noteX=columns.start+nameWidth+RZSpaceS;
+    b.priceLabel.frame=box(priceX,14,priceW,40);
+    double noteWidth=priceX-RZSpaceS-noteX;
+    BOOL showNote=hasNote&&noteWidth>=28;
     b.nameLabel.frame=box(columns.start,10,showNote?nameWidth:columns.title,25);
     b.noteLabel.hidden=!showNote;b.noteLabel.text=showNote?r[@"note"]:nil;
     if(showNote)b.noteLabel.frame=box(noteX,11,noteWidth,24);
@@ -513,9 +536,7 @@ enum { RZHorizontalSurface=739010 };
         else if(N(r[@"coupon"]))detail=F(@"%@ · 含优惠",shortStamp);
     }
     b.detailLabel.text=detail;
-    NSString *price=F(@"%@%@",Hidden||moveRow(r)?@"":plusRow(r)?@"+":@"−",money(CENTS(r)));
-    b.priceLabel.text=price;b.priceLabel.textColor=rowColor(r);
-    b.accessibilityLabel=F(@"%@ %@ %@",name,price,detail);
+    b.accessibilityLabel=hasNote?F(@"%@ %@ %@ %@",name,r[@"note"],price,detail):F(@"%@ %@ %@",name,price,detail);
 }
 - (void)row:(NSDictionary *)r inView:(UIView *)group offset:(double)offset split:(BOOL)split{
     [self bindRecord:r button:[self newRecordButton:group offset:offset] split:split];

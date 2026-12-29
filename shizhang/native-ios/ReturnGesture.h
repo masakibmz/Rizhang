@@ -4,7 +4,6 @@
 @interface RZReturnHandler:NSObject<UIGestureRecognizerDelegate>{
  @public UIPanGestureRecognizer *pan;
  @private BOOL reserved,edge,trackingBack;
-    double sign;
     RZSideReturn *reveal;
 }
 @property(weak) LedgerScreen *page;
@@ -21,7 +20,8 @@
 - (BOOL)available{
     LedgerScreen *p=self.page;
     return p&&p.view.window&&[p canSwipeBack]&&!p.presentedViewController&&
-        !p.navigationController.presentedViewController&&!p.navigationController.modalInPresentation&&
+        !p.navigationController.presentedViewController&&
+        (!p.navigationController.modalInPresentation||[p confirmBeforeClosing])&&
         (!p.navigationController||p.navigationController.topViewController==p);
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
@@ -38,26 +38,25 @@
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g{
     CGPoint v=[pan velocityInView:AppWindow];
-    sign=v.x<0?-1:1;
     return [self available]&&backIntent(v,reserved,edge);
 }
 - (void)move:(UIPanGestureRecognizer *)g{
     LedgerScreen *p=self.page;if(!p)return;
     if(g.state==1){
         trackingBack=YES;
-        if([p closesSheetOnBack]&&[p.navigationController isKindOfClass:[RZPageSheet class]]){
+        if(![p confirmBeforeClosing]&&[p closesSheetOnBack]&&[p.navigationController isKindOfClass:[RZPageSheet class]]){
             RZSideReturn *candidate=[RZSideReturn new];
-            if([candidate begin:(RZPageSheet *)p.navigationController direction:sign])reveal=candidate;
+            if([candidate begin:(RZPageSheet *)p.navigationController direction:1])reveal=candidate;
         }
     }
     if(!trackingBack)return;
     UIView *v=p.view;
-    double w=W(v),x=hi(0,sign*[g translationInView:AppWindow].x);
+    double w=W(v),x=hi(0,[g translationInView:AppWindow].x);
     if(reveal){
         [reveal move:x/hi(1,w)];
         if(g.state<=2)return;
         trackingBack=NO;
-        double speed=sign*[g velocityInView:AppWindow].x;
+        double speed=[g velocityInView:AppWindow].x;
         BOOL close=g.state==3&&[self available]&&speed> -360&&backComplete(x,speed,w);
         if(close)feedback();
         [reveal end:(RZPageSheet *)p.navigationController close:close speed:speed];reveal=nil;return;
@@ -65,12 +64,13 @@
     if(g.state<=2){
         if(easeOn()){
             double u=x/(x+105);
-            v.transform=transform(0,1-u*.035,sign*u*72,0);v.alpha=1-.2*u;
+            v.transform=transform(0,1-u*.035,u*72,0);v.alpha=1-.2*u;
         }
         return;
     }
     trackingBack=NO;
-    BOOL back=g.state==3&&[self available]&&backComplete(x,sign*[g velocityInView:AppWindow].x,w);
+    double speed=[g velocityInView:AppWindow].x;
+    BOOL back=g.state==3&&[self available]&&speed> -360&&backComplete(x,speed,w);
     rzAnimate(easeOn()?(back?MotionSpec.tap:MotionSpec.settle):0,0,^{
         v.transform=transform(0,1,0,0);v.alpha=1;
     },nil);

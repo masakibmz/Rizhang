@@ -24,6 +24,17 @@ static NSMutableDictionary *freshEntry(NSString *category){
     entry[@"from"]=defaultEntryAccount()?:accounts().firstObject?:@"";
     return entry;
 }
+// Copy only editable values. A repeated entry is local, has its own id and
+// timestamp, and has no receipt, refund, import or credit-statement links.
+static NSMutableDictionary *repeatEntryDraft(NSDictionary *record){
+    NSMutableDictionary *draft=newRow();
+    for(NSString *key in @[@"type",@"category",@"sub",@"amount",@"currency",@"originalAmount",@"fxRate",
+                           @"fee",@"coupon",@"originalFee",@"originalCoupon",@"from",@"to",@"savingsFlow",
+                           @"note",@"tags",@"flag"])
+        if(record[key])draft[key]=record[key];
+    for(NSString *key in @[@"from",@"to"])if(accountRemoved(draft[key]))draft[key]=@"";
+    return draft;
+}
 // In the editor all editable monetary fields use the same original unit.
 static NSInteger entryOriginalAmount(NSMutableDictionary *draft){
     if(!draft[@"originalAmount"])return CENTS(draft);

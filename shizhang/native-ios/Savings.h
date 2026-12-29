@@ -94,6 +94,16 @@ static NSInteger savingsPartLimit(NSString *key,NSString *goal,NSString *target,
     else cap=payableFunds(target)-(savingsTotal(parts)-N(parts[key]));
     return cap>0?cap:0;
 }
+// Only earmarks have an independent maximum per row. Real transfers share
+// the same deposit balance and must be allocated to a chosen account.
+static NSMutableDictionary *allSavingsParts(NSArray *sources,NSString *goal,NSString *target){
+    NSMutableDictionary *parts=[NSMutableDictionary new];
+    for(NSString *key in sources){
+        NSInteger cap=savingsPartLimit(key,goal,target,YES,NO,parts);
+        if(cap>0&&cap<=999999999999L)parts[key]=@(cap);
+    }
+    return parts;
+}
 static NSString *savingsPartError(NSString *key,NSInteger amount,NSString *goal,NSString *target,BOOL take,BOOL physical,NSDictionary *parts){
     if(amount<0||amount>999999999999L)return @"请输入有效金额，最多保留两位小数。";
     if(!amount)return nil; // Clearing a field removes it from the draft.
@@ -126,22 +136,25 @@ static NSString *depositError(NSString *target,NSDictionary *parts,BOOL withdraw
     }
     return nil;
 }
+static NSDictionary *savingsTransfer(NSString *target,NSString *key,NSInteger amount,BOOL withdrawal,BOOL physical,NSString *date){
+    NSMutableDictionary *r=newRow();
+    r[@"type"]=@"转账";r[@"category"]=categoriesFor(@"转账").firstObject?:@"";r[@"amount"]=@(amount);
+    r[@"date"]=date;r[@"from"]=withdrawal?target:key;r[@"to"]=withdrawal?key:target;
+    if(!physical)r[@"savingsFlow"]=@(withdrawal?-1:1);
+    return [r copy];
+}
 static BOOL depositSavings(NSString *target,NSDictionary *parts,BOOL withdrawal,BOOL physical,NSString *date,NSString **error){
     *error=depositError(target,parts,withdrawal,physical);
     if(*error)return NO;
     if(date.length!=19||!toDate(date)){*error=@"请核对转账日期。";return NO;}
     NSMutableArray *rows=[NSMutableArray new];
     NSMutableDictionary *bases=[Book[@"balances"] mutableCopy];
-    NSString *category=categoriesFor(@"转账").firstObject?:@"";
     for(NSString *key in savingsOptions(NO)){
         if(!parts[key])continue;
-        NSMutableDictionary *r=newRow();
-        r[@"type"]=@"转账";r[@"category"]=category;r[@"amount"]=parts[key];
-        r[@"date"]=date;r[@"from"]=withdrawal?target:key;r[@"to"]=withdrawal?key:target;
-        if(!physical)r[@"savingsFlow"]=@(withdrawal?-1:1);
+        NSDictionary *r=savingsTransfer(target,key,N(parts[key]),withdrawal,physical,date);
         NSString *recipient=r[@"to"];
         if(!bases[recipient])bases[recipient]=@(-netFor(recipient));
-        [rows addObject:[r copy]];
+        [rows addObject:r];
     }
     if(rows.count!=parts.count){*error=@"转账账户已变化，请重新核对。";return NO;}
     [rows addObjectsFromArray:ROWS];

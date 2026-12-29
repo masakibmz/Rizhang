@@ -475,14 +475,39 @@ static void newAccountOfKind(UIViewController *vc,long kind,Choice cb){
 static void editFunds(UIViewController *vc,NSString *original,Choice cb){
  RZAccount *a=[RZAccount new];a->original=original;a->callback=[cb copy];showSheet(vc,a);
 }
-static void warnBalance(UIViewController *vc,NSDictionary *err,Choice swap,Choice edited){
- NSString *a=err[@"name"];BOOL known=knownAccount(a);
- NSString *noun=@"余额";
- NSString *caption=known?F(@"本次需扣 %@，可用 %@",money(N(err[@"need"])),money(payableFunds(a))):F(@"请先填写%@",fundName(accountKind(a)));
- if(savedAt(a)>0||savedIn(a)>0)caption=F(@"%@\n可用金额已扣除留存，请先在钱包取回。",caption);
- UIAlertController *alert=[UIAlertController alertControllerWithTitle:F(@"%@%@",known?@"可用":@"",known?F(@"%@不足",noun):F(@"%@未填写",noun)) message:F(@"%@\n%@",accountDisplay(a),caption) preferredStyle:1];
+typedef void (^RZReleaseChoice)(NSArray *);
+static void chooseRelease(UIViewController *vc,NSDictionary *err,RZReleaseChoice confirm){
+    NSArray *sources=err[@"sources"];NSInteger deficit=N(err[@"deficit"]);
+    UIAlertController *list=[UIAlertController alertControllerWithTitle:@"选择取回来源"
+        message:@"选一个金额足够的来源，或按顺序取回差额。确认后将同时记账。" preferredStyle:0];
+    for(NSDictionary *source in sources){
+        NSString *title=F(@"%@ · %@  %@",source[@"goal"]?@"目标":@"存款",source[@"name"],money(N(source[@"amount"])));
+        UIAlertAction *choice=[UIAlertAction actionWithTitle:title style:0 handler:^(UIAlertAction *action){confirm(@[source]);}];
+        choice.enabled=N(source[@"amount"])>=deficit;
+        [list addAction:choice];
+    }
+    NSString *automatic=Hidden?@"按列表顺序自动扣满差额":F(@"按列表顺序自动扣满 %@",money(deficit));
+    [list addAction:[UIAlertAction actionWithTitle:automatic style:0 handler:^(UIAlertAction *action){confirm(sources);}]];
+    [list addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [vc presentViewController:list animated:easeOn() completion:nil];
+}
+static void warnBalance(UIViewController *vc,NSDictionary *err,Choice swap,RZReleaseChoice confirm){
+ NSString *a=err[@"name"];BOOL known=err[@"actual"]!=nil,reserved=err[@"deficit"]!=nil;
+ NSString *title=reserved?@"可支配余额不足":known?@"实际余额不足":@"余额未填写";
+ NSString *caption=shortfallMessage(err);
+ NSArray *sources=err[@"sources"];
+ NSInteger available=0;for(NSDictionary *s in sources)available+=N(s[@"amount"]);
+ BOOL canRelease=reserved&&confirm&&available>=N(err[@"deficit"]);
+ if(reserved&&!canRelease)caption=F(@"%@\n请先在钱包核对并取回相关留存。",caption);
+ UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:F(@"%@\n%@",accountDisplay(a),caption) preferredStyle:1];
+ if(canRelease){
+     UIAlertAction *release=[UIAlertAction actionWithTitle:releaseTitle(err) style:0 handler:^(UIAlertAction *x){
+         if(sources.count==1)confirm(sources);else chooseRelease(vc,err,confirm);
+     }];
+     [alert addAction:release];alert.preferredAction=release;
+ }
  if(swap)[alert addAction:[UIAlertAction actionWithTitle:@"更换账户" style:0 handler:^(UIAlertAction *x){swap(a);}]];
- [alert addAction:[UIAlertAction actionWithTitle:F(@"%@%@",known?@"修改":@"填写",noun) style:0 handler:^(UIAlertAction *x){editFunds(vc,a,edited);}]];
+ if(!reserved)[alert addAction:[UIAlertAction actionWithTitle:known?@"修改余额":@"填写余额" style:0 handler:^(UIAlertAction *x){editFunds(vc,a,nil);}]];
  [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];[vc presentViewController:alert animated:easeOn() completion:nil];
 }
 #import "ChoiceRow.h"

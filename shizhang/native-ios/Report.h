@@ -272,7 +272,7 @@
 - (void)full{
     if(!focus)return;
     NSString *scope=annual?F(@"%@年",prefix(period,4)):period;
-    openCategoryList(self,graph->selection[@"rows"],F(@"%@ · %@",scope,reportTitle(focus,income)),focus,nil,income,period);
+    openCategoryList(self,graph->selection[@"rows"],F(@"%@ · %@",scope,reportTitle(focus,income)),focus,nil,income,annual?prefix(period,4):period);
 }
 - (void)categoryHeading:(NSDictionary *)section{
     NSString *name=F(@"%@明细",reportTitle(focus,income));

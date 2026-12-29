@@ -62,13 +62,14 @@ static NSString *calendarFigure(long amount,BOOL income){
     NSString *value=n>=1000000?F(@"%.1f万",n/1000000.):n%100?decimal(n):F(@"%ld",n/100);
     return F(@"%@%@",income?@"+":amount<0?@"退":@"−",value);
 }
-static NSString *money(NSInteger n){
-    if(Hidden)return @"¥ ••••";
+static NSString *moneyWithPrivacy(NSInteger n,BOOL mask){
+    if(mask)return @"¥ ••••";
     long long a=n<0?-n:n;
     NSString *s=F(@"%lld",a/100);
     for(long i=(long)s.length-3;i>0;i-=3)s=F(@"%@,%@",[s substringToIndex:i],[s substringFromIndex:i]);
     return F(@"%@¥%@.%02lld",n<0?@"−":@"",s,a%100);
 }
+static NSString *money(NSInteger n){return moneyWithPrivacy(n,Hidden);}
 static NSInteger parseAmount(NSString *s){
     if(!s.length)return -1;
     NSInteger n=0;int digits=0,places=-1;
@@ -412,12 +413,14 @@ static NSDictionary *trashPatch(NSDictionary *base,NSDictionary *item){
     [trash insertObject:[copy copy] atIndex:0];
     return @{@"rows":[rows copy],@"trash":[trash copy]};
 }
-static BOOL saveRow(NSDictionary *item,BOOL remove){
-    if(remove)return commit(trashPatch(Book,item));
+// The user's row and any earmark withdrawals must share one revision.
+static BOOL saveEntryRows(NSDictionary *item,NSArray *withdrawals,NSDictionary *goalPatch){
     if(!text(item[@"id"]).length)return NO;
     NSMutableArray *rows=[NSMutableArray new];[rows addObject:[item copy]];
+    if(withdrawals.count)[rows addObjectsFromArray:withdrawals];
     for(NSDictionary *r in ROWS)if(!EQ(r[@"id"],item[@"id"]))[rows addObject:r];
     NSMutableDictionary *patch=[@{@"rows":sortedRows(rows)} mutableCopy];
+    if(goalPatch)[patch addEntriesFromDictionary:goalPatch];
     // The first credit into an unconfigured account starts from zero,
     // without turning its pre-existing imported movement into spendable funds.
     NSString *recipient=moveRow(item)?text(item[@"to"]):plusRow(item)?text(item[@"from"]):@"";
@@ -430,6 +433,9 @@ static BOOL saveRow(NSDictionary *item,BOOL remove){
     BOOL saved=commit(patch);
     if(saved)Day=prefix(item[@"date"],10);
     return saved;
+}
+static BOOL saveRow(NSDictionary *item,BOOL remove){
+    return remove?commit(trashPatch(Book,item)):saveEntryRows(item,nil,nil);
 }
 
 #import "Catalog.h"

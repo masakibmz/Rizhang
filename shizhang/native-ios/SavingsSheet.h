@@ -46,7 +46,8 @@ static NSString *savingsCaption(long amount,long target){
     BOOL withdrawal;
  @private NSArray *sources;
     NSMutableDictionary *parts;
-    BOOL physical,done;
+    BOOL physical,done,reveal;
+    UIBarButtonItem *saveButton;
     NSString *date;
     NSString *partKey;
     __weak UIAlertController *partPanel;
@@ -61,7 +62,24 @@ static NSString *savingsCaption(long amount,long target){
     parts=[NSMutableDictionary new];date=stamp([NSDate date]);
     physical=!goalID&&withdrawal&&!savedIn(target);
     self.title=goalID?(withdrawal?@"取回":@"存入目标"):(withdrawal?@"取回存款":@"存入存款");
-    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"记账" style:2 target:self action:@selector(save)];
+    saveButton=[[UIBarButtonItem alloc]initWithTitle:@"记账" style:2 target:self action:@selector(save)];
+    saveButton.enabled=NO;
+    [self updateNavigation];
+}
+- (void)updateNavigation{
+    if(!Hidden){self.navigationItem.rightBarButtonItem=saveButton;return;}
+    UIBarButtonItem *eye=navButton(reveal?@"eye":@"eye.slash",self,@selector(privacy));
+    eye.accessibilityLabel=reveal?@"隐藏本页金额":@"临时显示本页金额";
+    self.navigationItem.rightBarButtonItems=@[saveButton,eye];
+}
+- (void)privacy{
+    reveal=!reveal;[self updateNavigation];[self reload];feedback();
+}
+- (NSString *)figure:(NSInteger)value{return moneyWithPrivacy(value,Hidden&&!reveal);}
+- (void)fillAll{
+    if(!withdrawal||physical||done)return;
+    parts=allSavingsParts(sources,goalID,target);
+    [self reload];feedback();
 }
 - (void)draw{
     double w=width-36,y=top+12;
@@ -75,10 +93,10 @@ static NSString *savingsCaption(long amount,long target){
     label(summary,box(54,6,w-94,42),goalID?savingItem(savingGoals(),goalID)[@"name"]:accountDisplay(target),17,.42,INK,0);
     if(!goalID&&savingsOptions(YES).count>1)glyph(summary,box(w-39,9,25,34),@"chevron.down",14,MUTED);
     label(summary,box(15,49,w*.48-18,19),withdrawal?@"本次取回":@"本次存入",13,.12,MUTED,0);
-    amountLabel(summary,box(14,68,w*.52-20,31),money(total),21,.51,ORANGE,0);
+    amountLabel(summary,box(14,68,w*.52-20,31),[self figure:total],21,.51,ORANGE,0);
     label(summary,box(w*.53,49,w*.47-15,19),@"记账后存款",13,.12,MUTED,2);
     long balance=goalID?goalSaved(goalID):currentFunds(target);
-    amountLabel(summary,box(w*.53,68,w*.47-15,31),money(balance+(withdrawal?-total:total)),19,.43,INK,2);
+    amountLabel(summary,box(w*.53,68,w*.47-15,31),[self figure:balance+(withdrawal?-total:total)],19,.43,INK,2);
     y+=118;
     if(!goalID){
         UISegmentedControl *mode=segments(@[withdrawal?@"释放留存":@"留在原账户",withdrawal?@"已实际转回":@"已实际转出"],@"存取方式");
@@ -87,14 +105,19 @@ static NSString *savingsCaption(long amount,long target){
     }
     NSString *help=physical?@"适用于已经实际划转的资金。日账只记账，不会发起银行转账。":withdrawal?@"释放各账户的留存，增加可支配余额，实际余额不变。":@"资金仍在原账户。已存部分从可支配余额中扣除，只在存款里统计一次。";
     UILabel *tip=label(scroll,box(22,y,w-8,41),help,13,.06,MUTED,0);tip.numberOfLines=2;y+=51;
-    label(scroll,box(20,y,w*.51,36),withdrawal?@"取回到哪些账户":@"从哪些账户存入",16,.43,INK,0);
-    chevronButton(scroll,box(width-150,y-4,132,44),prefix(date,10),@"chevron.right",ORANGE,14,self,@selector(changeDate),0);y+=41;
     NSMutableArray *list=[NSMutableArray new];
     for(NSString *a in (goalID?goalSources(goalID,withdrawal):savingsOptions(NO))){
         if(!goalID&&withdrawal&&!physical&&savedPair(a,target)<=0)continue;
         [list addObject:a];
     }
     sources=list;
+    BOOL fill=withdrawal&&!physical&&sources.count;
+    label(scroll,box(20,y,fill?68:w*.51,36),fill?@"取回账户":withdrawal?@"取回到哪些账户":@"从哪些账户存入",16,.43,INK,0);
+    if(fill){
+        UIButton *all=button(scroll,box(88,y-4,78,44),@"全部取回",ORANGE,14,self,@selector(fillAll),0);
+        all.accessibilityLabel=@"填入所有账户的可取回金额";
+    }
+    chevronButton(scroll,box(width-150,y-4,132,44),prefix(date,10),@"chevron.right",ORANGE,14,self,@selector(changeDate),0);y+=41;
     if(sources.count){
         UIView *card=block(scroll,box(18,y,w,sources.count*67),PAPER,RZRadiusCard);
         for(long i=0;i<sources.count;i++){
@@ -103,9 +126,10 @@ static NSString *savingsCaption(long amount,long target){
             if(i)separator(row,59,0);
             tile(row,13,16,35,badgeName(key));
             label(row,box(59,7,w-195,27),accountDisplay(key),16,.31,INK,0);
-            NSString *caption=withdrawal&&!physical?F(@"已存 %@",money(goalID?goalPair(goalID,key):savedPair(key,target))):F(@"可支配 %@",fundText(key));
-            label(row,box(59,33,w-179,23),caption,13,.05,MUTED,0);
-            amountLabel(row,box(w-131,9,102,49),parts[key]?money(N(parts[key])):@"填写金额",parts[key]?17:14,.28,parts[key]?ORANGE:MUTED,2);
+            NSString *caption=withdrawal&&!physical?F(@"已存 %@",[self figure:goalID?goalPair(goalID,key):savedPair(key,target)]):
+                F(@"可支配 %@",knownAccount(key)?[self figure:payableFunds(key)]:@"未填写");
+            label(row,box(59,33,w-195,23),caption,13,.05,MUTED,0);
+            amountLabel(row,box(w-131,9,102,49),parts[key]?[self figure:N(parts[key])]:@"填写金额",parts[key]?17:14,.28,parts[key]?ORANGE:MUTED,2);
             disclosure(row,box(w-26,0,16,67));
         }
         y+=H(card)+16;
@@ -116,7 +140,8 @@ static NSString *savingsCaption(long amount,long target){
     NSString *cta=parts.count?(goalID?F(@"确认%@ · %lu 个账户",withdrawal?@"取回":@"存入",parts.count):F(@"记录 %lu 笔转账",parts.count)):@"请选择账户并填写金额";
     UIButton *ok=button(scroll,box(18,y,w,52),cta,parts.count?onAccent():MUTED,17,self,@selector(save),0);
     [ok addTarget:[HapticsManager class] action:@selector(prepareSave) forControlEvents:1<<0];
-    ok.backgroundColor=parts.count?ORANGE:PAPER;roundView(ok,RZRadiusItem);ok.userInteractionEnabled=parts.count>0;
+    ok.backgroundColor=parts.count?ORANGE:PAPER;roundView(ok,RZRadiusItem);
+    ok.enabled=saveButton.enabled=parts.count>0&&!done;
     [self finish:y+55];
 }
 - (void)pickTarget{
@@ -141,7 +166,7 @@ static NSString *savingsCaption(long amount,long target){
     NSInteger maximum=savingsPartLimit(partKey,goalID,target,withdrawal,physical,parts);
     NSString *hint=problem;
     if(!hint&&!withdrawal&&!knownAccount(partKey))hint=@"请先在钱包填写账户余额。";
-    if(!hint)hint=Hidden?@"金额已隐藏":F(@"最多可%@ %@",withdrawal?@"取回":@"存入",money(maximum));
+    if(!hint)hint=Hidden&&!reveal?@"金额已隐藏":F(@"最多可%@ %@",withdrawal?@"取回":@"存入",[self figure:maximum]);
     if(!EQ(partPanel.message,hint))partPanel.message=hint;
     partConfirm.enabled=!problem&&(n>0||parts[partKey]!=nil);
 }
@@ -152,24 +177,33 @@ static NSString *savingsCaption(long amount,long target){
     UIAlertController *panel=[UIAlertController alertControllerWithTitle:title message:@" " preferredStyle:1];
     partPanel=panel;
     [panel addTextFieldWithConfigurationHandler:^(UITextField *field){
+        field.secureTextEntry=Hidden&&!self->reveal;
         field.text=self->parts[key]?decimal(N(self->parts[key])):@"";
         field.placeholder=@"0.00";amountFieldStyle(field,RZTypeLead);
         [field addTarget:self action:@selector(validatePart:) forControlEvents:1<<17];
     }];
     UITextField *field=panel.textFields.firstObject;
     [panel addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-    UIAlertAction *confirm=[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *a){
+    Choice apply=^(NSString *value){
         NSString *error=nil;
-        if(!setSavingsPart(self->parts,key,field.text,self->goalID,self->target,self->withdrawal,self->physical,&error)){
+        if(!setSavingsPart(self->parts,key,value,self->goalID,self->target,self->withdrawal,self->physical,&error)){
             notice(self,@"请核对金额",error);return;
         }
         [self reload];feedback();
+    };
+    NSInteger maximum=savingsPartLimit(key,goalID,target,withdrawal,physical,parts);
+    if(maximum>0&&maximum<=999999999999L){
+        NSString *all=Hidden&&!reveal?@"全部":F(@"全部（%@）",[self figure:maximum]);
+        [panel addAction:[UIAlertAction actionWithTitle:all style:0 handler:^(UIAlertAction *a){apply(decimal(maximum));}]];
+    }
+    UIAlertAction *confirm=[UIAlertAction actionWithTitle:@"确定" style:0 handler:^(UIAlertAction *a){
+        apply(field.text);
     }];
     partConfirm=confirm;[panel addAction:confirm];[self validatePart:field];
     [self presentViewController:panel animated:easeOn() completion:nil];
 }
 - (void)save{
-    if(done)return;
+    if(done||!parts.count)return;
     [HapticsManager prepareSave]; // also covers the navigation item and VoiceOver
     NSString *error=nil,*priorDay=Day;
     NSDictionary *prior=Book;
