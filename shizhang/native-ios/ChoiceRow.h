@@ -20,12 +20,12 @@
     travel=value;
     RZChoicePose pose=choicePose(rowWidth,value,deleteButton!=nil,check!=nil);
     RZChoiceSize s=choiceSize(rowWidth,deleteButton!=nil);
-    nameLabel.frame=box(60,10,pose.titleWidth,38);
+    nameLabel.frame=box(60,7,pose.titleWidth,38);
     check.alpha=hi(0,1-pose.reveal/20);
-    editButton.frame=box(pose.renameX,7,s.button,44);
+    editButton.frame=box(pose.renameX,4,s.button,44);
     editButton.alpha=lo(1,pose.reveal/30)*hi(0,1-pose.stretch*2.5);
     if(deleteButton){
-        deleteButton.frame=box(pose.deleteX,7,pose.deleteWidth,44);
+        deleteButton.frame=box(pose.deleteX,4,pose.deleteWidth,44);
         deleteButton.alpha=lo(1,hi(0,(pose.reveal-s.button-7)/28));
     }
 }

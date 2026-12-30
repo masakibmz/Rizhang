@@ -357,7 +357,8 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     page.displayed=filtered;
  }
  double y=top+RZPageTop;
- drumHeight=lo(256,hi(184,lo(width*.61,height*.295)));step=drumHeight*.407;
+ RZBillLayout layout=billLayout(width,height,top,bottom);
+ drumHeight=layout.reel;step=drumHeight*.407;
  page.wheel=[[RZReelView alloc]initWithFrame:box(0,y,width,drumHeight)];
  page.wheel.clipsToBounds=YES;page.wheel.multipleTouchEnabled=YES;
  page.reelOffset=0;
@@ -378,28 +379,37 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
     BOOL filtered=!month&&filter>=0;
     NSString *title=filtered?@"没有符合条件的账单":month?@"本月还没有账单":EQ(date,today())?@"今天还没有账单":@"这一天没有账单";
     NSString *hint=filtered?@"清除筛选，查看当天全部明细":!ROWS.count?@"先记一笔收支，或导入已有记录":@"记账时可以选择交易日期";
-    UIButton *primary=emptyState(page.wheel,page.wheel.bounds,@"receipt",title,hint,
+    // Keep the same perforation and paper stock on an empty date.
+    double paperW=width-2*RZInset,paperH=drumHeight-12;
+    UIView *leaf=block(page.wheel,box(RZInset,6,paperW,paperH),CLEAR,0);
+    UIBezierPath *outline=receiptOutline(paperW,paperH);
+    shade(leaf,7,2,dark?.18:.08);leaf.layer.shadowPath=outline.CGPath;
+    UIView *stock=block(leaf,leaf.bounds,semantic(RZReceipt),0);
+    CAShapeLayer *mask=[CAShapeLayer layer];mask.frame=stock.bounds;mask.path=outline.CGPath;
+    mask.fillColor=[UIColor blackColor].CGColor;stock.layer.mask=mask;
+    UIButton *primary=emptyState(leaf,leaf.bounds,@"receipt",title,hint,
         filtered?@"清除筛选":@"记一笔",self,filtered?@selector(clearFilter):@selector(add));
     if(!filtered&&!ROWS.count){
         double y=primary.frame.origin.y,w=W(primary);
-        primary.frame=box(width*.5-w-RZSpaceXS,y,w,RZAction);
-        button(primary.superview,box(width*.5+RZSpaceXS,y,w,RZAction),@"从钱迹导入",ORANGE,RZTypeValue,self,@selector(startImport),0);
+        primary.frame=box(paperW*.5-w-RZSpaceXS,y,w,RZAction);
+        button(primary.superview,box(paperW*.5+RZSpaceXS,y,w,RZAction),@"从钱迹导入",ORANGE,RZTypeValue,self,@selector(startImport),0);
     }
  }
- y+=drumHeight+1;
  Totals t0=sum(page.records,nil);
  RZPeriodChange delta=month?periodChange(ym,t0,page.records.count>0):(RZPeriodChange){0};
- double column=(width-RZPageInset-RZAction-RZSpaceL)*.5;
+ double h=layout.summaryH,split=layout.split,pad=width<360?12:RZInset;
+ UIView *summary=block(page,box(RZInset,layout.summaryY,width-2*RZInset,h),PAPER,RZRadiusCard);
+ block(summary,box(split,(h-28)*.5,RZStroke,28),hairlineColor(),0).userInteractionEnabled=NO;
  for(int k=0;k<2;k++){
-    double x=RZPageInset+k*column,w=column-RZSpaceS;
+    double x=pad+k*split,w=(k?layout.eyeX:split)-x-RZSpaceXS;
     NSString *name=month?(k?@"月收入":@"月支出"):EQ(date,today())?(k?@"今日收入":@"今日支出"):(k?@"收入":@"支出");
-    UIView *caption=block(page,box(x,y,w,20),CLEAR,0);
+    UIView *caption=block(summary,box(x,h*.5-22,w,20),CLEAR,0);
     metricCaption(caption,name,k?delta.in:delta.out,delta.available,NO,NO);
-    amountLabel(page,box(x,y+19,w,25),money(k?t0.in:t0.out),RZTypeSection,RZBold,receiptTint(k),0);
+    amountLabel(summary,box(x,h*.5-2,w,25),money(k?t0.in:t0.out),RZTypeSection,RZBold,receiptTint(k),0);
  }
- UIButton *eye=tap(page,box(width-RZPageInset-RZAction,y-2,RZAction,RZAction),Hidden?@"显示金额":@"隐藏金额",self,@selector(privacy),0);
- glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",16,MUTED);y+=46;
- RZHomeList area=homeListLayout(height,y,bottom);
+ UIButton *eye=tap(summary,box(layout.eyeX,(h-RZAction)*.5,RZAction,RZAction),Hidden?@"显示金额":@"隐藏金额",self,@selector(privacy),0);
+ glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",17,MUTED);
+ RZHomeList area=homeListLayout(height,layout.listY,bottom);
  page.list=[[RZButtonScroll alloc]initWithFrame:box(0,area.y,width,area.height)];
  boundScroll(page.list);surfaceStyle(page.list,RZSectionRadius);page.list.layer.maskedCorners=3;
  // A one-point overlap keeps fractional layout coordinates from exposing a hairline.
@@ -642,15 +652,19 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
 }
 - (void)timeline{
  page.rowIcons=[NSMutableArray new];page.rowRules=[NSMutableArray new];page.markedRow=-1;
- double x=pageActionsX(width);
- sectionTitle(page.list,RZPageInset,4,48,@"明细");
- NSString *count=F(@"%lu 笔",page.displayed.count);
- label(page.list,box(69,4,x-75,44),filter<0?count:F(@"%@ · %@",ledgerFilters()[filter+1],count),14,.08,filter<0?MUTED:ORANGE,0);
- sectionIcon(page.list,x,4,@"list.bullet.rectangle",@"全部账单",self,@selector(all),0);
- UIButton *filters=sectionIcon(page.list,x+RZActionStep,4,@"line.3.horizontal.decrease.circle",@"筛选明细",nil,0,0);
+ RZFilterLayout layout=billFilterLayout(width,filter>=0);
+ sectionTitle(page.list,RZPageInset,4,42,@"明细");
+ label(page.list,box(61,4,layout.all-67,RZAction),F(@"· %lu 笔",page.displayed.count),RZTypeNote,RZMedium,MUTED,0);
+ sectionIcon(page.list,layout.all,4,@"list.bullet.rectangle",@"全部账单",self,@selector(all),0);
+ UIButton *filters;
+ if(filter>=0){
+    NSString *kind=ledgerFilters()[filter+1];
+    filters=chevronButton(page.list,box(layout.filter,4,layout.span,RZAction),kind,@"chevron.down",ORANGE,RZTypeNote,nil,0,0);
+    filters.accessibilityLabel=F(@"筛选明细，当前为%@",kind);
+    filters.backgroundColor=selectionTint();roundView(filters,RZAction*.5);
+ }else filters=sectionIcon(page.list,layout.filter,4,@"line.3.horizontal.decrease.circle",@"筛选明细",nil,0,0);
  __weak LedgerHome *owner=self;
  menuChoices(filters,ledgerFilters(),filter+1,^(NSInteger i){[owner selectFilter:i-1];});
- if(filter>=0){filters.backgroundColor=ORANGE;filters.tintColor=onAccent();}
  page.currentMark=block(page.list,box(RZMarkInset,0,width-2*RZMarkInset,RZMarkHeight),selectionTint(),RZRadiusControl);
  page.currentMark.userInteractionEnabled=NO;
  block(page.currentMark,box(RZAccentX,(RZMarkHeight-16)*.5,RZAccentWidth,16),ORANGE,1.5);
@@ -726,13 +740,14 @@ static void pinchLedger(UIPinchGestureRecognizer *gesture,BOOL month);
  NSString *total=F(@"%lu 笔",page.records.count);
  UIButton *detail=tap(page.list,box(tools.margin,4,tools.detail,44),F(@"查看本月明细，%@",total),self,@selector(allHere),0);
  if(heading)sectionTitle(detail,0,0,heading,heading<80?@"明细":@"本月明细");
- UILabel *countLabel=label(detail,box(heading,0,W(detail)-heading,44),total,14,.18,MUTED,0);
+ UILabel *countLabel=label(detail,box(heading,0,W(detail)-heading,44),F(@"· %@",total),RZTypeNote,RZMedium,MUTED,0);
  double countWidth=lo(W(countLabel),[countLabel sizeThatFits:(CGSize){500,44}].width+1);
  detail.frame=box(tools.margin,4,hi(44,heading+countWidth),44);
  NSArray *labels=@[@"收支",@"支出",@"收入"];
  NSString *description=F(@"月历显示，%@，%@分类图标和笔数",labels[calendarMode],calendarIcons?@"显示":@"隐藏");
  RZPressButton *mode=tap(page.list,box(tools.margin+W(detail)+RZSpaceS,4,chooser,RZAction),description,nil,0,0);
  mode.pressStyle=RZPressKey;
+ if(calendarMode!=RZCalendarBoth||calendarIcons){mode.backgroundColor=selectionTint();roundView(mode,RZAction*.5);}
  fitChevron(label(mode,mode.bounds,labels[calendarMode],14,.28,ORANGE,1),glyph(mode,mode.bounds,@"chevron.down",11,ORANGE));
  __weak LedgerHome *weak=self;
  NSInteger selected=calendarMode;BOOL icons=calendarIcons;

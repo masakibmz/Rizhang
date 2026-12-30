@@ -314,6 +314,18 @@ static char volumeObservation;
 }
 @end
 
+enum { RZSettingLead=56, RZSettingBadge=30 };
+static void settingsIcon(UIView *row,double y,NSString *name){
+    UIView *badge=block(row,box(14,y+(RZFormRow-RZSettingBadge)*.5,RZSettingBadge,RZSettingBadge),selectionTint(),9);
+    badge.userInteractionEnabled=NO;
+    glyph(badge,badge.bounds,name,RZTypeBody,ORANGE);
+}
+static void settingsLink(UIView *card,NSInteger index,NSString *icon,NSString *name,NSString *value,id target,SEL sel){
+    double y=index*RZFormRow;
+    if(index)separator(card,RZSettingLead,y);
+    UIButton *row=valueRow(card,box(0,y,W(card),RZFormRow),name,value,RZSettingLead,target,sel,index);
+    settingsIcon(row,0,icon);
+}
 @interface LedgerSettings:LedgerScreen {
     BOOL colorsExpanded,showCues,observingVolume,draggingVolume,hasPreview;
     RZCue selectedCue;
@@ -420,20 +432,25 @@ static char volumeObservation;
     // VoiceOver increments have no touch-up event.
     if(!draggingVolume&&!slider.tracking&&value!=soundPercent())[self saveVolume:slider];
 }
+- (double)groupTitle:(NSString *)title at:(double)y{
+    label(scroll,box(RZInset+RZSpaceM,y+RZSpaceL,width-2*(RZInset+RZSpaceM),24),title,RZTypeCaption,RZSemibold,MUTED,0);
+    return y+RZAction;
+}
 - (double)soundPanel:(double)y{
-    double w=width-2*RZInset,h=showCues?296:181;
+    double w=width-2*RZInset,h=showCues?288:173;
     UIView *card=block(scroll,box(RZInset,y,w,h),PAPER,RZRadiusCard);
-    label(card,box(16,0,w-182,56),@"操作音效",16,.19,INK,0);
-    UIButton *listen=button(card,box(w-158,6,80,44),showCues?@"收起试听":@"试听",ORANGE,15,self,@selector(toggleSamples),0);
+    settingsIcon(card,0,@"speaker.wave.2.fill");
+    label(card,box(RZSettingLead,0,w-210,RZFormRow),@"操作音效",RZTypeBody,RZMedium,INK,0);
+    UIButton *listen=button(card,box(w-148,4,72,RZAction),showCues?@"收起试听":@"试听",ORANGE,RZTypeNote,self,@selector(toggleSamples),0);
     if(!showCues)[listen addTarget:self action:@selector(warmSample) forControlEvents:1<<0];
-    listen.backgroundColor=selectionTint();roundView(listen,RZRadiusControl);
-    UISwitch *sw=[UISwitch new];sw.frame=box(w-66,13,51,31);sw.tag=4;
+    UISwitch *sw=[UISwitch new];sw.frame=box(w-67,(RZFormRow-31)*.5,51,31);sw.tag=4;
     sw.accessibilityLabel=@"操作音效";sw.on=effectsEnabled();sw.onTintColor=ORANGE;
     [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[card addSubview:sw];
-    separator(card,16,56);
-    label(card,box(16,60,66,48),@"音量",15,.18,INK,0);
-    volumeText=label(card,box(w-67,60,51,48),@"",15,.32,ORANGE,2);
-    volumeSlider=[UISlider new];volumeSlider.frame=box(62,62,w-137,44);
+    separator(card,RZSettingLead,RZFormRow);
+    settingsIcon(card,RZFormRow,@"slider.horizontal.3");
+    label(card,box(RZSettingLead,RZFormRow,40,RZFormRow),@"音量",RZTypeBody,RZMedium,INK,0);
+    volumeText=label(card,box(w-67,RZFormRow,51,RZFormRow),@"",15,.32,ORANGE,2);
+    volumeSlider=[UISlider new];volumeSlider.frame=box(102,RZFormRow+4,w-177,RZAction);
     volumeSlider.accessibilityLabel=@"操作音效音量";volumeSlider.continuous=YES;
     volumeSlider.minimumTrackTintColor=ORANGE;volumeSlider.maximumTrackTintColor=alpha(MUTED,.2);
     [self resetVolume];
@@ -445,7 +462,7 @@ static char volumeObservation;
     double cell=(w-40)*.5;
     for(int i=0;i<RZCueCount;i++){
         samples[i]=nil;if(!showCues)continue;
-        UIButton *b=tap(card,box(16+(i%2)*(cell+8),111+(i/2)*55,cell,47),cueTitle(i),self,@selector(sample:),i);
+        UIButton *b=tap(card,box(16+(i%2)*(cell+8),106+(i/2)*55,cell,47),cueTitle(i),self,@selector(sample:),i);
         [b addTarget:self action:@selector(warmSample) forControlEvents:1<<0];
         samples[i]=b;roundView(b,RZRadiusControl);
         glyph(b,box(9,0,25,47),@"play.fill",14,nil);
@@ -455,77 +472,60 @@ static char volumeObservation;
     routeText=label(card,box(16,h-69,w-32,25),@"",14,.23,INK,0);
     cueStatus=label(card,box(16,h-45,w-32,36),@"",13,.09,MUTED,0);cueStatus.numberOfLines=2;
     [self refreshAudioInfo];
-    return y+h+19;
+    return y+h;
 }
 - (void)draw{
-    double y=top+RZSpaceL,w=width-2*RZInset;
-    UIImageView *logo=[[UIImageView alloc]initWithFrame:box(RZInset,y,54,54)];
-    logo.image=[UIImage imageNamed:@"AppIcon60x60"];
-    logo.layer.cornerCurve=@"continuous";
-    roundView(logo,12.5);logo.layer.masksToBounds=YES;
-    [scroll addSubview:logo];
-    label(scroll,box(RZInset+66,y+1,w-66,28),appDisplayName(),22,.52,INK,0);
-    label(scroll,box(RZInset+66,y+28,w-66,22),F(@"%@  ·  %lu 笔记录",Demo?@"演示账本":bookTitle(),ROWS.count),14,.08,MUTED,0);
-    y+=77;
+    self.view.backgroundColor=pageTint();
+    double y=top+RZSpaceM,w=width-2*RZInset;
+    NSString *book=Demo?@"演示账本":bookTitle();
+    UIView *identity=block(scroll,box(RZInset,y,w,84),PAPER,RZRadiusCard);
+    double quick=Demo?0:94;
+    UIButton *overview=tap(identity,box(0,0,w-quick,84),F(@"%@，%lu 笔，账本概览",book,ROWS.count),self,@selector(profile),0);
+    label(overview,box(RZInset,12,W(overview)-24,31),book,RZTypeAmount,RZBold,INK,0);
+    label(overview,box(RZInset,44,W(overview)-24,25),F(@"%lu 笔  ·  账本概览 ›",ROWS.count),RZTypeNote,RZMedium,MUTED,0);
+    y+=H(identity);
     if(!Demo){
-        UIButton *books=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"切换账本",bookTitle(),59,self,@selector(books),0);
-        surfaceStyle(books,RZRadiusCard);
-        glyph(books,box(14,0,34,RZFormRow),@"books.vertical.fill",RZTypeAmount,ORANGE);
-        y+=RZFormRow+RZSpaceS;
-        UIButton *cloud=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"多设备同步",@"iCloud · 文件",59,self,@selector(showCloud),0);
-        surfaceStyle(cloud,RZRadiusCard);
-        glyph(cloud,box(14,0,34,RZFormRow),@"icloud",RZTypeAmount,ORANGE);
-        y+=RZFormRow+RZSpaceS;
-        UIButton *widgets=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"小组件",widgetInstallStatus(),59,self,@selector(showWidgets),0);
-        surfaceStyle(widgets,RZRadiusCard);
-        glyph(widgets,box(14,0,34,RZFormRow),@"square.grid.2x2",RZTypeAmount,ORANGE);
-        y+=RZFormRow+RZSpaceM;
+        UIButton *change=button(identity,box(w-quick,20,quick-RZSpaceM,RZAction),@"切换账本",ORANGE,RZTypeNote,self,@selector(books),0);
+        change.backgroundColor=selectionTint();roundView(change,RZAction*.5);
+        y=[self groupTitle:@"账本与同步" at:y];
+        UIView *sync=block(scroll,box(RZInset,y,w,3*RZFormRow),PAPER,RZRadiusCard);
+        settingsLink(sync,0,@"books.vertical.fill",@"切换账本",book,self,@selector(books));
+        settingsLink(sync,1,@"icloud.fill",@"多设备同步",@"iCloud · 文件",self,@selector(showCloud));
+        settingsLink(sync,2,@"square.grid.2x2.fill",@"小组件",widgetInstallStatus(),self,@selector(showWidgets));
+        y+=H(sync);
     }
-    if(ROWS.count){
-        UIView *summary=block(scroll,box(RZInset,y,w,82),PAPER,RZRadiusCard);
-        label(summary,box(16,11,w-50,25),F(@"账本概览 · %ld 天有记录",N(catalog()[@"days"])),17,.42,INK,0);
-        label(summary,box(16,41,w-45,23),F(@"%lu 个分类   %lu 个二级分类   %lu 个账户",[(NSDictionary *)catalog()[@"categories"] count],[(NSDictionary *)catalog()[@"children"] count],[(NSDictionary *)catalog()[@"names"] count]),14,.06,MUTED,0);
-        disclosure(summary,box(w-36,23,24,32));
-        tap(summary,summary.bounds,@"查看账本概览",self,@selector(profile),0);
-        y+=97;
-    }
+    y=[self groupTitle:@"数据与安全" at:y];
     NSArray *names=@[@"导入与导出",@"月度预算",@"默认账户",@"账单回收站"];
     NSArray *values=@[@"备份 · 恢复",N(Book[@"budget"])?money(N(Book[@"budget"])):@"未设置",text(Book[@"account"]).length?accountDisplay(Book[@"account"]):@"最近使用",trashRows().count?F(@"%lu 笔",trashRows().count):@"保留 30 天"];
-    UIView *card=block(scroll,box(RZInset,y,w,names.count*RZFormRow),PAPER,RZRadiusCard);
-    for(int i=0;i<names.count;i++){
-        if(i)separator(card,59,i*RZFormRow);
-        UIButton *row=valueRow(card,box(0,i*RZFormRow,w,RZFormRow),names[i],values[i],59,self,@selector(setting:),i);
-        UIView *ico=block(row,box(15,13,32,32),selectionTint(),RZRadiusIcon);
-        ico.userInteractionEnabled=NO;
-        glyph(ico,ico.bounds,(@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill",@"trash"])[i],RZTypeBody,ORANGE);
-    }
-    y+=H(card)+RZSpaceM;
-    if(removedAccounts().count){
-        UIButton *removed=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"已删除账户",F(@"%lu 个",removedAccounts().count),59,self,@selector(recoverAccounts),0);
-        surfaceStyle(removed,RZRadiusCard);
-        glyph(removed,box(14,0,34,RZFormRow),@"arrow.uturn.backward.circle",RZTypeAmount,ORANGE);
-        y+=H(removed)+RZSpaceM;
-    }
+    NSArray *icons=@[@"arrow.up.arrow.down",@"chart.pie.fill",@"creditcard.fill",@"trash.fill"];
+    NSUInteger removed=removedAccounts().count;
+    UIView *card=block(scroll,box(RZInset,y,w,(names.count+(removed>0))*RZFormRow),PAPER,RZRadiusCard);
+    for(NSInteger i=0;i<names.count;i++)settingsLink(card,i,icons[i],names[i],values[i],self,@selector(setting:));
+    if(removed)settingsLink(card,names.count,@"arrow.uturn.backward.circle.fill",@"已删除账户",F(@"%lu 个",removed),self,@selector(recoverAccounts));
+    y+=H(card);
+    y=[self groupTitle:@"外观与声音" at:y];
     BOOL reduced=UIAccessibilityIsReduceMotionEnabled();
-    UIView *style=block(scroll,box(RZInset,y,w,2*RZFormRow+(reduced?29:0)),PAPER,RZRadiusCard);
-    separator(style,RZSpaceL,RZFormRow);
+    UIView *style=block(scroll,box(RZInset,y,w,3*RZFormRow+(reduced?29:0)),PAPER,RZRadiusCard);
+    separator(style,RZSettingLead,RZFormRow);
     for(NSInteger i=0;i<2;i++){
         NSString *caption=i?@"动效":@"外观";
-        label(style,box(RZSpaceL,i*RZFormRow,56,RZFormRow),caption,RZTypeBody,RZMedium,INK,0);
+        settingsIcon(style,i*RZFormRow,i?@"sparkles":@"circle.lefthalf.filled");
+        label(style,box(RZSettingLead,i*RZFormRow,40,RZFormRow),caption,RZTypeBody,RZMedium,INK,0);
         UISegmentedControl *m=segments(i?@[@"标准",@"精简",@"关闭"]:@[@"自动",@"浅色",@"深色"],caption);
-        m.frame=box(77,i*RZFormRow+11,w-77-RZSpaceL,36);
+        m.frame=box(100,i*RZFormRow+(RZFormRow-36)*.5,w-100-RZSpaceL,36);
         m.selectedSegmentIndex=i?(NSInteger)preferredMotion:(NSInteger)[@[@"auto",@"light",@"dark"] indexOfObject:Book[@"theme"]];
         [m addTarget:self action:i?@selector(motionChanged:):@selector(appearance:) forControlEvents:changedEvent];
         [style addSubview:m];
     }
-    if(reduced)label(style,box(RZSpaceL,2*RZFormRow-4,w-2*RZSpaceL,23),@"系统已开启减弱动态效果，标准将按精简显示。",RZTypeCaption,RZRegular,MUTED,0);
+    if(reduced)label(style,box(RZSpaceL,2*RZFormRow,w-2*RZSpaceL,23),@"系统已开启减弱动态效果，标准将按精简显示。",RZTypeCaption,RZRegular,MUTED,0);
+    double colorY=H(style)-RZFormRow;
+    separator(style,RZSettingLead,colorY);
+    UIButton *colors=tap(style,box(0,colorY,w,RZFormRow),@"主题色与收支配色",self,@selector(toggleColors),0);
+    settingsIcon(colors,0,@"paintpalette.fill");
+    label(colors,box(RZSettingLead,0,w-RZSettingLead-72,RZFormRow),@"主题色与收支配色",RZTypeBody,RZMedium,INK,0);
+    block(colors,box(w-63,17,18,18),ORANGE,9).userInteractionEnabled=NO;
+    glyph(colors,box(w-40,4,30,RZAction),colorsExpanded?@"chevron.up":@"chevron.down",14,MUTED);
     y+=H(style)+RZSpaceM;
-    UIButton *colors=tap(scroll,box(RZInset,y,w,54),@"主题色与收支配色",self,@selector(toggleColors),0);
-    surfaceStyle(colors,RZRadiusItem);
-    label(colors,box(16,0,w-90,54),@"主题色与收支配色",16,.2,INK,0);
-    block(colors,box(w-65,18,18,18),ORANGE,9).userInteractionEnabled=NO;
-    glyph(colors,box(w-40,5,30,44),colorsExpanded?@"chevron.up":@"chevron.down",14,MUTED);
-    y+=68;
     if(colorsExpanded){
         label(scroll,box(23,y,w,25),@"主题色",16,.39,INK,0);y+=31;
         UIView *swatches=block(scroll,box(RZInset,y,w,59),PAPER,RZRadiusCard);
@@ -551,20 +551,24 @@ static char volumeObservation;
         }
         y+=87;
     }
+    y=[self soundPanel:y];
+    y=[self groupTitle:@"记账偏好" at:y];
     NSArray *options=@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振",@"启动时打开记一笔"];
+    NSArray *marks=@[@"square.grid.2x2.fill",@"eye.slash.fill",@"checkmark.circle.fill",@"waveform",@"plus.square.fill"];
     BOOL switchValues[]={!N(Book[@"fixedOrder"]),Hidden,saveFeedbackEnabled(),!N(Book[@"muteKeys"]),entryOnLaunch()};
-    UIView *toggles=block(scroll,box(RZInset,y,w,54*options.count+14),PAPER,RZRadiusCard);
+    UIView *toggles=block(scroll,box(RZInset,y,w,RZFormRow*options.count),PAPER,RZRadiusCard);
     for(int i=0;i<options.count;i++){
-       double ty=54*i+(i>=3?14:0);
-       if(i)separator(toggles,16,ty);
+       double ty=RZFormRow*i;
+       if(i)separator(toggles,RZSettingLead,ty);
        NSString *name=options[i];
-       label(toggles,box(16,ty+6,w-104,i==2?29:42),name,16,.19,INK,0);
-       if(i==2)label(toggles,box(16,141,w-98,25),@"账单摘要、存钱进度和触感",13,.06,MUTED,0);
-       UISwitch *sw=[UISwitch new];sw.frame=box(w-66,ty+(i==2?18:12),51,31);sw.tag=i;sw.accessibilityLabel=name;
+       settingsIcon(toggles,ty,marks[i]);
+       label(toggles,box(RZSettingLead,ty+(i==2?4:0),w-134,i==2?24:RZFormRow),name,RZTypeBody,RZMedium,INK,0);
+       if(i==2)label(toggles,box(RZSettingLead,ty+27,w-134,20),@"账单摘要、存钱进度和触感",RZTypeSmall,RZRegular,MUTED,0);
+       UISwitch *sw=[UISwitch new];sw.frame=box(w-67,ty+(RZFormRow-31)*.5,51,31);sw.tag=i;sw.accessibilityLabel=name;
        sw.on=switchValues[i];sw.onTintColor=ORANGE;
        [sw addTarget:self action:i==4?@selector(launchChanged:):@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
-    y=[self soundPanel:y+H(toggles)+14];
+    y+=H(toggles)+RZSpaceM;
     label(scroll,box(RZInset,y,w,26),@"默认保存在本机。换机或卸载前请先完整备份。",13,.09,MUTED,0);
     NSString *version=[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     label(scroll,box(RZInset,y+53,width-2*RZInset,24),F(@"%@  ·  %@",appDisplayName(),version),13,.14,MUTED,1);[self finish:y+95];

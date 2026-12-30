@@ -50,6 +50,12 @@
         else [self refreshQuote];
     });
 }
+// The pill is inset from its full-height button even during the FX transition.
+- (UIView *)toolPill:(UIButton *)button leading:(double)left trailing:(double)right{
+    UIView *pill=block(button,box(left,4,W(button)-left-right,36),PAPER,18);
+    pill.userInteractionEnabled=NO;
+    return pill;
+}
 - (void)drawCurrencyBar{
     [self drawCurrencyBarFrom:!EQ(unit,@"CNY")];
 }
@@ -61,25 +67,28 @@
     RZCaptureBar bar=captureBarLayout(w,foreign,capture);
     double left=bar.selector;
     UIButton *selector=tap(currencyBar,box(0,0,left,44),F(@"记账币种，%@",unit),self,@selector(changeUnit),0);
-    label(selector,box(0,0,54,44),unit,15,RZSemibold,ORANGE,1);
-    glyph(selector,box(53,0,18,44),@"chevron.down",11,ORANGE);
+    [self toolPill:selector leading:0 trailing:3];
+    fitChevron(label(selector,selector.bounds,unit,RZTypeNote,RZSemibold,ORANGE,1),
+               glyph(selector,selector.bounds,@"chevron.down",11,ORANGE));
     if(capture){
-        // Keep both actions in the same row. Their hit areas never shrink
-        // below 44 points, even while the quote is moving into place.
-        double full=(w-left)*.5,prior=captureBarLayout(w,wasForeign,YES).tool,span=bar.tool;
+        double prior=captureBarLayout(w,wasForeign,YES).tool,span=bar.tool;
         for(int i=0;i<2;i++){
             NSString *title=i?@"语音记账":readingScreenshot?@"识别中…":@"识别截图";
             UIButton *tool=tap(currencyBar,box(left+i*prior,0,prior,44),title,self,
                 i?@selector(voice):@selector(readScreenshot),0);
             tool.clipsToBounds=YES;
-            double inset=hi(9,(full-90)*.5);
-            UIImageView *icon=glyph(tool,box(wasForeign?7:inset,0,30,44),
-                i?@"mic.fill":@"text.viewfinder",17,ORANGE);
-            UILabel *toolTitle=label(tool,box(inset+30,0,full-inset-32,44),title,14,RZMedium,INK,0);
+            UIView *pill=[self toolPill:tool leading:3 trailing:i&&!wasForeign?0:3];
+            NSString *shortTitle=i?@"语音":readingScreenshot?@"识别中":@"识图";
+            double textW=shortTitle.length*RZTypeNote+2,groupW=24+textW;
+            double before=(prior-(wasForeign?20:groupW))*.5,after=(span-(foreign?20:groupW))*.5;
+            UIImageView *icon=glyph(tool,box(before,0,20,44),i?@"mic.fill":@"text.viewfinder",16,ORANGE);
+            UILabel *toolTitle=label(tool,box(before+24,0,textW,44),shortTitle,RZTypeNote,RZSemibold,INK,0);
             toolTitle.alpha=wasForeign?0:1;
             rzAnimate(animate?MotionSpec.settle:0,0,^{
                 tool.frame=box(left+i*span,0,span,44);
-                icon.frame=box(foreign?7:inset,0,30,44);
+                pill.frame=box(3,4,span-(i&&!foreign?3:6),36);
+                icon.frame=box(after,0,20,44);
+                toolTitle.frame=box(after+24,0,textW,44);
                 toolTitle.alpha=foreign?0:1;
             },nil);
         }
@@ -90,10 +99,11 @@
     }
     left=bar.rateX;
     UIButton *rate=tap(currencyBar,box(left,0,bar.rateWidth,44),@"修改或刷新汇率",self,@selector(rateOptions),0);
-    rateValue=label(rate,box(0,0,w-left-22,23),@"",15,RZSemibold,INK,2);
-    rateDetail=label(rate,box(0,21,w-left-22,21),@"",12,RZRegular,MUTED,2);
-    rateValue.minimumScaleFactor=.62;rateDetail.minimumScaleFactor=.68;
-    glyph(rate,box(w-left-20,0,20,44),@"pencil",14,ORANGE);
+    [self toolPill:rate leading:3 trailing:0];
+    rateValue=label(rate,box(12,4,W(rate)-38,19),@"",RZTypeCaption,RZSemibold,INK,2);
+    rateDetail=label(rate,box(12,23,W(rate)-38,16),@"",RZTypeMicro,RZRegular,MUTED,2);
+    rateValue.minimumScaleFactor=.48;rateDetail.minimumScaleFactor=.55;
+    glyph(rate,box(W(rate)-24,0,18,44),@"pencil",13,ORANGE);
     if(animate){rate.alpha=0;rzAnimate(MotionSpec.fade,.10,^{rate.alpha=1;},nil);}
 }
 - (void)showConversion{

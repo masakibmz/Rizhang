@@ -23,7 +23,24 @@ static RZHomeList homeListLayout(double height,double y,double bottom){
 
 // Header coordinates live in the controller, independent of contentOffset.
 enum { RZPageTop=66, RZTopCenter=33, RZActionStep=54,
-       RZReportHeading=RZPageTop, RZReportTools=50, RZSectionHeight=52, RZSectionRadius=RZRadiusCard };
+       RZReportHeading=RZPageTop, RZReportPeriod=44, RZRankHeight=76, RZReportSummary=76, RZSectionHeight=52, RZSectionRadius=RZRadiusCard };
+typedef struct {double reel,summaryY,summaryH,split,eyeX,listY;} RZBillLayout;
+static RZBillLayout billLayout(double width,double height,double top,double bottom){
+    double room=height-hi(bottom,80)-top-RZPageTop;
+    int compact=room<380;
+    double h=compact?58:64,gap=compact?6:10;
+    // A short calendar must still expose one complete scrollable week.
+    double reel=lo(256,hi(184,lo(width*.61,height*.295)));
+    reel=hi(148,lo(reel,room-h-2*gap-2-146));
+    double y=top+RZPageTop+reel+gap;
+    double eye=width-2*RZPageInset-RZAction-RZSpaceXS;
+    return (RZBillLayout){reel,y,h,(eye+RZSpaceXS)*.5,eye,y+h+gap+2};
+}
+typedef struct {double all,filter,span;} RZFilterLayout;
+static RZFilterLayout billFilterLayout(double width,int active){
+    double span=active?86:RZAction,x=width-RZPageInset-span;
+    return (RZFilterLayout){x-RZActionStep,x,span};
+}
 // The selection and its contents use the same row origin. Keep a clear
 // gutter on both sides of the time and amount, even on the smallest phone.
 enum { RZLineHeight=70, RZLineLimit=80, RZLineTextInset=23, RZMarkInset=10,
@@ -84,17 +101,19 @@ static RZHeaderLayout pageHeaderLayout(double width,double scrollY,double top,in
     double week=day&&room-today>=170?36:0;
     return (RZHeaderLayout){scrollY+top,room-week-today,week,today,actions};
 }
-typedef struct {double margin,next,chartX,chartWidth,scopeX,scopeWidth;int chartInHeader;} RZMonthTools;
+// Both selectors stay in the fixed title bar. The date travels with the plot.
+typedef struct {double chartX,chartWidth,scopeX,scopeWidth,nav,graphWidth,graphHeight,cardHeight;} RZMonthTools;
 static RZMonthTools monthTools(double w){
-    // Seven 44pt targets need two rows on the smallest phones. Use the
-    // free trailing space beside the date, keeping the graph at the same Y.
-    double margin=RZPageInset,room=w-2*margin;
-    int compact=room<7*RZAction+2*RZSpaceXS;
-    double gap=lo(10,hi(RZSpaceXS,(room-7*RZAction)*.25));
-    double segment=compact?2*RZAction:lo(110,(room-3*RZAction-2*gap)*.5);
-    double chartX=w-margin-segment;
-    double scopeX=compact?chartX:(margin+3*RZAction+chartX-segment)*.5;
-    return (RZMonthTools){margin,margin+2*RZAction,chartX,segment,scopeX,segment,compact};
+    double card=w-2*RZPageInset,segment=lo(108,floor((card-80)*.5));
+    double plotH=lo(300,w*.71);
+    return (RZMonthTools){w-RZPageInset-segment,segment,w-RZPageInset-2*segment-RZSpaceS,segment,
+                          card-3*RZAction-RZSpaceXS,card-2*RZSpaceS,plotH,RZReportPeriod+plotH+RZSpaceS};
+}
+typedef struct {double textX,name,priceX,price,percentX,track;} RZRankColumns;
+static RZRankColumns reportRankColumns(double row){
+    double text=52,right=row-18,price=lo(128,(right-text)*.55);
+    double percent=right-51;
+    return (RZRankColumns){text,right-price-text-6,right-price,price,percent,percent-text-8};
 }
 typedef struct {double title,x,amount;} RZDetailHeading;
 static RZDetailHeading reportHeading(double w,double title,double amount){
@@ -102,7 +121,6 @@ static RZDetailHeading reportHeading(double w,double title,double amount){
     double titleW=lo(title,hi(space*.39,space-10-amount));
     return (RZDetailHeading){titleW,RZPageInset+titleW+10,lo(amount,space-titleW-10)};
 }
-static double reportToolsY(double offset){return RZReportHeading+offset;}
 enum { RZCalendarBoth,RZCalendarOut,RZCalendarIn };
 typedef struct {double margin,nav,heading,detail,chooser;} RZCalendarTools;
 static RZCalendarTools calendarTools(double w){
@@ -129,7 +147,7 @@ static RZCalendarRows calendarRows(double viewport,double cell,long weeks,int bo
     double side=lo(23,lo((cell-4)*.5,amountY-number-1));
     return (RZCalendarRows){h,side,(number+amountY-side)*.5,amountY,line,number,scroll?h*weeks+4:viewport,scroll,0};
 }
-static double reportDetailsOffset(double start){return hi(0,start-RZReportHeading-RZReportTools-6);}
+static double reportDetailsOffset(double start){return hi(0,start-RZReportHeading-6);}
 
 // Decide once when the pan starts. Diagonal and vertical drags belong to
 // the scroll view, including when the finger starts on a coloured segment.

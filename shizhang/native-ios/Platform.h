@@ -669,6 +669,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (void)bringSubviewToFront:(UIView *)v;
 - (BOOL)endEditing:(BOOL)force;
 - (void)layoutIfNeeded;
+- (void)layoutSubviews;
 - (CGSize)sizeThatFits:(CGSize)size;
 - (CGPoint)convertPoint:(CGPoint)point toView:(UIView *)view;
 - (void)didMoveToWindow;

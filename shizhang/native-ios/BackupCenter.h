@@ -182,13 +182,13 @@ static __weak RZBackupSheet *backupPage;
     UIView *policy=block(scroll,box(RZInset,y,w,(days?2:1)*RZFormRow),PAPER,RZRadiusCard);
     label(policy,box(RZSpaceL,0,w-100,RZFormRow),@"定期备份",RZTypeBody,RZMedium,INK,0);
     UISwitch *toggle=[UISwitch new];toggle.on=days!=0;toggle.onTintColor=ORANGE;
-    toggle.frame=box(w-67,13,51,31);toggle.accessibilityLabel=@"定期备份";
+    toggle.frame=box(w-67,(RZFormRow-31)*.5,51,31);toggle.accessibilityLabel=@"定期备份";
     [toggle addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[policy addSubview:toggle];
     if(days){
         separator(policy,RZSpaceL,RZFormRow);
         label(policy,box(RZSpaceL,RZFormRow,65,RZFormRow),@"频率",RZTypeBody,RZMedium,INK,0);
         UISegmentedControl *mode=segments(@[@"每天",@"每周"],@"备份频率");
-        mode.frame=box(84,RZFormRow+11,w-100,36);mode.selectedSegmentIndex=days==7;
+        mode.frame=box(84,RZFormRow+(RZFormRow-36)*.5,w-100,36);mode.selectedSegmentIndex=days==7;
         [mode addTarget:self action:@selector(frequency:) forControlEvents:changedEvent];[policy addSubview:mode];
     }
     y+=H(policy)+RZSpaceS;

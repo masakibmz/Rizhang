@@ -68,9 +68,19 @@ static void pop(UIView *v){
     v.transform=transform(0,.965,0,1);
     rzAnimate(MotionSpec.settle,0,^{v.transform=transform(0,1,0,0);},nil);
 }
+// Some pushed forms size their cards only after filling in the rows.
+@interface RZPaperCard:UIView @end
+@implementation RZPaperCard
+- (void)layoutSubviews{
+    [super layoutSubviews];
+    self.layer.shadowPath=[UIBezierPath bezierPathWithRoundedRect:self.bounds cornerRadius:self.layer.cornerRadius].CGPath;
+}
+@end
 static UIView *block(UIView *host,CGRect frame,UIColor *bg,double radius){
-    UIView *v=[[UIView alloc]initWithFrame:frame];
-    if(bg==PAPER&&radius>=RZRadiusControl)surfaceStyle(v,radius);
+    BOOL card=bg==PAPER&&radius>=RZRadiusCard;
+    UIView *v=card?[[RZPaperCard alloc]initWithFrame:frame]:[[UIView alloc]initWithFrame:frame];
+    if(card)elevatedStyle(v,radius,RZCardShadow);
+    else if(bg==PAPER&&radius>=RZRadiusControl)surfaceStyle(v,radius);
     else{v.backgroundColor=bg;roundView(v,radius);}
     [host addSubview:v];return v;
 }
@@ -223,6 +233,16 @@ static void periodNavigator(UIView *host,double x,double y,NSString *reset,id ta
         if(i)[b setImage:symbol(i<0?@"chevron.left":@"chevron.right",15) forState:0];
         else{b.titleLabel.font=rzFont(15,RZMedium);[b setTitleColor:ORANGE forState:0];[b setTitle:reset forState:0];}
     }
+}
+static UIView *glassActions(UIView *host,double x,int count){
+    double span=(count-1)*RZActionStep+RZAction;
+    UIView *region=block(host,box(x,RZTopCenter-RZAction*.5,span,RZAction),CLEAR,0);
+    Class cls=NSClassFromString(@"UIGlassContainerEffect");
+    if(cls){
+        UIGlassContainerEffect *fx=[cls new];fx.spacing=9;
+        UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
+    }
+    return region;
 }
 static UIButton *glassButton(UIView *host,CGRect frame,NSString *icon,NSString *title,id target,SEL sel,BOOL prominent){
     RZPressButton *b=tap(host,frame,title,target,sel,0);b.pressStyle=RZPressKey;
@@ -389,8 +409,9 @@ static void selectDay(LedgerScreen *vc);
     if(!self)return nil;
     tab=index;
     layout=spec;
+    if(tab==RZReportTab||tab==RZWalletTab)layout.title=64;
     CGRect titleFrame=box(RZPageInset,RZTopCenter-24,layout.title,48);
-    if(tab!=RZWalletTab){
+    if(tab==RZDayTab||tab==RZCalendarHeader){
         picker=tap(self,titleFrame,@"",owner,@selector(pickDay),0);
         caret=glyph(picker,box(0,0,18,24),@"chevron.down",13,INK);
         if(layout.week)week=label(self,box(0,RZTopCenter-12,layout.week,24),weekday(date),RZTypeNote,RZMedium,MUTED,0);
@@ -427,12 +448,7 @@ static void selectDay(LedgerScreen *vc);
     titleClip=block(self,heading.bounds,CLEAR,0);titleClip.clipsToBounds=YES;
     [titleClip addSubview:heading];
     if(index!=RZDayTab&&index!=RZCalendarHeader)return self;
-    UIView *region=block(self,box(pageActionsX(width),RZTopCenter-RZAction*.5,RZActionStep+RZAction,RZAction),CLEAR,0);
-    Class cls=NSClassFromString(@"UIGlassContainerEffect");
-    if(cls){
-        UIGlassContainerEffect *fx=[cls new];fx.spacing=9;
-        UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
-    }
+    UIView *region=glassActions(self,pageActionsX(width),2);
     BOOL calendar=index==RZCalendarHeader;
     glassButton(region,box(0,0,RZAction,RZAction),calendar?@"list.bullet.rectangle":@"calendar",
                 calendar?@"按日查看":@"查看月历",owner,@selector(toggleCalendar),NO);

@@ -92,7 +92,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSArray *names;
     NSMutableArray *passes;
     UIView *overviewBar,*worth,*panel;
-    UIButton *fold,*footer;
+    UIButton *fold,*footer,*addAccount;
     NSString *opened,*added,*focused,*walletDate;
     BOOL expanded,settling,hasFooter;
     double firstY,cardH,scrollY;
@@ -216,21 +216,20 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 - (void)overview:(RZWalletOverview)layout{
     RZNetWorth value=netWorth();
-    NSMutableArray *included=[NSMutableArray new];
     NSInteger urgent=0;NSString *now=today();
     for(NSString *key in accounts()){
-        if(!excludedFromWorth(key))[included addObject:key];
         if(!creditType(accountKind(key)))continue;
         NSDictionary *bill=creditStatementOn(key,now);
         if(text(bill[@"due"]).length&&civilDay(bill[@"due"])-civilDay(now)<=3&&outstandingCredit(key,bill)>0)urgent++;
     }
-    RZWalletTotals totals=walletTotals(included);
     double w=W(worth),split=layout.divider,h=layout.summary-split,half=w*.5;
-    BOOL compact=layout.summary<166;
-    NSString *goal=savingGoals().count?F(@"存钱 %@",money(totalInGoals())):@"存钱";
+    NSInteger saved=totalInGoals();
+    NSString *goal=F(@"存钱 %@",money(saved));
     for(NSDictionary *plan in savingPlans())if([text(plan[@"reason"]) containsString:@"跳过"]){goal=@"存钱 · 计划有跳过";break;}
     double goalWidth=[goal sizeWithAttributes:@{NSFontAttributeName:rzFont(RZTypeNote,RZSemibold)}].width;
-    RZNetHeader header=walletNetHeader(w,layout,goalWidth);
+    NSString *alert=urgent&&value.missing?F(@"临期%ld · 待填%ld",(long)urgent,(long)value.missing):
+        urgent?F(@"临期 %ld",(long)urgent):value.missing?F(@"待填 %ld",(long)value.missing):@"";
+    RZNetHeader header=walletNetHeader(w,layout,goalWidth,(urgent>0)+(value.missing>0));
     double pad=header.pad,head=header.center-11;
     UIView *summary=block(worth,box(0,0,w,layout.summary),CLEAR,0);
     elevatedStyle(summary,RZRadiusCard,RZCardShadow);
@@ -238,33 +237,37 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSString *assets=value.known?money(value.assets):@"—",*debt=value.known?money(value.liabilities):@"—";
     label(summary,box(pad,head,46,22),@"净资产",RZTypeNote,RZMedium,MUTED,0);
     glyph(summary,box(pad+48,head,18,22),@"chart.xyaxis.line",14,ORANGE);
+    if(alert.length){
+        UIColor *ink=urgent?semantic(RZNegative):ORANGE;
+        UIView *warning=badgeSurface(summary,box(pad+74,header.center-10,header.alertW,20),ink);
+        label(warning,box(4,0,header.alertW-8,20),alert,RZTypeSmall,RZSemibold,ink,1);
+    }
     walletFigure(summary,box(pad,header.netY,w-2*pad,header.netH),net,
-        value.known?lo(compact?29:RZTypeHero,header.netH*.85):RZTypeAmount,value.known?INK:MUTED);
+        value.known?lo(RZTypeHero,header.netH*.82):RZTypeAmount,value.known?INK:MUTED);
     block(summary,box(pad,split,w-2*pad,RZStroke),hairlineColor(),0).userInteractionEnabled=NO;
     block(summary,box(half,split+14,RZStroke,h-28),hairlineColor(),0).userInteractionEnabled=NO;
-    double y=split+(h-(compact?63:73))*.5,column=half-pad-RZSpaceS;
-    NSString *balance=totals.balance.count>totals.balance.missing?F(@"可支配 %@",money(totals.balance.cents)):
-        F(@"计入 %ld 个账户",(long)value.known);
-    if(value.missing&&(urgent||totals.balance.count==totals.balance.missing))
-        balance=F(@"%ld 个账户待填写",(long)value.missing);
-    NSString *due=urgent?F(@"%ld 个账户临期或逾期",(long)urgent):
-        value.missing&&totals.balance.count>totals.balance.missing?F(@"%ld 个账户待填写",(long)value.missing):
-        value.excluded?F(@"%ld 个账户不计入",(long)value.excluded):F(@"%ld 个信用账户",totals.credit.count);
+    // Switch both columns together so long balances never shift just one baseline.
+    double column=half-2*pad;
+    NSDictionary *style=@{NSFontAttributeName:rzFont(RZTypeValue,RZBold)};
+    BOOL wrap=hi([assets sizeWithAttributes:style].width,[debt sizeWithAttributes:style].width)>column-46;
     for(int i=0;i<2;i++){
         double x=i*half+pad;
-        label(summary,box(x,y,column,20),i?@"总负债":@"总资产",RZTypeCaption,RZMedium,MUTED,0);
+        NSString *amount=i?debt:assets;
         UIColor *ink=i&&value.liabilities&&!Hidden?receiptTint(NO):value.known?INK:MUTED;
-        walletFigure(summary,box(x,y+20,column,compact?25:31),i?debt:assets,compact?RZTypeLead:RZTypeAmount,ink);
-        label(summary,box(x,y+(compact?45:53),column,18),i?due:balance,RZTypeSmall,RZRegular,i&&urgent?ORANGE:MUTED,0);
+        label(summary,box(x,split+(wrap?2:0),44,wrap?17:h),i?@"总负债":@"总资产",RZTypeCaption,RZMedium,MUTED,0);
+        amountLabel(summary,box(x+(wrap?0:46),split+(wrap?19:0),column-(wrap?0:46),wrap?22:h),
+                    amount,RZTypeValue,RZBold,ink,0);
     }
-    tap(summary,summary.bounds,F(@"净资产 %@，总资产 %@，总负债 %@，%@，%@，查看趋势",net,assets,debt,balance,due),self,@selector(worthChart),0);
+    tap(summary,summary.bounds,F(@"净资产 %@，总资产 %@，总负债 %@，%@，查看趋势",net,assets,debt,alert),self,@selector(worthChart),0);
     double span=header.stashW;
     RZPressButton *stash=tap(summary,box(header.stashX,0,span,RZAction),goal,self,@selector(goals),0);
     stash.pressStyle=RZPressKey;
     UIView *pill=block(stash,box(0,header.center-14,span,28),selectionTint(),14);
     pill.userInteractionEnabled=NO;
+    if(!Hidden&&goalWidth*.72>span-34&&[goal containsString:@"¥"])
+        goal=F(@"存钱 %@",worthTickLabel(saved,0,NO));
     UILabel *title=label(pill,box(11,0,span-34,28),goal,RZTypeNote,RZSemibold,ORANGE,1);
-    title.minimumScaleFactor=.68;
+    title.minimumScaleFactor=.55;
     glyph(pill,box(span-21,0,13,28),@"chevron.right",11,ORANGE);
 }
 - (void)worthChart{if(!held&&!settling&&!opened)openWorthTrend(self,nil);}
@@ -286,9 +289,14 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [self stopDeck];[trash removeFromSuperview];trash=nil;overTrash=NO;
     [edgeClock invalidate];edgeClock=nil;held=nil;settling=NO;
     [self showHeader:RZWalletTab title:@"钱包"];names=visibleWalletAccounts();passes=[NSMutableArray new];
-    // Keep privacy outside the summary's large trend target entirely.
-    glassButton(pageHeader,box(width-RZPageInset-RZAction,RZTopCenter-RZAction*.5,RZAction,RZAction),
-        Hidden?@"eye.slash":@"eye",Hidden?@"显示金额":@"隐藏金额",self,@selector(hide),NO);
+    BOOL canFold=names.count>=2;
+    UIView *actions=glassActions(pageHeader,pageActionsX(width)-(canFold?RZActionStep:0),canFold?3:2);
+    glassButton(actions,box(0,0,RZAction,RZAction),Hidden?@"eye.slash":@"eye",
+                Hidden?@"显示金额":@"隐藏金额",self,@selector(hide),NO);
+    fold=canFold?glassButton(actions,box(RZActionStep,0,RZAction,RZAction),@"square.grid.2x2",
+                             @"展开全部账户",self,@selector(toggleDeck),NO):nil;
+    addAccount=glassButton(actions,box((canFold?2:1)*RZActionStep,0,RZAction,RZAction),@"plus",
+                           @"新建账户",self,@selector(newAccount),NO);
     if(opened&&![names containsObject:opened])opened=nil;
     BOOL insert=added&&[names containsObject:added];
     if(insert){focused=added;opened=nil;scrollY=0;}
@@ -307,14 +315,11 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     overviewBar=block(nil,box(0,0,width,firstY),pageTint(),0);
     worth=block(overviewBar,box(RZInset,top+RZPageTop,w,firstY-top-RZPageTop),CLEAR,0);
     [self overview:layout];
-    double actionX=pageActionsX(width)-worth.frame.origin.x;
-    UIButton *manage=tap(worth,box(0,layout.actions,actionX-RZSpaceXS,RZAction),@"我的账户，管理显示、排序和默认账户",self,@selector(manageCards),0);
-    sectionTitle(manage,RZPageInset-worth.frame.origin.x,0,82,@"我的账户");
-    disclosure(manage,box(84,0,RZDisclosure,RZAction));
-    accountCount=label(manage,box(104,0,W(manage)-108,RZAction),@"",RZTypeCaption,RZMedium,MUTED,0);
-    fold=sectionIcon(worth,actionX,layout.actions,@"square.grid.2x2",@"展开全部账户",self,@selector(toggleDeck),0);
-    fold.hidden=names.count<2;
-    sectionIcon(worth,actionX+RZActionStep,layout.actions,@"plus",@"新建账户",self,@selector(newAccount),0);
+    UIButton *manage=tap(worth,box(0,layout.actions,w,RZAccountHeading),@"管理账户，显示、排序和默认账户",self,@selector(manageCards),0);
+    label(manage,box(2,0,67,RZAccountHeading),@"我的账户",RZTypeBody,RZSemibold,INK,0);
+    accountCount=label(manage,box(73,0,w-144,RZAccountHeading),@"",RZTypeNote,RZMedium,MUTED,0);
+    label(manage,box(w-58,0,40,RZAccountHeading),@"管理",RZTypeNote,RZSemibold,ORANGE,2);
+    glyph(manage,box(w-14,0,14,RZAccountHeading),@"chevron.right",11,ORANGE);
     panel=block(scroll,box(0,0,width,1),pageTint(),0);panel.hidden=YES;panel.alpha=0;
     pile=[[RZCardPlane alloc]initWithFrame:scroll.bounds];
     [scroll addSubview:pile];pile.clipsToBounds=NO;
@@ -406,13 +411,13 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
 }
 - (void)hide{
-    if(held||settling||turnStage||self.presentedViewController)return;
+    if(held||settling||turnStage||departing||self.presentedViewController)return;
     scrollY=scroll.contentOffset.y;
     if(!setAmountsHidden(!Hidden)){notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;}
     [self reload];showResult(Hidden?@"金额已隐藏":@"金额已显示");
 }
 - (void)newAccount{
-    if(held||settling||opened||self.presentedViewController)return;
+    if(held||settling||opened||turnStage||departing||self.presentedViewController)return;
     [saveConfirmation expire];feedback();
     RZAccount *editor=[RZAccount new];__weak LedgerWallet *weak=self;
     editor->prepareArrival=^(UIView *preview,UIView *sheet){
@@ -642,8 +647,8 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         [pile insertSubview:passes[walletWrap(front+1,stack.count)] belowSubview:passes[front]];
 }
 - (void)updateCount{
-    accountCount.text=expanded?F(@"%lu 个",names.count):F(@"%ld / %lu",front+1,names.count);
-    accountCount.hidden=names.count<2;
+    accountCount.text=F(@"· %lu 张",names.count);
+    accountCount.superview.accessibilityLabel=F(@"我的账户，%lu 张，管理账户",names.count);
 }
 - (void)stopDeck{
     [deckClock invalidate];deckClock=nil;deckMoving=NO;landingPending=NO;
@@ -730,7 +735,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     placeScroll(scroll,targetOffset);
     double shiftY=scroll.contentOffset.y-oldY;
     footer.frame=box(RZInset,end+5,width-2*RZInset,46);
-    [fold setImage:symbol(deck?@"rectangle.stack":@"square.grid.2x2",18) forState:0];
+    fold.hidden=addAccount.hidden=on;
+    UIButtonConfiguration *config=fold.configuration;
+    config.image=symbol(deck?@"rectangle.stack":@"square.grid.2x2",18);
+    fold.configuration=config;
     fold.accessibilityLabel=deck?@"收起为叠卡":F(@"展开全部 %lu 个账户",names.count);
     if(!on&&!deck)[self orderStack];
     if(on)panel.hidden=NO;
@@ -761,7 +769,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
 }
 - (void)toggleDeck{
-    if(held||settling||opened||names.count<2)return;
+    if(held||settling||opened||turnStage||departing||names.count<2)return;
     expanded=!expanded;
     scrollY=expanded?walletGridOffset(grid,front,height,bottom):0;
     [self arrange:YES];feedback();
@@ -1079,7 +1087,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
 }
 - (void)liftCard:(RZPass *)b at:(CGPoint)point{
-    if(held||settling||opened||self.presentedViewController)return;
+    if(held||settling||opened||turnStage||departing||self.presentedViewController)return;
     [self stopDeck];dragFolded=!expanded||names.count<2;
     held=b;destination=dragFolded?walletRank(stack,b.tag,front):b.tag;
     finger=grip=lastFinger=point;

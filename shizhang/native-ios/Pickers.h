@@ -294,7 +294,7 @@ static void chooseBank(UIViewController *,NSString *,Choice);
     valueRow(group,box(0,0,w,row),@"总额度",creditLimit?money(N(creditLimit)):@"未设置",left,self,@selector(changeBill:),3);
     label(group,box(left,row,80,row),@"账期方式",RZTypeBody,RZMedium,INK,0);
     UISegmentedControl *mode=segments(@[@"自动",@"手动"],@"账期方式");
-    mode.frame=box(104,row+11,w-104-left,36);mode.selectedSegmentIndex=autoBilling?0:1;
+    mode.frame=box(104,row+(row-36)*.5,w-104-left,36);mode.selectedSegmentIndex=autoBilling?0:1;
     [mode addTarget:self action:@selector(changeMode:) forControlEvents:changedEvent];[group addSubview:mode];
     NSString *day=N(bill[@"day"])?F(@"每月 %ld 日",N(bill[@"day"])):@"未设置";
     NSString *due=autoBilling?(N(bill[@"dueDay"])?F(@"每月 %ld 日",N(bill[@"dueDay"])):@"未设置"):
@@ -787,25 +787,25 @@ static void wrapTrendCaption(UILabel *caption){
  UIView *body=cell.contentView;empty(body);NSString *s=filtered[p.row];double w=W(tv);
  if(currencyList){
     BOOL current=EQ(chosen,s);
-    UIButton *unit=tap(body,box(0,0,w,58),F(@"%@，%@%@",s,currencyName(s),current?@"，已选中":@""),self,@selector(useCurrency:),p.row);
-    label(unit,box(17,0,53,58),s,16,.49,current?ORANGE:INK,0);
-    cell->nameLabel=label(unit,box(81,0,w-123,58),currencyName(s),16,.18,current?ORANGE:INK,0);
-    if(current)cell->check=selectionMark(unit,box(w-40,13,26,32));
-    if(p.row+1<filtered.count)separator(unit,81,57.5);
+    UIButton *unit=tap(body,box(0,0,w,RZFormRow),F(@"%@，%@%@",s,currencyName(s),current?@"，已选中":@""),self,@selector(useCurrency:),p.row);
+    label(unit,box(17,0,53,RZFormRow),s,16,.49,current?ORANGE:INK,0);
+    cell->nameLabel=label(unit,box(81,0,w-123,RZFormRow),currencyName(s),16,.18,current?ORANGE:INK,0);
+    if(current)cell->check=selectionMark(unit,box(w-40,10,26,32));
+    if(p.row+1<filtered.count)separator(unit,81,RZFormRow-RZStroke);
     return cell;
  }
  UIView *b;
  if(categoryKind){
-    b=block(body,box(0,0,w,58),CLEAR,0);b.clipsToBounds=YES;
+    b=block(body,box(0,0,w,RZFormRow),CLEAR,0);b.clipsToBounds=YES;
     cell.accessibilityLabel=[self display:s];
- }else b=tap(body,box(0,0,w,58),s,self,@selector(use:),p.row);
+ }else b=tap(body,box(0,0,w,RZFormRow),s,self,@selector(use:),p.row);
  NSString *badge=account?badgeName(s):s.length?s:parent;
- if([s hasPrefix:@"＋"])glyph(b,box(14,10,32,38),@"plus",19,ORANGE);else tile(b,14,12,34,badge);
+ if([s hasPrefix:@"＋"])glyph(b,box(14,7,32,38),@"plus",19,ORANGE);else tile(b,14,9,34,badge);
  BOOL checked=EQ(chosen,s);
  NSString *title=[self display:s];
- cell->nameLabel=label(b,box(60,10,w-97-(account?99:0),38),title,16,.22,checked||[s hasPrefix:@"＋"]?ORANGE:INK,0);
- if(checked)cell->check=selectionMark(b,box(w-32,14,24,30));
- if(account&&![s hasPrefix:@"＋"]&&!EQ(s,@"不指定账户")&&!EQ(s,@"最近使用"))amountLabel(b,box(w-148,10,110,38),paymentText(s),14,.25,MUTED,2);
+ cell->nameLabel=label(b,box(60,7,w-97-(account?99:0),38),title,16,.22,checked||[s hasPrefix:@"＋"]?ORANGE:INK,0);
+ if(checked)cell->check=selectionMark(b,box(w-32,11,24,30));
+ if(account&&![s hasPrefix:@"＋"]&&!EQ(s,@"不指定账户")&&!EQ(s,@"最近使用"))amountLabel(b,box(w-148,7,110,38),paymentText(s),14,.25,MUTED,2);
  if(categoryKind&&s.length&&![s hasPrefix:@"＋"]){
     cell->key=s;cell->rowWidth=w;cell->nameLabel.minimumScaleFactor=.86;
     BOOL fixed=defaultCategoryKey(categoryKind,parent,s);
@@ -816,7 +816,7 @@ static void wrapTrendCaption(UILabel *caption){
     for(int i=0;i<(fixed?1:2);i++){
         UIColor *tint=i?red:ORANGE;
         NSString *name=i?@"删除":@"改名";
-        UIButton *action=button(b,box(w,7,60,44),name,tint,15,self,@selector(rowButton:),i);
+        UIButton *action=button(b,box(w,4,60,44),name,tint,15,self,@selector(rowButton:),i);
         action.backgroundColor=alpha(tint,isNight()?.19:.11);roundView(action,RZRadiusControl);
         if(i)cell->deleteButton=action;else cell->editButton=action;
         [access addObject:[[UIAccessibilityCustomAction alloc]initWithName:name actionHandler:^BOOL(UIAccessibilityCustomAction *a){
@@ -826,7 +826,7 @@ static void wrapTrendCaption(UILabel *caption){
     cell.accessibilityCustomActions=access;
     [cell dragTo:0];
  }
- if(p.row+1<filtered.count)block(b,box(60,57.5,w-72,.5),hairlineColor(),0).userInteractionEnabled=NO;
+ if(p.row+1<filtered.count)block(b,box(60,RZFormRow-RZStroke,w-72,.5),hairlineColor(),0).userInteractionEnabled=NO;
  return cell;
 }
 - (void)searchBar:(UISearchBar *)bar textDidChange:(NSString *)q{

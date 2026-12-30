@@ -2,22 +2,19 @@
 #include "DesignTokens.h"
 #include "MotionSpec.h"
 typedef struct {double x,y,w,h,gap;} RZWalletGrid;
-// Reserve a compact summary and toolbar first. Any remaining space belongs
-// to the real cards, including on phones with a floating tab bar.
+enum { RZAccountHeading=36 };
 typedef struct {double summary,divider,actions,first;} RZWalletOverview;
 static RZWalletOverview walletOverview(double start,double height,double bottom){
-    double available=height-bottom-start-16;
-    double summary=hi(140,lo(204,available*.285));
-    double row=hi(56,lo(78,available*.105));
-    return (RZWalletOverview){summary,round(summary*.485),summary+(row-44)*.5,start+summary+row};
+    double summary=hi(128,lo(142,round((height-bottom-start)*.21)));
+    return (RZWalletOverview){summary,summary-44,summary,start+summary+RZAccountHeading};
 }
-typedef struct {double pad,center,stashX,stashW,netY,netH;} RZNetHeader;
-static RZNetHeader walletNetHeader(double width,RZWalletOverview layout,double textWidth){
-    int compact=layout.summary<166;
-    double pad=compact?RZSpaceM:RZInset,center=compact?19:24;
-    double span=lo(width-2*pad-92,hi(78,textWidth+43));
-    double netY=center+15;
-    return (RZNetHeader){pad,center,width-pad-span,span,netY,layout.divider-netY-2};
+typedef struct {double pad,center,stashX,stashW,netY,netH,alertW;} RZNetHeader;
+static RZNetHeader walletNetHeader(double width,RZWalletOverview layout,double textWidth,int alerts){
+    double pad=width<320?RZSpaceM:RZInset,center=23;
+    double reserve=alerts? (alerts>1?88:56):0;
+    double span=lo(width-2*pad-82-reserve,hi(78,textWidth+36));
+    double netY=39;
+    return (RZNetHeader){pad,center,width-pad-span,span,netY,layout.divider-netY-4,reserve};
 }
 // Match the savings row margins. More accounts add rows, never shrink cards.
 static RZWalletGrid walletGrid(double width,double first){
@@ -89,10 +86,9 @@ typedef struct {double dx,center,scale,pitch,yaw,roll,alpha,depth,face,lift;} RZ
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
     double width=h*1.605+2*RZInset,end=height-bottom-16,room=hi(0,end-top);
     double minH=width*.74/1.605;
-    // Keep the original front card size. Use the spare space above and
-    // below the deck for the additional named row before tightening gaps.
-    long peers=count<=1?0:count>2&&room-minH>=129?2:1;
-    double span=peers?lo(width*.858,hi(width*.74,(room-20-55*peers)*1.605)):width-2*RZInset;
+    // Let the front pass grow to the card margins before opening up the rear rows.
+    long peers=count<=1?0:count>2&&room-minH>=104?2:1;
+    double span=peers?lo(width-2*RZInset,hi(width*.74,(room-20-55*peers)*1.605)):width-2*RZInset;
     double cardHeight=span/1.605;
     double band=peers?hi(42,lo(width*.166,(room-cardHeight-20)/peers)):0;
     double inset=hi(9,lo(peers==2?24:42,(room-cardHeight-peers*band)*.32));
@@ -102,8 +98,10 @@ static RZWalletStack walletStack(double top,double h,double height,double bottom
     if(count>=4&&room-cardHeight>=3*minimum+4){
         peers=3;
         double extra=room-cardHeight;
-        band=hi(minimum,lo(58,extra*.29));
+        band=hi(minimum,lo(74,extra*.29));
         inset=lo(22,(extra-3*band)*.42);
+    }
+    if(peers){
         tilt=walletClamp((band-27)/37);
         double available=(band-.043*cardHeight*.5)/scale;
         heading=lo(26,hi(11.5,available*.49));

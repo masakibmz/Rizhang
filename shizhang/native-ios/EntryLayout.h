@@ -2,29 +2,32 @@
 #include "DesignTokens.h"
 // All dimensions are UIKit points. The navigation bar and bottom safe area
 // have already been deducted from the available height.
+enum { RZEntryToolbar=44 };
 typedef struct {
-    double pad,w,head,gap,meta,keyGap,keyH,grid,keysY,end;
+    double pad,w,head,toolGap,gap,meta,keyGap,keyH,grid,keysY,end;
 } RZEntryLayout;
-static RZEntryLayout entryLayout(double width,double available){
+static RZEntryLayout entryLayoutWithTools(double width,double available,int transfer){
     RZEntryLayout s={0};
-    s.pad=RZInset;
-    s.w=width-2*s.pad;
-    s.head=lo(70,hi(46,round(available*.081)));
-    s.meta=lo(44,hi(36,round(available*.057)));
-    s.gap=lo(9,hi(5,round(available*.010)));
-    s.keyGap=lo(7,hi(4,round(available*.0085)));
-    double frame=s.head+2*(s.meta+s.gap)+3*s.keyGap;
-    // Reserve half for categories whenever the minimum key hit area permits.
-    s.keyH=lo(57,hi(available<540?42:44,floor((available*.5-frame)*.5)*.5));
-    s.grid=hi(160,available-frame-4*s.keyH);
-    s.keysY=s.head+s.grid+2*(s.meta+s.gap);
-    s.end=s.keysY+4*s.keyH+3*s.keyGap;
+    s.pad=RZInset;s.w=width-2*s.pad;
+    // Allocate the first 44 extra points to the third category row.
+    // Larger phones share the remainder between the readout, gutters and keys.
+    double spare=hi(0,available-512);
+    s.head=44+lo(26,round(spare*.095));
+    s.toolGap=2+lo(7,round(spare*.05));
+    s.meta=36+lo(10,round(spare*.055));
+    s.gap=5+lo(7,round(spare*.04));
+    s.keyGap=4+lo(4,round(spare*.018));
+    s.keyH=42+lo(16,floor(spare*.065));
+    double frame=s.head+RZEntryToolbar+s.toolGap+2*(s.meta+s.gap);
+    double keys=4*s.keyH+3*s.keyGap;
+    s.grid=hi(transfer?160:116,available-frame-keys);
+    s.keysY=frame+s.grid;s.end=s.keysY+keys;
     return s;
 }
-enum { RZEntryToolbar=44 };
 typedef struct {double selector,tool,rateX,rateWidth;} RZCaptureBar;
 static RZCaptureBar captureBarLayout(double width,int foreign,int capture){
-    double selector=74,tool=capture?(foreign?RZEntryToolbar:(width-selector)*.5):0;
+    double selector=lo(90,74+(width-288)*.15);
+    double tool=capture?(foreign?RZEntryToolbar:(width-selector)*.5):0;
     double x=selector+2*tool;
     return (RZCaptureBar){selector,tool,x,foreign?width-x:0};
 }
@@ -59,17 +62,6 @@ static RZEntryBadges entryBadges(double width,double flagText,double tagText){
     double flag=flagText>0?lo(hi(0,room-(tagText>0?48:0)),hi(52,flagText+16)):0;
     double tags=tagText>0?lo(room-flag,hi(48,tagText+16)):0;
     return (RZEntryBadges){hi(1,width-101-flag-tags),flag,tags};
-}
-static RZEntryLayout entryLayoutWithTools(double width,double available,int transfer){
-    RZEntryLayout s=entryLayout(width,available-RZEntryToolbar);
-    s.keysY+=RZEntryToolbar;s.end+=RZEntryToolbar;
-    // A two-row category grid keeps the full keyboard reachable on small
-    // screens. Transfer panels retain their own minimum arrow clearance.
-    if(!transfer&&s.end>available){
-        double trim=lo(s.grid-116,s.end-available);
-        s.grid-=trim;s.keysY-=trim;s.end-=trim;
-    }
-    return s;
 }
 typedef struct {
     long cols,rows,visible;

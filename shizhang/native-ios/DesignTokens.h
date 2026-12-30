@@ -7,7 +7,7 @@ enum {
     RZSpaceXS=4, RZSpaceS=8, RZSpaceM=12, RZSpaceL=16, RZInset=16, RZPageInset=16, RZSpaceXL=24,
     RZRadiusBadge=7, RZRadiusIcon=10, RZRadiusControl=14, RZRadiusItem=17,
     RZRadiusCard=22, RZRadiusSheet=28,
-    RZAction=44, RZFormRow=58, RZRecordRow=69, RZDisclosure=13, RZBadgeHeight=18,
+    RZAction=44, RZFormRow=52, RZRecordRow=69, RZDisclosure=13, RZBadgeHeight=18,
     RZEmptyHeight=148, RZHalfSheet=-1, RZTimeSheet=344, RZDateSheet=504, RZCalendarSheet=552
 };
 static const double RZStroke=.5,RZSelectionDay=.09,RZSelectionNight=.17;
@@ -27,8 +27,8 @@ typedef enum {
 } RZSemanticColor;
 typedef struct {unsigned day,night;} RZColorPair;
 static const RZColorPair rzPalette[RZColorCount]={
-    [RZCanvas]={0xf5f7fb,0x11151d}, [RZCard]={0xffffff,0x202735},
-    [RZSheet]={0xeff2f7,0x161c26}, [RZFloating]={0xffffff,0x272f3e},
+    [RZCanvas]={0xf4f5f8,0x101216}, [RZCard]={0xffffff,0x1e2128},
+    [RZSheet]={0xf2f3f7,0x15181e}, [RZFloating]={0xffffff,0x292d35},
     [RZText]={0x182033,0xeff3fa}, [RZSecondary]={0x566176,0xb4c1d4},
     [RZRule]={0x33425b,0xd1dcf0}, [RZInverse]={0xffffff,0xf5f8ff},
     [RZScrim]={0x0f1729,0x080d17},
@@ -39,7 +39,7 @@ static const RZColorPair rzPalette[RZColorCount]={
 static const unsigned accents[]={0x1c50cf,0x7040c5,0xad306b,0xb93038,0x984403,0x0f7048,0x006c79,0x434755};
 static const unsigned nights[]={0x98b9ff,0xc0a5ff,0xff9bc4,0xff9895,0xffbd7a,0x70e0b8,0x78dee5,0xc2c8d4};
 typedef struct {double blur,dy,day,night;} RZShadow;
-static const RZShadow RZCardShadow={12,4,.055,.16},RZOverlayShadow={18,7,.15,.27};
+static const RZShadow RZCardShadow={9,3,.042,.13},RZOverlayShadow={18,7,.15,.27};
 static const RZShadow RZKeyShadow={1.6,1.2,.085,.20};
 
 #if defined(__OBJC__) && !defined(GNUSTEP)
@@ -89,7 +89,7 @@ static UIColor *pageTint(void){
     double r=0,g=0,b=0,a=1,x=0,y=0,z=0;
     [ORANGE getRed:&r green:&g blue:&b alpha:&a];
     [rgb(dark?rzPalette[RZCanvas].night:rzPalette[RZCanvas].day) getRed:&x green:&y blue:&z alpha:&a];
-    double mix=dark?.018:.026;
+    double mix=dark?.012:.010;
     return [UIColor colorWithRed:x+(r-x)*mix green:y+(g-y)*mix blue:z+(b-z)*mix alpha:1];
 }
 // The tabular variant only changes numerals, including those in mixed text.
@@ -107,7 +107,7 @@ static void roundedShadow(UIView *v,double radius,double blur,double dy,double o
 }
 static void surfaceStyle(UIView *v,double radius){
     v.backgroundColor=PAPER;roundView(v,radius);
-    v.layer.borderColor=hairlineColor().CGColor;v.layer.borderWidth=RZStroke;
+    v.layer.borderColor=alpha(semantic(RZRule),isNight()?.10:.050).CGColor;v.layer.borderWidth=RZStroke;
 }
 static void elevatedStyle(UIView *v,double radius,RZShadow shadow){
     surfaceStyle(v,radius);

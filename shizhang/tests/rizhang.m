@@ -67,6 +67,40 @@ static int checkSearchSnapshot(void){
     puts("Search PASS: immutable snapshot, aliases, pending, transfer, amounts, empty query and changed preferences");
     return 0;
 }
+// The four tab summaries read the same ledger, even with a hidden card,
+// a single day and a second month. No presentation should change the rows.
+static int checkTabSummaries(void){
+    Book=blankBook();Hidden=NO;clearLedgerCaches();
+    TEST(configureAccount(@"现金",@{@"type":@3},@"500"));
+    TEST(configureAccount(@"备用",@{@"type":@1},@"200"));
+    TEST(setWalletFlag(@"备用",@"hiddenCards",YES));
+    NSString *date=@"2026-01-10 10:00:00";
+    for(NSArray *spec in @[@[@"支出",@1200,@"餐饮",date],@[@"收入",@6800,@"工资",date],
+                           @[@"支出",@500,@"交通",@"2026-01-11 12:00:00"],
+                           @[@"支出",@900,@"其他",@"2026-02-10 08:00:00"]]){
+        NSMutableDictionary *r=newRow();
+        r[@"type"]=spec[0];r[@"amount"]=spec[1];r[@"category"]=spec[2];r[@"date"]=spec[3];r[@"from"]=@"现金";
+        TEST(saveRow(r,NO));
+    }
+    NSDictionary *snapshot=Book;
+    NSArray *day=rowsFor(@"2026-01-10"),*month=rowsFor(@"2026-01");
+    TEST(day.count==2&&month.count==3&&ROWS.count==4&&N(catalog()[@"count"])==4);
+    TEST(sum(day,nil).in==6800&&sum(day,nil).out==1200);
+    TEST(![visibleWalletAccounts() containsObject:@"备用"]&&netWorth().net==74200);
+    for(int i=0;i<2;i++){
+        NSDictionary *m=reportData(month,i),*y=annualReport(@"2026-01",i);
+        TEST(N(m[@"income"])-N(m[@"expense"])==5100&&N(y[@"income"])-N(y[@"expense"])==4200);
+        TEST(N(m[@"net"])==(i?6800:1700)&&N(y[@"net"])==(i?6800:2600));
+        TEST(EQ([m[@"ranking"] firstObject],i?@"工资":@"餐饮"));
+        TEST(N(y[@"series"][@"01"])==N(m[@"net"]));
+    }
+    Hidden=YES;
+    TEST(EQ(money(netWorth().net),money(sum(day,nil).out))&&EQ(money(totalInGoals()),@"¥ ••••"));
+    TEST(Book==snapshot&&ROWS.count==4&&netWorth().net==74200);
+    Hidden=NO;Book=blankBook();clearLedgerCaches();
+    puts("Tabs PASS: day, month, year, ranking, book count, hidden wallet card, privacy and unchanged ledger");
+    return 0;
+}
 static int checkReportSearch(void){
     // A small December group used to vanish on changing selection when
     // there were eight or more categories. Keep every contributing group.
@@ -1177,6 +1211,7 @@ int main(int argc,char **argv){
   TEST(reportSlices(reportData(@[],NO)).count==0);
   puts("Report PASS: individual slices, palette, excluded entries, income and empty report");
   Demo=YES;Day=today();
+  TEST(checkTabSummaries()==0);
   TEST(checkBooks()==0);
   TEST(checkDisplaySoundDefaults()==0);
   TEST(checkExchangeRates()==0);

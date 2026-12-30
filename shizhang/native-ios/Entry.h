@@ -543,17 +543,17 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     [body removeFromSuperview];
     double w=layout.w,h=layout.grid;
     quickButtons=nil;allNames=quickNames=nil;
-    CGRect frame=box(layout.pad,top+layout.head+RZEntryToolbar,w,h);
+    CGRect frame=box(layout.pad,top+layout.head+RZEntryToolbar+layout.toolGap,w,h);
     if(moveRow(item)){
         RZTransferAccounts *accountsView=[[RZTransferAccounts alloc]initWithFrame:frame];
         accountsView.physical=savingsPhysical;
-        surfaceStyle(accountsView,lo(RZRadiusCard,w*.062));
+        elevatedStyle(accountsView,RZRadiusCard,RZCardShadow);
         [scroll addSubview:accountsView];body=accountsView;
         [accountsView configure:item upward:transferUpward target:self];
         [self showPaymentAmount];
         return;
     }
-    body=block(scroll,frame,PAPER,lo(RZRadiusCard,w*.062));
+    body=block(scroll,frame,PAPER,RZRadiusCard);
     if(EQ(item[@"type"],@"退款")&&text(item[@"ref"]).length){
         NSDictionary *parent=catalog()[@"byId"][item[@"ref"]];
         label(body,box(16,h*.5-40,w-32,26),parent?displayRowLabel(parent):@"原单不在当前账本",17,.36,INK,0);
@@ -638,7 +638,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     [self updateCaption];
     [self drawBody];
     double row=layout.meta;
-    meta=block(scroll,box(pad,top+h+RZEntryToolbar+layout.grid+layout.gap,w,row*2),PAPER,RZRadiusItem);
+    meta=block(scroll,box(pad,top+layout.keysY-layout.gap-2*row,w,row*2),PAPER,RZRadiusCard);
     tools=block(meta,box(0,0,w,row),CLEAR,0);
     [self updateTools];
     separator(meta,13,row);
