@@ -26,9 +26,9 @@ internal fun OperationResult(message: Banner, modifier: Modifier) {
     LaunchedEffect(message.id) {
         if (message.undo != null && enabled)
             view.pulse(Pulse.Save)
-        enter.animateTo(1f, tween(level.ms(Motion.tap)))
+        enter.animateTo(1f, level.spec(Motion.tap))
         delay(if (message.undo == null) 2600 else 5000)
-        enter.animateTo(0f, tween(level.ms(Motion.fade)))
+        enter.animateTo(0f, level.spec(Motion.fade))
         if (s.banner === message) s.banner = null
     }
     Row(
@@ -45,7 +45,11 @@ internal fun OperationResult(message: Banner, modifier: Modifier) {
             Column(Modifier.weight(1f)) {
                 val sign = if (b.hidden || value.move) "" else if (value.credit) "+" else "−"
                 FitLabel(b.label(value) + "  " + sign + money(value.amount, b.hidden), 16, pal.ink, Semi)
-                val result = if (message.text == "修改已保存") "已修改" else "已记" + value.type
+                val result = when {
+                message.text.startsWith("已取回") -> message.text
+                message.text == "修改已保存" -> "已修改"
+                else -> "已记" + value.type
+            }
                 T(result + " · " + value.accountText(b), 13, pal.muted)
             }
         } else {
@@ -54,14 +58,19 @@ internal fun OperationResult(message: Banner, modifier: Modifier) {
         }
         if (message.undo != null) {
             Space(10)
-            Box(Modifier.width(1.dp).height(25.dp).background(pal.line))
-            Box(Modifier.width(62.dp).height(48.dp).hit("撤销") {
+            Box(Modifier.width(Design.stroke).height(25.dp).background(pal.line))
+            val undoTitle = when (message.text) {
+                "已取回差额并记还款" -> "撤销还款和取回"
+                "已取回差额并记账" -> "撤销记账和取回"
+                else -> "撤销"
+            }
+            Box(Modifier.width(if (undoTitle == "撤销") 62.dp else 112.dp).height(48.dp).hit(undoTitle) {
                 if (s.banner === message && !s.busy) {
                     s.banner = null
                     message.undo.invoke()
                 }
             },contentAlignment=Alignment.Center) {
-                T("撤销", 15, pal.tint, Semi)
+                FitLabel(undoTitle, 15, pal.tint, Semi)
             }
         }
     }

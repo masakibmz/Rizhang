@@ -5,6 +5,7 @@ import androidx.core.graphics.scale
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -22,18 +23,29 @@ import kotlinx.coroutines.*
 
 internal enum class WalletDrop { Idle, Ready, Contact, Removing }
 
+internal fun dropColors(dark: Boolean, hot: Boolean) = when {
+    hot -> 0x94223b to 0xffffff
+    dark -> 0x3a1820 to 0xff9aa8
+    else -> 0xffdfe3 to 0x902138
+}
+
 @Composable
 internal fun WalletDropBar(mode: WalletDrop, modifier: Modifier) {
     val hot = mode != WalletDrop.Ready
-    val color by animateColorAsState(if(hot) rgb(0x94223b) else rgb(0xffdfe3),
-        tween(motion.ms(Motion.fade)),label="移出区域")
-    val ink = if(hot) Color.White else rgb(0x902138)
-    Row(modifier.fillMaxWidth().height(64.dp).shadow(10.dp,round(32))
-        .background(color,round(32)).semantics { liveRegion = LiveRegionMode.Polite },
+    val dark = pal.dark
+    val (background, text) = dropColors(dark, hot)
+    val color = key(dark) { animateColorAsState(rgb(background), motion.spec(Motion.fade), label="移出区域").value }
+    val ink = rgb(text)
+    Row(modifier.fillMaxWidth().height(64.dp).shadow(14.dp,round(32))
+        .background(color,round(32)).border(1.dp, rgb(dropColors(dark, false).second).copy(.4f), round(32))
+        .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.Center) {
-        Glyph("Trash2",23,ink)
-        Space(13)
-        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+        Box(Modifier.size(36.dp).graphicsLayer { scaleX = if (hot) 1.1f else 1f; scaleY = scaleX }
+            .background(ink.copy(if (hot) .2f else .14f), round(18)), contentAlignment = Alignment.Center) {
+            Glyph("Trash2", 19, ink)
+        }
+        Space(8)
+        Column(Modifier.width(148.dp), horizontalAlignment=Alignment.CenterHorizontally) {
             T(when(mode) {
                 WalletDrop.Contact -> "松开移出钱包"
                 WalletDrop.Removing -> "正在移出"
@@ -48,16 +60,13 @@ internal fun WalletDropBar(mode: WalletDrop, modifier: Modifier) {
     }
 }
 
-// The tray replaces the 66 dp navigation bar. CardDeck reserves 88 dp
-// above the system inset. Its local y for the top of the tray is room + 14.
-internal fun StackPose.touchesTray(width: Float, room: Float, mini: Boolean): Boolean {
-    val trayY = room + 46f
-    val halfLine = (width * .5f + 5 - 32).coerceAtLeast(0f)
-    val radius = min((if(mini) 16f else 22f) * (if(mini) 1f else scale),width*scale*.25f)
-    val rx = width*scale*.5f-radius
-    val ry = width*scale*.5f/PassRatio-radius
-    val c = cos(roll)
-    val s = sin(roll)
+// trayY is measured from the same bottom inset as the rendered capsule.
+internal fun StackPose.touchesTray(width: Float, room: Float, mini: Boolean, trayY: Float = room + 46f): Boolean {
+    val halfLine = (width * .5f + 2 - 32).coerceAtLeast(0f)
+    val radius = 22f
+    val rx = width * .5f - radius
+    val ry = width * .5f / PassRatio - radius
+    val matrix = CardProjection(this, width / PassRatio)
     // Test the projected rounded perimeter against the horizontal capsule.
     var previous = Offset.Zero
     for (n in 0..28) {
@@ -65,9 +74,7 @@ internal fun StackPose.touchesTray(width: Float, room: Float, mini: Boolean): Bo
         val theta = (quadrant+(n%7)/6f)*PI.toFloat()*.5f
         val x = (if(quadrant==0 || quadrant==3) rx else -rx)+radius*cos(theta)
         val h = (if(quadrant<2) ry else -ry)+radius*sin(theta)
-        val depth = 1+(x*sin(yaw)-h*sin(pitch)*cos(yaw))/(4.6f*width/PassRatio)
-        val point = Offset(dx+(x*cos(yaw)*c-h*cos(pitch)*s)/depth,
-            y-trayY+(x*cos(yaw)*s+h*cos(pitch)*c)/depth)
+        val point = matrix.project(x, h) + Offset(dx, y - trayY)
         if (point.y*point.y+max(0f,abs(point.x)-halfLine).pow(2)<=32.25f*32.25f) return true
         if (n>0) {
             val delta=point-previous
@@ -106,7 +113,15 @@ internal class WalletDust(
     val face: ImageBitmap, val colors: IntArray, val width: Float, val pose: StackPose,
     val oldNames: List<String>, val oldFront: Int, val oldScroll: Float,
 ) {
-    val grains=Array(colors.size) { WalletGrain(it,width) }
+    val buckets = Array(24) { mutableListOf<WalletGrain>() }
+    init {
+        for (i in colors.indices) {
+            if (colors[i] ushr 24 < 32) continue
+            val g = WalletGrain(i, width)
+            for (bucket in (g.start * 24).toInt()..min(23, ((g.start + g.life) * 24).toInt()))
+                buckets[bucket].add(g)
+        }
+    }
     var progress by mutableFloatStateOf(0f)
 }
 
@@ -155,7 +170,7 @@ internal fun WalletDustOverlay(dust: WalletDust) {
                         dstSize=IntSize((w*d).roundToInt(),(h*d).roundToInt()))
                 }
             }
-            for (g in dust.grains) {
+            for (g in dust.buckets[(t * 24).toInt().coerceIn(0, 23)]) {
                 val f=(t-g.start)/g.life
                 if(f<=0||f>=1)continue
                 val x=g.x+g.dx*f*(1-.24f*f)

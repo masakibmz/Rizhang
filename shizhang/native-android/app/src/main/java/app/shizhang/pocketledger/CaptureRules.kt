@@ -296,24 +296,8 @@ private fun suggestedDraft(
             it == top || b.raw.dict("categoryPrefs").dict("$type/$top").dict(it).flag("removed")
         }.orEmpty()
     }
-    val account =
-        b.accounts
-            .map { key ->
-                val names =
-                    listOf(
-                        key,
-                        b.accountName(key),
-                        b.wallet.dict(key).str("issuer"),
-                        if (key == "微信支付") "微信" else "",
-                    )
-                key to
-                    (names
-                        .filter { it.length >= 2 && method.contains(it) }
-                        .maxOfOrNull { it.length } ?: 0)
-            }
-            .maxByOrNull { it.second }
-            ?.takeIf { it.second > 0 }
-            ?.first ?: b.suggested(type, top, child)
+    val account = voicePayment(method, b, lib)?.key?.takeIf { it in b.accounts }
+        ?: b.suggested(type, top, child)
     return Bill(
         amount = cents,
         type = kind,
@@ -410,14 +394,16 @@ private fun voicePayment(text: String, b: Book, lib: JSONObject): VoicePayment? 
             "零钱通" to "微信支付",
             "零钱" to "微信支付",
             "余额宝" to "支付宝",
-            "招行" to "招商银行",
-            "建行" to "建设银行",
-            "工行" to "工商银行",
-            "农行" to "农业银行",
-            "中行" to "中国银行",
-            "交行" to "交通银行",
         )
-    for (bank in lib.strings("bankNames")) {
+    val catalog = BankCatalog(lib)
+    for (bank in catalog.names) {
+        for (alias in catalog.aliases.getValue(bank)) {
+            if (alias.length >= 4 || alias.endsWith("行") || text == alias ||
+                text.contains("用$alias") || text.contains("刷$alias") ||
+                text.contains(alias + "卡") || text.contains(alias + "信用卡") ||
+                text.contains(alias + "储蓄卡") || text.contains(alias + "借记卡"))
+                aliases[alias] = bank
+        }
         aliases[bank] = bank
         if (bank.endsWith("银行")) {
             val short = bank.removeSuffix("银行")
@@ -437,11 +423,12 @@ private fun voicePayment(text: String, b: Book, lib: JSONObject): VoicePayment? 
     val bank = aliases.getValue(name)
     val start = text.indexOf(name)
     val suffix =
-        Regex("^(?:储蓄卡|储存卡|借记卡|信用卡|贷记卡|卡)").find(text.drop(start + name.length))?.value.orEmpty()
+        Regex("^(?:储蓄卡|储存卡|借记卡|信用卡|贷记卡|存款|卡)").find(text.drop(start + name.length))?.value.orEmpty()
     val type =
         when (suffix) {
             "信用卡",
             "贷记卡" -> 2
+            "存款" -> 5
             "",
             "卡" -> null
             else -> 1
@@ -449,7 +436,9 @@ private fun voicePayment(text: String, b: Book, lib: JSONObject): VoicePayment? 
     val existing =
         b.accounts
             .filter { key ->
-                val labels = listOf(key, b.accountName(key), b.wallet.dict(key).str("issuer"))
+                val issuer = b.wallet.dict(key).str("issuer").ifBlank { key }
+                val matched = if (bankKind(b.accountType(key))) catalog.match(issuer) else null
+                val labels = listOf(key, b.accountName(key), issuer, matched.orEmpty())
                 (type == null || b.accountType(key) == type) &&
                     labels.any {
                         it == name || it == bank || it.startsWith(bank) || it.startsWith(name)

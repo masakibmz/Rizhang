@@ -279,7 +279,16 @@ data class LocalBook(val id: String, val name: String, val created: String) {
         )
 }
 
-class BookFiles(private val root: File) {
+private const val REMOVING = ".removing-"
+
+class BookFiles(
+    private val root: File,
+    private val clearPreferences: (String) -> Unit = {},
+    private val writeIndex: (File, ByteArray) -> Unit = ::writeAtomically,
+) {
+    var recoveryRequired = false
+        private set
+
     private fun file(id: String, name: String): File {
         require(id == "default" || isId(id))
         return File(File(root, id), name)
@@ -298,37 +307,106 @@ class BookFiles(private val root: File) {
     var current = Book(newBook())
         private set
 
+    private fun readIndex(f: File): Pair<List<LocalBook>, String> {
+        val obj = JSONObject(f.readText())
+        val list = obj.objects("books").map {
+            LocalBook(it.str("id"), it.str("name"), it.str("createdAt"))
+        }
+        val selected = obj.str("activeBookId")
+        require(list.map { it.id }.distinct().size == list.size &&
+            list.all { (it.id == "default" || isId(it.id)) && it.name.isNotBlank() } &&
+            list.any { it.id == selected } && list.any { it.id == "default" })
+        return list to selected
+    }
+
+    @Synchronized
     fun open(): Book {
         if (!index.exists() && !recovery.exists()) {
-            require(root.listFiles()?.none { isId(it.name) } != false) { "索引缺失，已暂停写入" }
+            require(root.listFiles()?.none { isId(it.name) || it.name.startsWith(REMOVING) } != false) {
+                "索引缺失，已暂停写入"
+            }
             if (!slot("default", 0).exists() && !slot("default", 1).exists())
                 writeAtomically(slot("default", 0), newBook().toString().toByteArray())
             publishIndex(listOf(LocalBook("default", "默认账本", now())), "default")
         }
-        val state =
-            listOf(index, recovery).firstNotNullOfOrNull { f ->
-                runCatching {
-                        val obj = JSONObject(f.readText())
-                        val list =
-                            obj.objects("books").map {
-                                LocalBook(it.str("id"), it.str("name"), it.str("createdAt"))
-                            }
-                        require(
-                            list.map { it.id }.distinct().size == list.size &&
-                                list.all {
-                                    (it.id == "default" || isId(it.id)) && it.name.isNotBlank()
-                                }
-                        )
-                        val selected = obj.str("activeBookId")
-                        require(list.any { it.id == selected } && list.any { it.id == "default" })
-                        list to selected
-                    }
-                    .getOrNull()
-            } ?: error("账本索引损坏，已停止写入。请勿卸载应用。")
+        val state = runCatching { readIndex(index) }.getOrElse {
+            val saved = runCatching { readIndex(recovery) }.getOrNull()
+                ?: error("账本索引损坏，已停止写入。请勿卸载应用。")
+            writeAtomically(index, recovery.readBytes())
+            saved
+        }
         books = state.first
         active = state.second
+        for (stage in checkNotNull(root.listFiles())) {
+            if (!stage.name.startsWith(REMOVING)) continue
+            val id = stage.name.removePrefix(REMOVING)
+            if (!isId(id) || !Files.isDirectory(stage.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue
+            val dir = File(root, id)
+            if (books.any { it.id == id }) {
+                check(!dir.exists()) { "账本目录冲突，已停止写入" }
+                writeAtomically(recovery, index.readBytes())
+                Files.move(stage.toPath(), dir.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } else {
+                // The primary index is the commit point. Retry interrupted cleanup.
+                runCatching { clearPreferences(id); unlinkStage(stage) }
+            }
+        }
         current = read(active)
+        recoveryRequired = false
         return current
+    }
+
+    // Never follow links out of the staged directory. Keep its name until
+    // the last child is gone so open() can resume an interrupted purge.
+    private fun unlinkStage(file: File) {
+        if (Files.isDirectory(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            checkNotNull(file.listFiles()).forEach(::unlinkStage)
+        Files.delete(file.toPath())
+    }
+
+    @Synchronized
+    fun deleteBook(id: String, expected: List<LocalBook>, expectedActive: String): Book {
+        check(!recoveryRequired && expected === books && active == expectedActive &&
+            readIndex(index) == (books to active)) { "账本列表已变化，请重新确认" }
+        require(isId(id) && books.size > 1 && books.any { it.id == id }) {
+            "不能删除默认账本或最后一本账本"
+        }
+        val remaining = books.filterNot { it.id == id }
+        val (nextId, loaded) = if (id != active) active to current else
+            remaining.firstNotNullOfOrNull { book ->
+                runCatching { book.id to read(book.id) }.getOrNull()
+            } ?: error("没有可正常读取的其他账本，原账本已保留")
+        val dir = File(root, id)
+        val stage = File(root, REMOVING + id)
+        check(Files.isDirectory(dir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            Files.notExists(stage.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "账本目录异常" }
+        val before = index.readBytes()
+        val after = indexBytes(remaining, nextId)
+        Files.move(dir.toPath(), stage.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        try {
+            writeIndex(recovery, after)
+            writeIndex(index, after)
+            check(recovery.readBytes().contentEquals(after) && index.readBytes().contentEquals(after))
+            clearPreferences(id)
+        } catch (failure: Exception) {
+            // Restore the authoritative copy before making the data visible again.
+            val primary = runCatching {
+                if (!index.exists() || !index.readBytes().contentEquals(before)) writeAtomically(index, before)
+            }
+            val mirror = runCatching { writeAtomically(recovery, before) }
+            val restored = runCatching {
+                primary.getOrThrow()
+                Files.move(stage.toPath(), dir.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            }
+            recoveryRequired = restored.isFailure || mirror.isFailure
+            throw IllegalStateException(if (recoveryRequired) "账本索引未恢复，已暂停写入。请重启日账检查。"
+                else "未删除账本，原账本已保留", failure)
+        }
+        books = remaining
+        active = nextId
+        current = loaded
+        runCatching { unlinkStage(stage) }
+        return loaded
     }
 
     private fun read(id: String): Book =
@@ -338,11 +416,11 @@ class BookFiles(private val root: File) {
             }
             .maxByOrNull { it.revision } ?: error("两份账本都无法读取，已停止写入。请勿卸载应用。")
 
+    private fun indexBytes(list: List<LocalBook>, id: String) =
+        json("activeBookId" to id, "books" to list.map { it.toJson() }.array()).toString().toByteArray()
+
     private fun publishIndex(list: List<LocalBook>, id: String) {
-        val bytes =
-            json("activeBookId" to id, "books" to list.map { it.toJson() }.array())
-                .toString()
-                .toByteArray()
+        val bytes = indexBytes(list, id)
         writeAtomically(index, bytes)
         runCatching { writeAtomically(recovery, bytes) }
         books = list
@@ -373,6 +451,26 @@ class BookFiles(private val root: File) {
             publishIndex(books.map { if (it.id == id) it.copy(name = s) else it }, active)
         }
         return current
+    }
+
+    // Stage new immutable JPEGs first. Only a successful slot publication
+    // makes their ids reachable from the ledger, together with every release.
+    internal fun publishEntry(raw: JSONObject, pictures: Map<String, ByteArray>): Book {
+        if (pictures.isEmpty()) return publish(raw)
+        val references = checkedBook(raw).photoIds()
+        val created = mutableListOf<File>()
+        try {
+            for ((id, bytes) in pictures) {
+                val target = photo(id)
+                require(id in references && !target.exists()) { "账单图片已变化，请重新选择" }
+                writeAtomically(target, checkedImage(bytes))
+                created += target
+            }
+            return publish(raw)
+        } catch (e: Exception) {
+            created.forEach { it.delete() }
+            throw e
+        }
     }
 
     fun publish(raw: JSONObject): Book {
@@ -470,7 +568,9 @@ class BookFiles(private val root: File) {
             ?.sortedByDescending { it.name }
             .orEmpty()
 
+    @Synchronized
     fun archive(book: Book, id: String) {
+        check(!recoveryRequired && books.any { it.id == id }) { "账本已变化" }
         val dir = file(id, "backups")
         val bytes = export(book, id)
         unpackBackup(bytes)

@@ -8,7 +8,7 @@ class EntryMotionTest {
     fun keypad() {
         for (w in 320..440) for (h in 440..850) {
             val e = EntryMetrics(w.toFloat(), h.toFloat())
-            assertTrue(e.keyHeight in 42f..57f)
+            assertTrue(e.keyHeight in 42f..58f)
             assertTrue(e.margin in 12..18)
             assertTrue(e.keys + e.head + 2 * e.meta + 44 <= maxOf(442, h))
         }

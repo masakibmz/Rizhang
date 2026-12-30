@@ -145,18 +145,23 @@ internal fun ReconcilePage(key: String) {
 }
 
 internal fun RzState.repay(key: String, cycle: Cycle?, amount: Long? = null) {
-    val payer = book.accounts.firstOrNull { it != key && !book.isCredit(it) }.orEmpty()
+    val payer =
+        book.defaultAccount.takeIf { it.isNotEmpty() && !book.isCredit(it) }
+            ?: book.accountRows[key]
+                .orEmpty()
+                .firstOrNull {
+                    it.type == "还款" &&
+                        it.to == key &&
+                        it.from in book.accounts &&
+                        !book.isCredit(it.from)
+                }
+                ?.from
+                .orEmpty()
     val n = amount ?: if (book.hidden) 0 else cycle?.remaining ?: 0L
     entry(
         Draft(
-            Bill(
-                type = "还款",
-                category = "",
-                from = payer,
-                to = key,
-                amount = n,
-                data = json("statementID" to cycle?.id),
-            )
+            Bill(type = "还款", category = "", from = payer, to = key, amount = n),
+            suggestion = cycle?.takeIf { n > 0 }?.let { PaymentSuggestion(key, it, n) },
         )
     )
 }
@@ -224,46 +229,153 @@ internal fun CreditPage(key: String, identifier: String? = null) {
     }
 }
 
+// CreditDue.h includes arrears but never the next statement, even if it
+// closes on today's due date. Link the repayment to the oldest unpaid cycle.
+internal fun Book.dueCycle(key: String, day: LocalDate): Cycle? {
+    val rule = wallet.dict(key).dict("statement")
+    val periods = cycles(key, day)
+    if (!rule.flag("automatic") && !rule.has("amount") && rule.str("due") == day.toString()) {
+        if (
+            accountRows[key].orEmpty().any {
+                it.type == "还款" && it.to == key && it.day == day.toString()
+            }
+        )
+            return null
+        return periods.firstOrNull { it.due == day }
+    }
+    val unpaid = periods.filter { it.remaining > 0 && it.due <= day }
+    val due = unpaid.firstOrNull { it.due == day } ?: return null
+    if (unpaid.size == 1) return due
+    return due.copy(
+        id = unpaid.first().id,
+        amount = unpaid.sumOf { it.amount },
+        paid = unpaid.sumOf { it.paid },
+    )
+}
+
 internal fun Book.dueNow(day: LocalDate): List<Pair<String, Cycle>> =
-    accounts
-        .filter { isCredit(it) }
-        .mapNotNull { k ->
-            val due = cycles(k, day)
-            val bill =
-                due.firstOrNull { it.due == day && it.remaining > 0L } ?: return@mapNotNull null
-            k to bill
+    accounts.filter(::isCredit).mapNotNull { key -> dueCycle(key, day)?.let { key to it } }
+
+private fun RzState.payToday(
+    page: Route,
+    base: Book,
+    key: String,
+    cycle: Cycle,
+    amount: Long,
+    payer: String,
+) {
+    val ticket = PaymentSuggestion(key, cycle, amount, dueToday = true)
+    val row = Bill(type = "还款", category = "", from = payer, to = key, amount = amount)
+    if (book !== base || runCatching { ticket.validate(base, row) }.isFailure) {
+        say("账期、还款金额或日期已变化，请重新核对")
+        return
+    }
+    val proposal = EntryProposal(base, row)
+    fun post(choices: Map<String, List<ReleaseSource>>) {
+        if (stack.lastOrNull() !== page) return
+        change(
+            if (choices.isEmpty()) "已记还款" else "已取回差额并记还款",
+            undoable = true,
+            receipt = row,
+            after = {
+                if (foreground) sounds.play(0, book)
+                val remaining = book.dueNow(LocalDate.now())
+                if (remaining.none { it.first != key }) showSavedDay(row)
+            },
+        ) {
+            ticket.validate(this, row)
+            proposal.post(this, row, choices)
         }
+    }
+    val info = row.accountText(base) + "\n还款 " + money(amount) + " · 仅记账，不实际扣款"
+    if (proposal.issues.isEmpty()) {
+        ask("确认已还款？", info, "确认记还款") { post(emptyMap()) }
+    } else confirmFunding(page, proposal, row, null, info, ::post)
+}
+
+internal fun Book.paymentStatus(key: String, amount: Long, mask: Boolean): String {
+    val actual = balance(key) ?: return "未填写余额"
+    val available = spendable(key) ?: return "未填写余额"
+    return when {
+        available >= amount -> "可支付 " + money(available, mask)
+        actual >= amount -> "可取回补足 " + money(amount - available, mask)
+        else -> "实际余额不足 " + money(actual, mask)
+    }
+}
 
 @Composable
 internal fun TodayCredit() {
     val b = bk
     val s = rz
-    val today = LocalDate.now()
-    val bills = remember(b, today) { b.dueNow(today) }
-    SheetPage("今日还款", "暂不还", { s.pop() }) {
-        if (bills.isEmpty()) Placeholder("今天没有待还账单", icon = "CircleCheck")
-        for ((key, bill) in bills) {
-            CardBox {
-                MoneyOption(b.accountName(key), money(bill.remaining, b.hidden), "CreditCard")
-                Line()
-                Option("查看还款记录", icon = "List") {
-                    val payments =
-                        b.accountRows[key].orEmpty().filter { it.type == "还款" && it.to == key }
-                    s.showList("还款记录", payments)
-                }
-                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CTA("修改金额", Modifier.weight(1f), secondary = true) {
-                        s.prompt("本次还款金额", numeric = true) { v ->
-                            val n = parseCents(v)
-                            if (n == null || n !in 1..bill.remaining) s.say("请核对本期剩余应还")
-                            else s.repay(key, bill, n)
-                        }
-                    }
-                    CTA("记还款", Modifier.weight(1f)) { s.repay(key, bill) }
+    val page = LocalRoute.current
+    val date = rememberPage("dueDate") { LocalDate.now() }
+    val bills = remember(b, date) { b.dueNow(date) }
+    var selected by rememberPage("selected") { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
+    val mask = b.hidden && !reveal
+    SheetPage(
+        "今日还款",
+        if (!b.hidden) "暂不还" else if (mask) "显示金额" else "隐藏金额",
+        { if (b.hidden) reveal = !reveal else s.pop() },
+    ) {
+        if (bills.isEmpty() || date != LocalDate.now()) {
+            Placeholder("请回钱包核对最新账单", icon = "CircleCheck")
+            return@SheetPage
+        }
+        val (key, bill) = bills.firstOrNull { it.first == selected } ?: bills.first()
+        var amount by remember(b, key) { mutableLongStateOf(bill.remaining) }
+        Section("今天有 ${bills.size} 个账户到还款日")
+        CardBox {
+            bills.forEachIndexed { i, (card, cycle) ->
+                if (i > 0) Line()
+                Option(
+                    b.accountName(card),
+                    if (cycle.amount == 0L) "待核对" else money(cycle.remaining, mask),
+                    "CreditCard",
+                    selected = card == key,
+                    monetary = true,
+                ) {
+                    selected = card
                 }
             }
-            Gap()
         }
-        Hint("仅记录已发生的还款，核对账户与金额后点完成。")
+        Gap(12)
+        CardBox {
+            MoneyOption("本次还款", if (amount == 0L) "填写金额" else money(amount, mask)) {
+                s.prompt(
+                    "本次还款金额",
+                    if (mask || amount == 0L) "" else decimal(amount),
+                    numeric = true,
+                ) { v ->
+                    val n = parseCents(v)
+                    if (s.book !== b || date != LocalDate.now()) s.say("账期或账本已变化，请重新核对")
+                    else if (
+                        n == null ||
+                            n !in 1..(bill.remaining.takeIf { bill.amount > 0 } ?: MAX_MONEY)
+                    )
+                        s.say("请核对本期剩余应还")
+                    else amount = n
+                }
+            }
+            val history = b.accountRows[key].orEmpty().filter { it.type == "还款" && it.to == key }
+            if (history.isNotEmpty()) {
+                Line()
+                Option("上次还款  " + history.first().day, "还款记录") { s.showList("还款记录", history) }
+            }
+        }
+        Section("选择付款账户")
+        val payers = b.accounts.filterNot(b::isCredit)
+        if (payers.isEmpty()) Hint("请先在钱包添加付款账户")
+        CardBox {
+            payers.forEachIndexed { i, payer ->
+                if (i > 0) Line()
+                MoneyOption(b.accountName(payer), b.paymentStatus(payer, amount, mask)) {
+                    if (mask) s.say("请先点右上角显示金额，核对后再还款")
+                    else if (amount == 0L) s.say("请先填写本次还款金额")
+                    else s.payToday(page, b, key, bill, amount, payer)
+                }
+            }
+        }
+        Hint("仅记录已发生的还款，不会发起银行扣款。")
     }
 }

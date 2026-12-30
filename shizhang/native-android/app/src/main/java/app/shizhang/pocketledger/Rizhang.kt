@@ -3,12 +3,9 @@ package app.shizhang.pocketledger
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Bundle
-import android.util.LruCache
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -43,7 +40,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         state.foreground = true
-        state.tick()
     }
 
     override fun onPause() {
@@ -59,34 +55,6 @@ internal fun launchRoute(url: String?, launcher: Boolean, entryOnLaunch: Boolean
         null -> if (launcher && entryOnLaunch) "entry" else null
         else -> null
     }
-
-class Artwork(private val context: Context) {
-    private val bitmaps =
-        object : LruCache<String, Bitmap>(26 * 1024 * 1024) {
-            override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
-        }
-
-    fun load(name: String): Bitmap? {
-        bitmaps.get(name)?.let {
-            return it
-        }
-        if (!name.matches(Regex("""(?:art|ui)/[\w-]+\.(?:png|jpg)"""))) return null
-        return runCatching { context.assets.open(name).use { BitmapFactory.decodeStream(it) } }
-            .getOrNull()
-            ?.also { bitmaps.put(name, it) }
-    }
-
-    fun fromFile(file: File): Bitmap? {
-        bitmaps.get(file.path)?.let {
-            return it
-        }
-        return BitmapFactory.decodeFile(file.path)?.also { bitmaps.put(file.path, it) }
-    }
-
-    fun clear() = bitmaps.evictAll()
-
-    fun cached(key: String) = bitmaps.get(key)
-}
 
 class Effects(private val context: Context) {
     private var pool: SoundPool? = null
@@ -166,12 +134,18 @@ data class Route(
     var deletedBill by mutableStateOf<Bill?>(null)
     var progress by mutableFloatStateOf(0f)
     var topY by mutableFloatStateOf(0f)
-    var side by mutableFloatStateOf(0f)
+    var pushed = false
+    var host: Route? = null
+    var horizontal by mutableStateOf(false)
+    var recordReturning by mutableStateOf(false)
+    var revision by mutableIntStateOf(0)
     var tracking by mutableStateOf(false)
     var expanded by mutableStateOf(false)
     var reversible = false
     var panelHeight = 1f
     var releaseSpeed = 0f
+    var excludedAt = -1L
+    var edgeAllowed = false
     var zoomed = false
     private val values = mutableMapOf<String, Any>()
 
@@ -184,7 +158,8 @@ val LocalRoute = staticCompositionLocalOf<Route> { error("Missing editor") }
 @Composable
 fun <T : Any> rememberPage(key: String, init: () -> T): T = LocalRoute.current.retain(key, init)
 
-data class Draft(val row: Bill = Bill(), val edit: Boolean = false, val source: String = "")
+data class Draft(val row: Bill = Bill(), val edit: Boolean = false, val source: String = "",
+    val repeating: Boolean = false, val suggestion: PaymentSuggestion? = null)
 
 data class Choice(
     val title: String,
@@ -194,6 +169,7 @@ data class Choice(
     val mark: (String) -> String = { "" },
     val amount: (String) -> String = { "" },
     val tiles: Boolean = false,
+    val enabled: (String) -> Boolean = { true },
     val pick: (String) -> Unit,
 )
 
@@ -219,7 +195,10 @@ data class ListFilter(
     val query: String = "",
     val parent: String = "",
     val income: Boolean = false,
-)
+    val include: ((Bill) -> Boolean)? = null,
+) {
+    fun contains(row: Bill) = include?.invoke(row) ?: (ids == null || row.id in ids)
+}
 
 data class Banner(
     val text: String, val undo: (() -> Unit)? = null, val id: String = uuid(),
@@ -227,16 +206,40 @@ data class Banner(
 )
 
 class RzState(val app: Application) {
-    val files = BookFiles(File(app.noBackupFilesDir, "Shizhang"))
+    val files = BookFiles(File(app.noBackupFilesDir, "Shizhang"), clearPreferences = { id ->
+        val local = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+        val transfer = app.getSharedPreferences("transfer", Context.MODE_PRIVATE)
+        val unit = local.getString("entryUnit:$id", null)
+        val sender = transfer.getString("sender.$id", null)
+        val cursor = if (transfer.contains("cursor.$id")) transfer.getLong("cursor.$id", -1) else null
+        try {
+            check(local.edit().remove("entryUnit:$id").commit())
+            check(transfer.edit().remove("cursor.$id").remove("sender.$id").commit())
+        } catch (e: Exception) {
+            local.edit().putString("entryUnit:$id", unit).commit()
+            val undo = transfer.edit().putString("sender.$id", sender)
+            if (cursor != null) undo.putLong("cursor.$id", cursor)
+            undo.commit()
+            throw e
+        }
+    })
     val art = Artwork(app)
     val sounds = Effects(app)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var library by mutableStateOf(JSONObject())
+    internal val banks by derivedStateOf { BankCatalog(library) }
     var book by mutableStateOf(Book(newBook()))
     var active by mutableStateOf("default")
-    var books by mutableStateOf<List<LocalBook>>(emptyList())
+    var books by mutableStateOf<List<LocalBook>>(emptyList(), referentialEqualityPolicy())
     var day by mutableStateOf(LocalDate.now())
-    var tab by mutableIntStateOf(0)
+    val navigation = NavigationStack()
+    val tab get() = navigation.tab
+    var calendar by mutableStateOf(false)
+    val ledgerMode get() = if (calendar) 1 else 0
+    fun selectTab(destination: RizhangTab) {
+        banner = null
+        if (!navigation.select(destination) && sheets.active.isEmpty()) entry()
+    }
     var loaded by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var readError by mutableStateOf<String?>(null)
@@ -253,11 +256,12 @@ class RzState(val app: Application) {
     internal var drop by mutableStateOf(WalletDrop.Idle)
     internal var removal by mutableStateOf<WalletDust?>(null)
     var pendingRoute by mutableStateOf("")
-    val sheets = SheetStack()
-    val stack
-        get() = sheets.active
+    val sheets get() = navigation.sheets
+    val stack get() = navigation.active
 
     private val appearance = app.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+
+    internal val calendarDisplay = CalendarDisplay(appearance)
 
     var entryOnLaunch by mutableStateOf(appearance.getBoolean("entryOnLaunch", true))
         private set
@@ -305,7 +309,6 @@ class RzState(val app: Application) {
                 library = result.first
                 publish(result.second)
                 loaded = true
-                tick()
             } catch (e: Exception) {
                 readError = e.message ?: "账本暂时无法打开。请勿卸载应用。"
             }
@@ -321,16 +324,17 @@ class RzState(val app: Application) {
     fun open(name: String, key: String = "", item: Any? = null) {
         if (!busy) {
             banner = null
-            sheets.push(Route(name, key, item))
+            navigation.open(Route(name, key, item))
         }
     }
 
     fun pop() {
-        if (!busy) sheets.pop()
+        if (!busy) navigation.pop()
     }
 
     fun closeAll() {
         sheets.closeAll()
+        navigation.current.reset()
     }
 
     fun choose(choice: Choice) = open("choice", item = choice)
@@ -386,7 +390,7 @@ class RzState(val app: Application) {
     }
 
     fun <T> runJob(job: () -> T, done: (T) -> Unit) {
-        if (busy) return
+        if (busy || readError != null) return
         busy = true
         scope.launch {
             try {
@@ -395,6 +399,7 @@ class RzState(val app: Application) {
                 done(result)
             } catch (e: Exception) {
                 busy = false
+                if (files.recoveryRequired) readError = e.message
                 error(e)
             }
         }
@@ -406,6 +411,7 @@ class RzState(val app: Application) {
         undoable: Boolean = false,
         receipt: Bill? = null,
         removedCard: String? = null,
+        pictures: Map<String, ByteArray> = emptyMap(),
         after: () -> Unit = {},
         transform: Book.() -> JSONObject,
     ) {
@@ -413,7 +419,7 @@ class RzState(val app: Application) {
         val dateBefore = day
         runJob({
             check(files.current === prior) { "账本已变化，请重新操作" }
-            files.publish(prior.transform())
+            files.publishEntry(prior.transform(), pictures)
         }) { published ->
             publish(published)
             if (back) pop()
@@ -438,13 +444,7 @@ class RzState(val app: Application) {
                                     ) undo@{
                                         if (prior.removed != published.removed)
                                             return@undo restoreWalletRemoval(prior, published)
-                                        val clocks =
-                                            updatedRows(
-                                                    prior.rows.map { it.data },
-                                                    prior.trash.map { it.data },
-                                                )
-                                                .dict("syncVersions")
-                                        prior.raw.patched("syncVersions" to clocks)
+                                        undoPosting(prior, published)
                                     }
                             }),
                         receipt = receipt,
@@ -460,49 +460,101 @@ class RzState(val app: Application) {
 
     fun setHidden() = patch("maskAmounts" to !book.hidden, message = if (book.hidden) "金额已显示" else "金额已隐藏")
 
-    fun save(item: Bill, edit: Boolean) {
-        change(
-            if (edit) "修改已保存" else "已记一笔",
-            undoable = true,
-            receipt = item,
-            after = {
-                if (!edit && item.ref.isBlank() && !item.move)
-                    appearance.edit { putString("entryUnit:$active", item.currency) }
-                closeAll()
-                tab = 0
-                day = LocalDate.parse(item.day)
-                tickets.filter = "全部"
-                tickets.dayId = item.id
-                if (!edit && foreground) sounds.play(0, book)
-            },
-        ) {
-            post(item, edit)
+    internal fun save(page: Route, form: EntryForm, swap: () -> Unit) {
+        val item = form.prepare(book)
+        val ticket = form.suggestion
+        if (ticket != null) try {
+            ticket.validate(book, item)
+        } catch (e: IllegalArgumentException) {
+            form.clearSuggestion()
+            throw e
         }
+        val edit = form.draft.edit
+        val proposal = EntryProposal(book, item, edit)
+        if (proposal.unchanged) {
+            navigation.finishEntry(page, item, edit, false, book)
+            return
+        }
+        confirmFunding(page, proposal, item, swap) { choices ->
+            val current = form.prepare(book)
+            val repeating = form.repeating
+            change(
+                when {
+                    choices.isNotEmpty() && current.type == "还款" -> "已取回差额并记还款"
+                    choices.isNotEmpty() -> "已取回差额并记账"
+                    edit -> "修改已保存"
+                    else -> "已记一笔"
+                },
+                undoable = true, receipt = current, pictures = form.pictures.toMap(),
+                after = {
+                    if (!edit && current.ref.isBlank() && !current.move)
+                        appearance.edit { putString("entryUnit:$active", current.currency) }
+                    if (!navigation.finishEntry(page, current, edit, repeating, book)) {
+                        showSavedDay(current)
+                    }
+                    if (!edit && foreground) sounds.play(0, book)
+                },
+            ) {
+                ticket?.validate(this, current)
+                proposal.post(this, current, choices)
+            }
+        }
+    }
+
+    internal fun showSavedDay(item: Bill) {
+        sheets.closeAll()
+        navigation.select(RizhangTab.Ledger)
+        navigation.current.reset()
+        calendar = false
+        day = LocalDate.parse(item.day)
+        tickets.filter = "全部"
+        tickets.dayId = item.id
     }
 
     fun switchBook(id: String?, name: String? = null) {
         runJob({
             if (name == null) files.switch(requireNotNull(id)) else files.nameBook(id, name)
-        }) { next ->
-            val switched = files.active != active
-            publish(next)
-            if (switched) {
-                newCard = ""
-                arrival = null
-                removal = null
-                drop = WalletDrop.Idle
-                closeAll()
-                sheets.reset()
-                tab = 0
-                day = LocalDate.now()
-                tickets = TicketSelection()
-                tabSession++
-                art.clear()
-                sounds.stop()
-                tick()
-            }
-            say(if (switched) "已切换到「$bookTitle」" else "名称已更新")
+        }) { acceptBook(it, false) }
+    }
+
+    fun confirmDeletion(info: LocalBook) {
+        val expected = books
+        val selected = active
+        if (info !in expected || !isId(info.id) || expected.size < 2) return
+        val change = if (info.id == selected) "删除后将切换到其他账本。\n" else ""
+        ask("删除账本「${info.name}」？",
+            change + "此账本在本机的流水、账户、照片、备份和偏好将永久删除，无法恢复。已导出的文件和云端数据不受影响。",
+            "永久删除", true) {
+            if (archiving) say("请等待备份完成后再删除")
+            else runJob({ files.deleteBook(info.id, expected, selected) }) { acceptBook(it, true) }
         }
+    }
+
+    private fun acceptBook(next: Book, deleted: Boolean) {
+        val switched = files.active != active
+        publish(next)
+        if (switched) {
+            newCard = ""
+            arrival = null
+            removal = null
+            drop = WalletDrop.Idle
+            banner = null
+            dueNotice = ""
+            pendingRoute = ""
+            navigation.reset()
+            calendar = false
+            day = LocalDate.now()
+            tickets = TicketSelection()
+            tabSession++
+            art.clear()
+            sounds.stop()
+            tick()
+        }
+        say(when {
+            switched -> (if (deleted) "账本已删除，" else "") + "已切换到「$bookTitle」"
+            deleted -> "账本已删除"
+            else -> "名称已更新"
+        })
     }
 
     private var dueNotice = ""
@@ -579,8 +631,8 @@ class RzState(val app: Application) {
         runJob({ files.restore(backup) }) {
             publish(it)
             closeAll()
-            sheets.reset()
-            tab = 0
+            navigation.reset()
+            calendar = false
             day = LocalDate.now()
             tickets = TicketSelection()
             tabSession++

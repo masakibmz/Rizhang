@@ -71,7 +71,9 @@ fun Book.savedPair(source: String, target: String) =
         .filter { it.reserve != 0L && it.sourceKey == source && it.targetKey == target }
         .sumOf { it.reserve }
 
-fun Book.checkFunds(prior: Bill?, next: Bill?) {
+fun Book.checkFunds(prior: Bill?, next: Bill?) = checkFunds(prior, next, emptyMap())
+
+private fun Book.checkFunds(prior: Bill?, next: Bill?, released: Map<String, Long>) {
     if (next != null && next.reserve != 0L) {
         require(
             next.fee == 0L &&
@@ -102,12 +104,15 @@ fun Book.checkFunds(prior: Bill?, next: Bill?) {
                 (if (prior?.targetKey == key) prior.reserve else 0L)
         require((earmarked[key] ?: 0L) + incoming >= 0) { "请先核对关联的存款取回记录" }
         if (delta < 0 && current != null && !isCredit(key)) {
-            require(current + delta >= 0) { "「${accountName(key)}」可支配余额不足，请核对实际余额或换个账户" }
+            require(current + delta + (released[key] ?: 0) >= 0) { "「${accountName(key)}」可支配余额不足，请核对实际余额或换个账户" }
         }
     }
 }
 
-fun Book.post(item: Bill, editing: Boolean = false): JSONObject {
+fun Book.post(item: Bill, editing: Boolean = false): JSONObject =
+    postWithReleases(item, editing, Releases())
+
+private fun Book.postWithReleases(item: Bill, editing: Boolean, releases: Releases): JSONObject {
     val prior = byId[item.id]
     require((prior != null) == editing && trash.none { it.id == item.id }) { "账单已变化，请重新打开" }
     require(item.amount in 1..MAX_MONEY && item.fee <= item.amount + item.coupon) { "请核对金额和手续费" }
@@ -126,7 +131,7 @@ fun Book.post(item: Bill, editing: Boolean = false): JSONObject {
     val returns = refunded(item.id)
     require(returns == 0L || (item.type == "支出" && item.amount >= returns)) { "已有退款，请先核对原支出" }
     require(!unavailable(item.from) && !unavailable(item.to)) { "所选账户已删除" }
-    checkFunds(prior, item)
+    checkFunds(prior, item, releases.amounts)
     val row =
         item
             .toJson()
@@ -139,12 +144,126 @@ fun Book.post(item: Bill, editing: Boolean = false): JSONObject {
             )
     row.put("statementID", paymentLink(item, prior))
     if (item.type != "转账" || item.reserve == 0L) row.remove("savingsFlow")
-    val next = updatedRows(listOf(row) + rows.filterNot { it.id == item.id }.map { it.data })
+    val next = updatedRows(listOf(row) + releases.transfers + rows.filterNot { it.id == item.id }.map { it.data })
+    if (releases.events.isNotEmpty()) {
+        next.put("savingJournal", (releases.events + journal).sortedByDescending { it.str("date") }.array())
+        val changes = releases.events.groupBy { it.str("goal") }.mapValues { (_, v) -> v.sumOf { it.long("delta") } }
+        next.put("savingPlans", plans.map { plan ->
+            val id = plan.str("goal")
+            val target = goals.find { it.str("id") == id }?.long("target") ?: 0
+            if (plan.flag("enabled") && target > 0 && goalSaved(id) + (changes[id] ?: 0L) >= target)
+                plan.patched("enabled" to false, "reason" to "目标已达成")
+            else plan
+        }.array())
+    }
     val creditKey = if (item.move) item.to else if (item.credit) item.from else ""
     if (creditKey.isNotEmpty() && !isCredit(creditKey) && !balances.has(creditKey)) {
         next.put("balances", balances.patched(creditKey to -(flows[creditKey] ?: 0L)))
     }
     return next
+}
+
+internal data class ReleaseSource(val goal: Boolean, val id: String, val name: String, val amount: Long)
+
+internal data class Shortfall(
+    val key: String, val need: Long, val actual: Long?, val payable: Long?,
+    val sources: List<ReleaseSource>,
+) {
+    val deficit get() = if (actual != null && actual >= need && payable != null) need - payable else 0L
+    val canRelease get() = deficit > 0 && sources.sumOf { it.amount } >= deficit
+}
+
+private fun Book.releaseSources(key: String, prior: Bill?, item: Bill) = buildList {
+    if (key !in accounts || isCredit(key) || accountType(key) == 5) return@buildList
+    val totals = journal.filter { it.str("account") == key }.groupBy { it.str("goal") }
+    for (spec in goals.distinctBy { it.str("id") }) {
+        val id = spec.str("id")
+        val amount = totals[id].orEmpty().sumOf { it.long("delta") }
+        if (amount > 0) add(ReleaseSource(true, id, spec.str("name"), amount))
+    }
+    val deposits = rows.filter { it.reserve != 0L && it.sourceKey == key }
+        .groupBy { it.targetKey }.mapValues { (_, list) -> list.sumOf { it.reserve } }
+    for (target in accounts.filter { accountType(it) == 5 }) {
+        val saved = deposits[target] ?: continue
+        fun pair(bill: Bill?) =
+            if (bill?.sourceKey == key && bill.targetKey == target) bill.reserve else 0L
+        val amount = minOf(saved, saved - pair(prior) + pair(item))
+        if (amount > 0) add(ReleaseSource(false, target, accountName(target), amount))
+    }
+}
+
+internal fun Book.shortfalls(item: Bill): List<Shortfall> {
+    val prior = byId[item.id]
+    return listOfNotNull(item.from, item.to, prior?.from, prior?.to).distinct().mapNotNull { key ->
+        if (key.isBlank() || isCredit(key)) return@mapNotNull null
+        val need = (prior?.spendableFlow(key) ?: 0L) - item.spendableFlow(key)
+        val payable = spendable(key)
+        if (need <= 0 || payable != null && payable >= need) return@mapNotNull null
+        val actual = balance(key)
+        Shortfall(key, need, actual, payable,
+            if (actual != null && actual >= need) releaseSources(key, prior, item) else emptyList())
+    }
+}
+
+private class Releases {
+    val amounts = mutableMapOf<String, Long>()
+    val transfers = mutableListOf<JSONObject>()
+    val events = mutableListOf<JSONObject>()
+}
+
+// A proposal is tied to one immutable book and the exact reviewed draft.
+// Recompute every cap and the automatic order before staging any photos.
+internal class EntryProposal(val base: Book, item: Bill, val editing: Boolean = false) {
+    private val prior = base.byId[item.id]
+    private val photosOnly = editing && prior != null && item.reserve == prior.reserve &&
+        item.copy(data = prior.data, photos = prior.photos) == prior
+    val unchanged = photosOnly && prior?.photos == item.photos
+    val issues = base.shortfalls(item)
+    private val reviewed = item.toJson().toString()
+
+    fun post(book: Book, current: Bill, choices: Map<String, List<ReleaseSource>>): JSONObject {
+        require(book === base && reviewed == current.toJson().toString()) { "账本或金额已变化，请重新核对" }
+        val fresh = book.shortfalls(current)
+        require(fresh == issues && choices.keys == fresh.map { it.key }.toSet()) { "留存已变化，请重新核对" }
+        if (photosOnly) {
+            // Preserve the exact import, account-use order and existing statement links.
+            return book.updatedRows(book.rows.map {
+                if (it.id != current.id || unchanged) it.data
+                else it.data.patched("receiptPhotos" to current.photos.takeIf { ids -> ids.isNotEmpty() }?.array())
+            })
+        }
+        val releases = Releases()
+        val date = now()
+        for (issue in fresh) {
+            val key = issue.key
+            val selected = choices.getValue(key)
+            require(issue.canRelease && (selected == issue.sources ||
+                selected.size == 1 && selected.single() in issue.sources)) { "取回来源已变化，请重新核对" }
+            var rest = issue.deficit
+            for (source in selected) {
+                val n = minOf(rest, source.amount)
+                require(n in 1..MAX_MONEY) { "取回金额超出范围" }
+                if (source.goal) {
+                    releases.events += json("id" to uuid(), "goal" to source.id, "account" to key,
+                        "delta" to -n, "date" to date, "plan" to "", "reason" to "")
+                } else {
+                    releases.transfers += Bill(type = "转账", category = "", from = source.id, to = key,
+                        date = date, amount = n, data = json("savingsFlow" to -1)).toJson()
+                }
+                rest -= n
+                if (rest == 0L) break
+            }
+            require(rest == 0L) { "该来源不足以补满差额" }
+            releases.amounts[key] = issue.deficit
+        }
+        return book.postWithReleases(current, editing, releases)
+    }
+}
+
+internal fun Book.undoPosting(prior: Book, published: Book): JSONObject {
+    require(this === published) { "账本已变化，未撤销" }
+    val clocks = updatedRows(prior.rows.map { it.data }, prior.trash.map { it.data }).dict("syncVersions")
+    return prior.raw.patched("syncVersions" to clocks)
 }
 
 fun Book.moveToTrash(id: String, at: String = now()): JSONObject {

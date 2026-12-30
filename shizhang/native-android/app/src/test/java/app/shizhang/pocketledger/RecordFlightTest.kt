@@ -16,8 +16,8 @@ class RecordFlightTest {
                 Rect(36f, 484f, 604f, 529f),
             )) {
             val ratio = recordScale(start, goal, 2)
-            val origin = recordOrigin(start, goal, 2, ratio)
-            assertEquals(start.right, origin.x + goal.width * ratio / 2, .001f)
+            val origin = elementCenter(start.center, goal.center, 0f, 2, 2f)
+            assertEquals(start.center, origin)
             assertEquals(start.height, goal.height * ratio, .001f)
             var y = origin.y
             for (step in 0..100) {
@@ -42,7 +42,7 @@ class RecordFlightTest {
             val ratio = recordScale(source, end, index)
             assertTrue(end.width * ratio <= source.width + .001f)
             assertTrue(end.height * ratio <= source.height + .001f)
-            val at = recordOrigin(source, end, index, ratio)
+            val at = elementCenter(source.center, end.center, 0f, index, 3f)
             assertEquals(source.center, at)
             assertEquals(end.center.y, elementCenter(at, end.center, 1f, index, 3f).y, .001f)
             assertEquals(source.center.y, elementCenter(at, end.center, 0f, index, 3f).y, .001f)

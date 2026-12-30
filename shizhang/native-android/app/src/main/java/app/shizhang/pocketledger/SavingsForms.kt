@@ -64,6 +64,10 @@ internal fun Book.moveSavings(
     val direction = if (spec.take) -1 else 1
     if (deposit.isNotBlank())
         require(deposit in accounts && accountType(deposit) == 5) { "存款账户已变更" }
+    if (spec.goal.isNotEmpty()) require(date.take(10) <= today()) { "请选择今天或更早日期" }
+    for ((source, amount) in parts) {
+        require(amount <= savingsLimit(spec, source, parts)) { if (spec.take) "超出可取回金额" else "超出可存入金额" }
+    }
     var next = this
     for ((source, n) in parts) {
         require(source in accounts && !isCredit(source) && accountType(source) != 5) { "请核对来源账户" }
@@ -96,50 +100,64 @@ internal fun SavingsPage(spec: SavingMove) {
     val title = if (spec.take) "取回" else "存入"
     val parts = rememberPage("parts") { mutableStateMapOf<String, Long>() }
     var stamp by rememberPage("stamp") { mutableStateOf(now()) }
-    var physical by rememberPage("physical") { mutableStateOf(false) }
+    var physical by rememberPage("physical") {
+        mutableStateOf(spec.physical || spec.take && spec.deposit.isNotEmpty() && (b.earmarked[spec.deposit] ?: 0L) <= 0L)
+    }
+    var reveal by rememberPage("reveal") { mutableStateOf(false) }
+    val masked = b.hidden && !reveal
     val total = parts.values.sum()
-    val sources =
-        remember(b, spec, physical) {
-            b.accounts
-                .filter { !b.isCredit(it) && b.accountType(it) != 5 }
-                .associateWith { key ->
-                    when {
-                        !spec.take -> b.spendable(key) ?: 0L
-                        spec.goal.isNotBlank() ->
-                            b.journal
-                                .filter { it.str("account") == key && it.str("goal") == spec.goal }
-                                .sumOf { it.long("delta") }
-                        physical -> b.spendable(spec.deposit) ?: 0L
-                        else -> b.savedPair(key, spec.deposit)
-                    }
-                }
-                .filterValues { !spec.take || it > 0 }
-        }
+    val operation = spec.copy(physical = physical)
+    val sources = remember(b, operation) {
+        b.accounts.filter { !b.isCredit(it) && b.accountType(it) != 5 }
+            .associateWith { b.savingsLimit(operation, it, emptyMap()) }
+            .filterValues { !spec.take || physical || it > 0 }
+    }
+    val balance = if (spec.goal.isNotEmpty()) b.goalSaved(spec.goal) else b.funds(spec.deposit) ?: 0L
+    val palette = pal
     fun confirm() {
         val amounts = parts.toMap()
         val date = stamp
-        val operation = spec.copy(physical = physical)
+        if (amounts.isEmpty() || s.busy) return
         s.change(
             if (spec.take) "已取回" else "已存入",
             back = true,
             undoable = true,
-            after = { if (!spec.take) s.sounds.play(1, s.book) },
+            after = {
+                val owner = s.stack.lastOrNull()
+                val key = spec.goal.ifEmpty { spec.deposit }
+                if (owner != null && owner.key == key && owner.name in listOf("goal", "accountInfo")) {
+                    val final = if (spec.goal.isNotEmpty()) s.book.goalSaved(key) else s.book.funds(key) ?: 0L
+                    owner.savingsChange().value = SavingsChange(balance, final, palette)
+                }
+                if (!spec.take) s.sounds.play(1, s.book)
+            },
         ) {
             moveSavings(operation, amounts, date)
         }
     }
-    SheetPage(title, "记账", { confirm() }) {
+    SheetPage(title + if (spec.goal.isEmpty()) "存款" else if (spec.take) "" else "目标",
+        "记账", if (total > 0) ({ confirm() }) else null) {
         CardBox {
-            Column(Modifier.padding(16.dp)) {
-                T(
-                    if (spec.goal.isEmpty()) b.accountName(spec.deposit)
-                    else b.goals.firstOrNull { it.str("id") == spec.goal }?.str("name") ?: title,
-                    17,
-                    pal.ink,
-                    Bold,
-                )
-                Gap()
-                Amount(total, 32)
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (spec.goal.isEmpty()) Tile(s.badge(spec.deposit), 30) else Glyph("Target", 22, pal.tint)
+                    Space(10)
+                    FitLabel(if (spec.goal.isEmpty()) b.accountName(spec.deposit)
+                        else b.goals.firstOrNull { it.str("id") == spec.goal }?.str("name") ?: title,
+                        17, pal.ink, Bold, Modifier.weight(1f))
+                    if (b.hidden) IconTap(if (masked) "EyeOff" else "Eye",
+                        if (masked) "临时显示本页金额" else "隐藏本页金额", ink = pal.tint) { reveal = !reveal }
+                }
+                Row(Modifier.height(58.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        T("本次$title", 13, pal.muted)
+                        Amount(total, 21, pal.tint, hidden = masked)
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                        T("记账后存款", 13, pal.muted)
+                        Amount(balance + if (spec.take) -total else total, 19, hidden = masked)
+                    }
+                }
             }
             Line()
             Option("日期", stamp.take(10), "Calendar") {
@@ -161,12 +179,18 @@ internal fun SavingsPage(spec: SavingMove) {
                 Modifier.fillMaxWidth(),
             ) {
                 if (physical != (it == 1)) {
-                    parts.clear()
+                    if (spec.take) parts.clear()
                     physical = it == 1
                 }
             }
         }
-        Section(if (spec.take) "取回来源" else "选择来源及金额")
+        val fill = spec.take && !physical && sources.isNotEmpty()
+        Section(if (spec.take) "取回账户" else "从哪些账户存入", if (fill) "全部取回" else "") {
+            if (fill) {
+                parts.clear()
+                parts.putAll(sources.filterValues { it in 1..MAX_MONEY })
+            }
+        }
         if (sources.isEmpty())
             Placeholder("没有可用来源", icon = "Wallet", action = "新建账户") { s.open("account") }
         else
@@ -174,30 +198,20 @@ internal fun SavingsPage(spec: SavingMove) {
                 for ((key, n) in sources) {
                     Row(
                         Modifier.fillMaxWidth()
-                            .hit {
-                                s.prompt(
-                                    "${b.accountName(key)} · ${title}金额",
-                                    if (b.hidden) "" else parts[key]?.let(::decimal).orEmpty(),
-                                    "留空取消该来源",
-                                    true,
-                                ) {
-                                    val v = parseCents(it.ifBlank { "0" })
-                                    when {
-                                        v == null || v > n -> s.say("超过可用金额")
-                                        v == 0L -> parts.remove(key)
-                                        else -> parts[key] = v
-                                    }
-                                }
+                            .height(67.dp)
+                            .hit("填写金额") {
+                                s.open("savingAmount", item = SavingsPart(operation, key, parts, reveal))
                             }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Tile(s.badge(key), 33)
+                        Tile(s.badge(key), 35)
                         Space(10)
                         Column(Modifier.weight(1f)) {
                             T(b.accountName(key), 16, pal.ink, Semi)
                             AmountText(
-                                (if (spec.take) "可取回 " else "可用 ") + money(n, b.hidden),
+                                if (spec.take && !physical) "已存 " + money(n, masked)
+                                else "可支配 " + (b.spendable(key)?.let { money(it, masked) } ?: "未填写"),
                                 13,
                                 pal.muted,
                                 Medium,
@@ -209,16 +223,18 @@ internal fun SavingsPage(spec: SavingMove) {
                                 17,
                                 pal.tint,
                                 Modifier.weight(1f),
-                                TextAlign.End,
+                                TextAlign.End, hidden = masked,
                             )
-                        else T("填写金额", 14, pal.tint)
+                        else T("填写金额", 14, pal.muted)
+                        Glyph("ChevronRight", 13, pal.muted)
                     }
                     Line(56)
                 }
             }
         Hint(if (physical) "仅记录已经发生的转账，双方实际余额都会更新。" else "资金留在原账户，存取只调整可支配金额，不计入收支。可同时填写多个来源。")
         Gap()
-        CTA("确认$title", enabled = total > 0) { confirm() }
+        CTA(if (parts.isEmpty()) "请选择账户并填写金额" else if (spec.goal.isNotEmpty())
+            "确认$title · " + parts.size + " 个账户" else "记录 " + parts.size + " 笔转账", enabled = total > 0) { confirm() }
     }
 }
 

@@ -56,7 +56,22 @@ fun AccountEditor(existing: String) {
             )
         }
     var spec by rememberPage("spec") { mutableStateOf(old) }
-    var issuer by rememberPage("issuer") { mutableStateOf(old.str("issuer")) }
+    val catalog = s.banks
+    var typed by rememberPage("typed") { mutableStateOf(editing) }
+    var issuer by rememberPage("issuer") {
+        val value = old.str("issuer")
+        mutableStateOf(if (bankKind(kind)) catalog.match(value) ?: value else value)
+    }
+    fun selectIssuer(name: String) {
+        issuer = name
+        if (!typed || title.isBlank()) {
+            title = if (name.isEmpty()) s.typeName(kind) else name + when (kind) {
+                5 -> if (name.endsWith("银行")) "存款" else "银行存款"
+                1, 2 -> s.typeName(kind)
+                else -> ""
+            }
+        }
+    }
     var limit by
         rememberPage("limit") {
             mutableStateOf(
@@ -187,7 +202,7 @@ fun AccountEditor(existing: String) {
         } else complete = complete.patched("statement" to null)
         val name = title.trim()
         val key = existing.ifEmpty { b.freshAccountKey(name) }
-        val arrival = if (editing || !fullMotion || callback != null || s.tab != 4) null
+        val arrival = if (editing || !fullMotion || callback != null || s.tab != RizhangTab.Wallet) null
         else preview?.takeIf { it.isAttached }?.let {
             val pos = it.positionInRoot() / density
             val size = Size(it.size.width / density, it.size.height / density)
@@ -198,7 +213,7 @@ fun AccountEditor(existing: String) {
             back = true,
             after = {
                 if (!editing) {
-                    if (s.tab == 4 && callback == null) {
+                    if (s.tab == RizhangTab.Wallet && callback == null) {
                         s.newCard = key
                         s.arrival = arrival
                     }
@@ -225,7 +240,7 @@ fun AccountEditor(existing: String) {
                 }
                 Space(12)
                 Column(Modifier.weight(.64f)) {
-                    Field(title, "账户名称") { title = it.take(40) }
+                    Field(title, "账户名称") { title = it.take(40); typed = title.isNotBlank() }
                     Toggle("自动配色", !spec.flag("manual")) { spec = spec.patched("manual" to !it) }
                 }
             }
@@ -348,6 +363,7 @@ fun AccountEditor(existing: String) {
                                 if (credit != nextCredit) amount = ""
                                 kind = k
                                 issuer = ""
+                                if (!typed) title = s.typeName(k)
                             }
                         },
                     contentAlignment = Alignment.Center,
@@ -360,7 +376,7 @@ fun AccountEditor(existing: String) {
         }
         val bank = kind in listOf(1, 2, 5)
         val brands =
-            if (bank) s.library.strings("bankNames")
+            if (bank) catalog.quick(issuer)
             else
                 s.library
                     .getJSONArray("accountTypes")
@@ -369,18 +385,17 @@ fun AccountEditor(existing: String) {
                     ?.let { l -> List(l.length()) { l.getString(it) } }
                     .orEmpty()
         if (brands.isNotEmpty()) {
-            Section(if (bank) "所属银行" else "平台")
+            if (bank) Section("所属银行", "全部银行  ›") {
+                s.open("banks", item = BankPick(issuer, ::selectIssuer))
+            } else Section("平台")
             for (line in brands.chunked(4)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (v in line) Column(
                         Modifier.weight(1f)
-                            .height(66.dp)
+                            .height(64.dp)
                             .clip(round(14))
                             .background(if (issuer == v) pal.soft else pal.paper)
-                            .hit {
-                                issuer = v
-                                if (title.isBlank()) title = v + if (kind == 2) "信用卡" else ""
-                            },
+                            .hit { selectIssuer(if (v == issuer) "" else v) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -401,6 +416,42 @@ fun AccountEditor(existing: String) {
         }
         Gap(18)
         CTA("保存账户") { save() }
+    }
+}
+
+@Composable
+internal fun BankPicker(spec: BankPick) {
+    val s = rz
+    val book = bk
+    val page = LocalRoute.current
+    val focus = LocalFocusManager.current
+    val catalog = s.banks
+    val options = remember(book, spec) { catalog.options(book, spec.selected) }
+    var query by rememberPage("query") { mutableStateOf("") }
+    val filtered = remember(query, options) { options.filter { catalog.matches(it, query) } }
+    val list = rememberLazyListState()
+    LaunchedEffect(query) { list.scrollToItem(0) }
+    fun pick(name: String) = s.completeSheet(page) { spec.apply(name) }
+    Column(Modifier.fillMaxSize()) {
+        SheetHeader("所属银行", "自定义银行", {
+            focus.clearFocus()
+            s.prompt("自定义银行", query, "请输入 1 至 32 个字的银行名称") {
+                val name = catalog.custom(it)
+                if (name == null) s.say("请输入 1 至 32 个字的银行名称") else pick(name)
+            }
+        })
+        Field(query, "搜索银行名称、简称或拼音", Modifier.padding(horizontal = Design.inset), icon = "Search") {
+            query = it
+        }
+        Gap(12)
+        LazyColumn(Modifier.weight(1f).padding(horizontal = Design.inset).clip(round(22))
+            .background(pal.paper), state = list) {
+            itemsIndexed(filtered, key = { _, name -> name }) { index, name ->
+                if (index > 0) Line(60)
+                ManageChoice(name, name, name == spec.selected, false, {}, {}) { pick(name) }
+            }
+            if (filtered.isEmpty()) item { Placeholder("未找到匹配银行", "可点右上角自定义银行", "Search") }
+        }
     }
 }
 
@@ -469,7 +520,7 @@ fun CoverScreen(pick: CoverPick) {
         Gap()
         Section("卡片样式")
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+            Modifier.reserveReturn(edgeAllowed = true).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             for (i in 0..7) ArtPicture(
@@ -581,12 +632,12 @@ fun AccountDetail(key: String) {
         scroll = flight?.scroll ?: rememberScrollState(),
     ) {
         val flying = flight != null && motion.full
-        Pass(
-            key,
-            Modifier.fillMaxWidth()
-                .graphicsLayer { alpha = if (flying && page.progress < 1f) 0f else 1f }
-                .hit("返回全部账户") { s.pop() },
-        )
+        val card = Modifier.fillMaxWidth()
+            .graphicsLayer { alpha = if (flying && !page.horizontal && page.progress < 1f) 0f else 1f }
+            .hit("返回全部账户") { s.pop() }
+        if (b.accountType(key) == 5 && value != null) {
+            SavingsReadout(b.funds(key) ?: 0) { Pass(key, card, displayedFunds = it) }
+        } else Pass(key, card)
         Gap()
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             CTA(if (credit) "记还款" else "转账", Modifier.weight(1f)) {
@@ -673,11 +724,11 @@ fun AccountDetail(key: String) {
             }
         }
         Section("最近流水", "全部 ${rows.size} 笔") {
-            s.open("list", item = ListFilter(b.accountName(key), rows.map { it.id }.toSet()))
+            s.open("list", item = ListFilter(b.accountName(key), include = { it.from == key || it.to == key }))
         }
         CardBox {
             if (rows.isEmpty()) Placeholder("还没有流水", icon = "ReceiptText")
-            rows.take(12).forEach { BillRow(it) }
+            rows.take(15).forEach { BillRow(it) }
         }
         val adjustments = b.raw.objects("adjustments").filter { it.str("account") == key }
         if (adjustments.isNotEmpty()) {
@@ -698,113 +749,40 @@ fun AccountDetail(key: String) {
 fun AccountManager() {
     val s = rz
     val b = bk
-    var order by remember(b) { mutableStateOf(b.accounts) }
-    var dragged by rememberPage("dragged") { mutableStateOf<String?>(null) }
-    var distance by rememberPage("distance") { mutableFloatStateOf(0f) }
-    fun swap(from: Int, to: Int) {
-        if (from !in order.indices || to !in order.indices) return
-        val items = order.toMutableList()
-        items.add(to, items.removeAt(from))
-        order = items
-    }
-    fun saveOrder() {
-        if (order != b.accounts)
-            s.patch("cardOrder" to (order + b.removed).array(), message = "排序已保存")
-        dragged = null
-        distance = 0f
-    }
-    SheetPage("账户管理", "新建", { s.open("account") }) {
-        Hint("长按左侧手柄上下拖动排序。隐藏只影响卡片显示，点账户可以编辑。")
-        if (order.isEmpty())
-            Placeholder("还没有账户", icon = "Wallet", action = "新建账户") { s.open("account") }
-        else
-            CardBox {
-                for (key in order) key(key) {
-                    val selected = dragged == key
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .height(68.dp)
-                            .zIndex(if (selected) 2f else 0f)
-                            .graphicsLayer { translationY = if (selected) distance else 0f }
-                            .background(if (selected) pal.soft else pal.paper),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier.width(44.dp).fillMaxHeight().pointerInput(key) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        dragged = key
-                                        distance = 0f
-                                    },
-                                    onDragCancel = {
-                                        order = b.accounts
-                                        dragged = null
-                                    },
-                                    onDragEnd = { saveOrder() },
-                                ) { change, delta ->
-                                    change.consume()
-                                    distance += delta.y
-                                    val i = order.indexOf(key)
-                                    val step = 68.dp.toPx()
-                                    if (distance > step / 2 && i < order.lastIndex) {
-                                        swap(i, i + 1)
-                                        distance -= step
-                                    } else if (distance < -step / 2 && i > 0) {
-                                        swap(i, i - 1)
-                                        distance += step
-                                    }
-                                }
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Glyph("GripVertical", 20, pal.muted)
+    val accounts = b.accounts
+    val hidden = accounts.size - b.cards.size
+    Column(Modifier.fillMaxSize()) {
+        SheetHeader("账户管理")
+        if (accounts.isEmpty()) {
+            Placeholder("暂无可管理的账户", "可在钱包中添加账户", "Wallet", "返回钱包") { s.pop() }
+            return@Column
+        }
+        Box(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = Design.inset), contentAlignment = Alignment.CenterStart) {
+            FitLabel(if (hidden > 0) "${accounts.size} 个账户，其中 $hidden 张卡片已隐藏" else "点选账户调整显示、统计范围和顺序", 13, pal.muted)
+        }
+        LazyColumn(Modifier.padding(horizontal = Design.inset).padding(bottom = 16.dp)
+            .clip(round(Design.card)).background(pal.paper)) {
+            itemsIndexed(accounts, key = { _, account -> account }) { index, account ->
+                val primary = account == b.defaultAccount
+                val status = listOfNotNull(
+                    if (primary) "默认记账" else null,
+                    if (account in b.hiddenCards) "已隐藏" else null,
+                    if (account in b.excluded) "不计入净资产" else "计入净资产",
+                ).joinToString(" · ")
+                Box(Modifier.fillMaxWidth().height(Design.record).hit { s.open("cardPrefs", account) }) {
+                    if (index > 0) Line(65)
+                    Row(Modifier.fillMaxSize().padding(horizontal = Design.inset), verticalAlignment = Alignment.CenterVertically) {
+                        Tile(s.badge(account), 37)
+                        Space(12)
+                        Column(Modifier.weight(1f)) {
+                            FitLabel(b.accountName(account), 16, pal.ink, Semi)
+                            Gap(3)
+                            FitLabel(status, 13, if (primary) pal.tint else pal.muted)
                         }
-                        Tile(s.badge(key), 34)
-                        Space(9)
-                        Column(Modifier.weight(1f).hit { s.open("cardPrefs", key) }) {
-                            T(b.accountName(key), 16, pal.ink, Semi)
-                            T(
-                                listOfNotNull(
-                                        if (key in b.hiddenCards) "已隐藏" else "显示中",
-                                        if (key in b.excluded) "不计净资产" else null,
-                                        if (key == b.defaultAccount) "默认" else null,
-                                    )
-                                    .joinToString(" · "),
-                                13,
-                                pal.muted,
-                            )
-                        }
-                        IconTap(
-                            if (key in b.hiddenCards) "EyeOff" else "Eye",
-                            "切换账户显示",
-                            ink = pal.muted,
-                            size = 18,
-                        ) {
-                            s.patch(
-                                "hiddenCards" to
-                                    (if (key in b.hiddenCards) b.hiddenCards - key
-                                        else b.hiddenCards + key)
-                                        .array(),
-                                message = if (key in b.hiddenCards) "卡片已显示" else "卡片已隐藏",
-                            )
-                        }
-                        IconTap("Trash2", "移出账户", ink = pal.red, size = 17) { s.removeAccount(key) }
+                        Space(10)
+                        Glyph("ChevronRight", 13, pal.muted)
                     }
                 }
-            }
-        Gap()
-        CardBox {
-            Option("默认账户", b.accountName(b.defaultAccount).ifEmpty { "最近使用" }, "Wallet") {
-                s.choose(
-                    Choice(
-                        "默认账户",
-                        listOf("") + b.accounts,
-                        b.defaultAccount,
-                        show = { b.accountName(it).ifEmpty { "最近使用" } },
-                    ) {
-                        s.patch("account" to it, message = "默认账户已更新")
-                    }
-                )
             }
         }
     }

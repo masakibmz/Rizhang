@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
@@ -44,75 +45,76 @@ import kotlinx.coroutines.*
 fun OcrScreen(inline: Boolean = false, capture: CaptureUnit? = null, compact: Boolean = false) {
     val s = rz
     val ctx = LocalContext.current
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var launched by rememberPage("requested") { mutableStateOf(false) }
     var status by rememberPage("status") { mutableStateOf("选择一张支付成功、收款或退款截图") }
-    var reading by remember { mutableStateOf(false) }
-    var serial by remember { mutableIntStateOf(0) }
     var raw by rememberPage("raw") { mutableStateOf("") }
     val route = LocalRoute.current
+    val scan = if (inline) route.entryForm.scan else remember { ScanRequest() }
+    val reading = scan.reading
     val selected = capture ?: route.item as? CaptureUnit ?: CaptureUnit(s.entryUnit)
-    fun analyze(uri: Uri) {
-        if (reading) return
-        val token = ++serial
-        reading = true
-        raw = ""
-        status = "正在本机识别…"
+    fun analyze(uri: Uri?) {
+        val bookId = s.active
         scope.launch {
-            val bmp =
-                runCatching { withContext(Dispatchers.IO) { loadPicture(ctx, uri, 3100) } }
-                    .getOrNull()
-            if (bmp == null) {
-                reading = false
-                status = "无法读取图片，请换一张清晰截图"
-                return@launch
-            }
-            val reader =
-                runCatching {
-                        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-                    }
-                    .getOrNull()
-            if (reader == null) {
-                reading = false
-                status = "识别服务不可用，请手动记账"
-                bmp.recycle()
-                return@launch
-            }
-            reader.process(InputImage.fromBitmap(bmp, 0)).addOnCompleteListener { task ->
-                reader.close()
-                bmp.recycle()
-                if (serial != token || route.closing || s.stack.lastOrNull() !== route)
-                    return@addOnCompleteListener
-                reading = false
-                if (!task.isSuccessful) {
-                    status = "未能识别文字，请重试或手动填写"
-                    return@addOnCompleteListener
+            scan.run {
+                if (uri == null) {
+                    status = "选择一张支付成功、收款或退款截图"
+                    if (!inline && s.stack.lastOrNull() === route) s.pop()
+                    return@run
                 }
-                val rows =
-                    task.result.textBlocks
-                        .flatMap { it.lines }
-                        .sortedWith(
-                            compareBy<com.google.mlkit.vision.text.Text.Line> {
-                                    (it.boundingBox?.centerY() ?: 0) / 22
-                                }
-                                .thenBy { it.boundingBox?.left ?: 0 }
-                        )
-                raw = rows.joinToString("\n") { it.text }
-                val draft = ocrDraft(raw, s.book, s.library, unit = selected)
-                if (draft == null) status = "未能确认一笔 ${selected.code} 金额，请核对币种或换图"
-                else {
-                    status = "已识别，请核对草稿"
-                    if (inline) s.entry(Draft(draft, source = "截图识别"))
-                    else s.completeSheet(route) { s.entry(Draft(draft, source = "截图识别")) }
+                raw = ""
+                status = "正在本机识别…"
+                try {
+                    val text =
+                        withContext(Dispatchers.IO) {
+                            val bmp = loadPicture(ctx, uri, 3100)
+                            try {
+                                TextRecognition.getClient(
+                                        ChineseTextRecognizerOptions.Builder().build()
+                                    )
+                                    .use { reader ->
+                                        Tasks.await(reader.process(InputImage.fromBitmap(bmp, 0)))
+                                            .textBlocks
+                                            .flatMap { it.lines }
+                                            .sortedWith(
+                                                compareBy<com.google.mlkit.vision.text.Text.Line> {
+                                                        (it.boundingBox?.centerY() ?: 0) / 22
+                                                    }
+                                                    .thenBy { it.boundingBox?.left ?: 0 }
+                                            )
+                                            .joinToString("\n") { it.text }
+                                    }
+                            } finally {
+                                bmp.recycle()
+                            }
+                        }
+                    if (
+                        s.active != bookId ||
+                            route.closing ||
+                            s.stack.lastOrNull() !== route ||
+                            s.busy ||
+                            (inline && route.entryForm.currency != selected.code)
+                    )
+                        return@run
+                    raw = text
+                    val unit = if (inline) selected.copy(rate = route.entryForm.quote) else selected
+                    val draft = ocrDraft(raw, s.book, s.library, unit = unit)
+                    status =
+                        if (draft == null) "未能确认一笔 ${selected.code} 金额，请核对币种或换图"
+                        else if (s.navigation.deliverCapture(route, draft, "截图识别")) "已识别，请核对草稿"
+                        else "草稿已变更，请重新识别"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    status = "未能识别文字，请重试或手动填写"
+                } finally {
+                    if (status == "正在本机识别…") status = "选择一张支付成功、收款或退款截图"
                 }
             }
         }
     }
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            uri?.let(::analyze)
-        }
-    DisposableEffect(Unit) { onDispose { serial++ } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), ::analyze)
     fun paste() {
         val uri =
             runCatching {
@@ -129,6 +131,7 @@ fun OcrScreen(inline: Boolean = false, capture: CaptureUnit? = null, compact: Bo
             if (!reading && !status.startsWith("选择") && !status.startsWith("已识别")) s.say(status)
         }
         EntryTool("ScanText", if (reading) "识别中…" else "识别截图", Modifier.fillMaxWidth(), compact) {
+            focus.clearFocus()
             if (!reading) picker.launch("image/*")
         }
         return
@@ -181,7 +184,8 @@ fun OcrScreen(inline: Boolean = false, capture: CaptureUnit? = null, compact: Bo
 @Composable
 fun VoiceScreen() {
     val s = rz
-    val selected = LocalRoute.current.item as? CaptureUnit ?: CaptureUnit(s.entryUnit)
+    val route = LocalRoute.current
+    val selected = route.item as? CaptureUnit ?: CaptureUnit(s.entryUnit)
     val ctx = LocalContext.current
     val available = remember { SpeechRecognizer.isRecognitionAvailable(ctx) }
     val offline = remember {
@@ -194,8 +198,10 @@ fun VoiceScreen() {
         )
     }
     var level by remember { mutableFloatStateOf(0f) }
-    var recording by remember { mutableStateOf(false) }
-    var waiting by remember { mutableStateOf(false) }
+    var hold by remember { mutableStateOf(VoiceHold.Idle) }
+    var finalReady by remember { mutableStateOf(false) }
+    val recording = hold.holding
+    val waiting = hold == VoiceHold.Waiting
     var network by remember { mutableStateOf(false) }
     var spoken by rememberPage("spoken") { mutableStateOf("") }
     var serial by remember { mutableIntStateOf(0) }
@@ -217,39 +223,53 @@ fun VoiceScreen() {
     val scope = rememberCoroutineScope()
     fun cancel() {
         serial++
-        recording = false
-        waiting = false
+        hold = VoiceHold.Idle
+        finalReady = false
         network = false
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null
     }
     fun accept() {
+        if (hold != VoiceHold.Idle || s.busy || !s.foreground || s.stack.lastOrNull() !== route)
+            return
         val draft = voiceDraft(spoken, s.book, s.library, unit = selected)
         if (draft == null) {
             status = "请核对 ${selected.code} 金额。若有多个金额，用「实付」或「改成」指定一个，或点「修正文字」。"
             return
         }
         status = "已生成草稿，可以核对修改"
-        s.entry(Draft(draft, source = "语音记账"))
+        if (!s.navigation.deliverCapture(route, draft, "语音识别")) status = "草稿已变更，请重新识别"
+    }
+    fun finish() {
+        cancel()
+        accept()
     }
     fun release() {
-        if (!recording) return
-        recording = false
-        waiting = true
-        status = "正在整理文字…"
-        recognizer?.stopListening()
-        val token = serial
-        scope.launch {
-            delay(3200)
-            if (waiting && token == serial) {
+        if (!hold.holding) return
+        hold = hold.release(finalReady)
+        when (hold) {
+            VoiceHold.Cancel -> {
                 cancel()
-                accept()
+                spoken = ""
+                status = "已取消录音"
             }
+            VoiceHold.Submit -> finish()
+            VoiceHold.Waiting -> {
+                status = "正在整理文字…"
+                val token = serial
+                recognizer?.stopListening()
+                scope.launch {
+                    delay(2000)
+                    if (hold == VoiceHold.Waiting && token == serial) finish()
+                }
+            }
+            else -> Unit
         }
     }
     fun press() {
-        if (recording || waiting || (!available && !offline)) return
+        if (hold != VoiceHold.Idle || (!available && !offline) || s.stack.lastOrNull() !== route)
+            return
         if (!permitted) {
             request.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -263,7 +283,8 @@ fun VoiceScreen() {
         }
         val token = ++serial
         spoken = ""
-        recording = true
+        hold = VoiceHold.Inside
+        finalReady = false
         s.sounds.stop()
         status = "正在准备麦克风…"
         try {
@@ -287,7 +308,7 @@ fun VoiceScreen() {
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
-                        if (token == serial && recording) release()
+                        // End of speech is not a pointer release.
                     }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -306,7 +327,7 @@ fun VoiceScreen() {
                     }
 
                     override fun onPartialResults(partial: Bundle?) {
-                        if (token == serial)
+                        if (token == serial && !finalReady)
                             partial
                                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 ?.firstOrNull()
@@ -319,8 +340,9 @@ fun VoiceScreen() {
                             results
                                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                                 ?.firstOrNull() ?: spoken
-                        cancel()
-                        accept()
+                        finalReady = true
+                        hold = hold.result()
+                        if (hold == VoiceHold.Submit) finish() else status = "已识别，松开结束，滑出后松开取消"
                     }
                 }
             )
@@ -336,7 +358,10 @@ fun VoiceScreen() {
             )
             scope.launch {
                 delay(30_000)
-                if (token == serial) release()
+                if (token == serial && hold.holding && !finalReady) {
+                    listener.stopListening()
+                    status = "已达 30 秒，松开结束，滑出后松开取消"
+                }
             }
         } catch (_: Exception) {
             cancel()
@@ -347,8 +372,8 @@ fun VoiceScreen() {
     val releaseNow by rememberUpdatedState(::release)
     val cancelNow by rememberUpdatedState(::cancel)
     DisposableEffect(Unit) { onDispose { cancelNow() } }
-    LaunchedEffect(s.foreground) {
-        if (!s.foreground && (waiting || recording)) {
+    LaunchedEffect(s.foreground, s.stack.lastOrNull()) {
+        if ((!s.foreground || s.stack.lastOrNull() !== route) && hold != VoiceHold.Idle) {
             cancel()
             status = "已停止录音"
         }
@@ -388,7 +413,7 @@ fun VoiceScreen() {
         }
         Gap(12)
         T(
-            status,
+            if (hold == VoiceHold.Outside) "松手取消，滑回按钮继续" else status,
             14,
             pal.muted,
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -399,36 +424,43 @@ fun VoiceScreen() {
             Box(
                 Modifier.fillMaxWidth()
                     .height(64.dp)
+                    .reserveReturn()
                     .clip(round(22))
-                    .background(if (recording) pal.red else pal.tint)
+                    .background(if (hold == VoiceHold.Outside) pal.red else pal.tint)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             down.consume()
                             pressNow()
-                            var cancelled = false
-                            do {
-                                val point =
-                                    awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-                                        ?: break
-                                if (
-                                    point.position.x !in 0f..size.width.toFloat() ||
-                                        point.position.y !in 0f..size.height.toFloat()
-                                ) {
-                                    cancelled = true
-                                    break
+                            try {
+                                while (true) {
+                                    val point = awaitPointerEvent().changes.singleOrNull() ?: break
+                                    if (point.id != down.id) break
+                                    if (point.isConsumed) break
+                                    val inside =
+                                        point.position.x in 0f..size.width.toFloat() &&
+                                            point.position.y in 0f..size.height.toFloat()
+                                    hold = hold.move(inside)
+                                    point.consume()
+                                    if (!point.pressed) {
+                                        releaseNow()
+                                        break
+                                    }
                                 }
-                                point.consume()
-                            } while (point.pressed)
-                            if (cancelled) {
-                                cancelNow()
-                                status = "已取消录音"
-                            } else releaseNow()
+                            } finally {
+                                if (hold.holding) cancelNow()
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                T(if (recording) "松开结束" else if (waiting) "识别中…" else "按住说话", 19, pal.onTint, Semi)
+                T(
+                    if (hold == VoiceHold.Outside) "松手取消"
+                    else if (recording) "松开结束" else if (waiting) "识别中…" else "按住说话",
+                    19,
+                    pal.onTint,
+                    Semi,
+                )
             }
         Gap()
         CTA(if (spoken.isBlank()) "输入文字记账" else "修正文字", secondary = true) {

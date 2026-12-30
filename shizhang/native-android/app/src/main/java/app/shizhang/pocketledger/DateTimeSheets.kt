@@ -70,7 +70,7 @@ private fun PickerTop(title: String, done: () -> Unit) {
                 16,
                 pal.muted,
                 Medium,
-                Modifier.width(72.dp).clip(round(14)).hit { s.pop() }.padding(vertical = 11.dp),
+                Modifier.width(72.dp).clip(round(14)).hit(style = PressStyle.Key) { s.pop() }.padding(vertical = 11.dp),
                 TextAlign.Center,
             )
             FitLabel(title, 17, pal.ink, Semi, Modifier.weight(1f), TextAlign.Center)
@@ -79,7 +79,7 @@ private fun PickerTop(title: String, done: () -> Unit) {
                 16,
                 pal.tint,
                 Semi,
-                Modifier.width(72.dp).clip(round(14)).hit { done() }.padding(vertical = 11.dp),
+                Modifier.width(72.dp).clip(round(14)).hit(style = PressStyle.Key) { done() }.padding(vertical = 11.dp),
                 TextAlign.Center,
             )
         }
@@ -105,7 +105,7 @@ private fun Wheel(
     val selected by remember(state) { derivedStateOf { state.closest() } }
     LazyColumn(
         modifier =
-            modifier.height(220.dp).semantics {
+            modifier.reserveReturn().height(220.dp).semantics {
                 contentDescription = title
                 stateDescription = label(selected)
                 customActions =
@@ -182,7 +182,7 @@ fun TimeSheet(spec: TimePick) {
             s.completeSheet(page) { spec.done(result) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+            Modifier.weight(1f).reserveReturn().verticalScroll(rememberScrollState()).padding(horizontal = Design.inset)
         ) {
             CardBox {
                 DoubleWheel {

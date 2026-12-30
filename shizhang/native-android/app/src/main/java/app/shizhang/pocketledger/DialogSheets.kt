@@ -27,7 +27,7 @@ private fun PromptPanel(title: String, content: @Composable ColumnScope.() -> Un
     Column(
         Modifier.fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
+            .padding(start = Design.inset, end = Design.inset, bottom = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Gap(8)

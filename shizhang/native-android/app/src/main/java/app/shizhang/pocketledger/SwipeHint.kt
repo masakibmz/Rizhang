@@ -62,7 +62,7 @@ internal fun rememberSwipeHint(kind: SwipeHint, count: Int, active: Boolean): Sw
             active &&
             s.foreground &&
             !s.busy &&
-            s.sheets.layers.isEmpty() &&
+            s.navigation.layers.isEmpty() &&
             s.banner == null &&
             s.pendingRoute.isBlank()
     LaunchedEffect(hint, ready, level) {

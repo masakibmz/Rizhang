@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -149,7 +150,7 @@ data class CategoryPick(
 )
 
 @Composable
-fun CategorySelector(spec: CategoryPick) {
+fun CategorySelector(spec: CategoryPick, settings: Boolean = false) {
     val s = rz
     val b = bk
     val child = spec.parent.isNotEmpty()
@@ -159,9 +160,9 @@ fun CategorySelector(spec: CategoryPick) {
     val options = s.categoryOptions(spec.kind, spec.parent, true)
     val prefs = b.raw.dict("categoryPrefs").dict(scope)
     var query by rememberPage("query") { mutableStateOf("") }
-    var manage by rememberPage("manage") { mutableStateOf(false) }
+    var manage by rememberPage("manage") { mutableStateOf(settings && child) }
     val names =
-        (if (child) listOf("") else emptyList()) +
+        (if (child && !settings) listOf("") else emptyList()) +
             options.filter { key ->
                 (manage || !prefs.dict(key).flag("removed")) &&
                     listOf(
@@ -176,7 +177,7 @@ fun CategorySelector(spec: CategoryPick) {
         s.prompt(if (child) "新增二级分类" else "新增分类", hint = "分类名称") { v ->
             if (v.length !in 1..24 || v in options) s.say("请输入不重复的分类名")
             else
-                s.change("已添加", back = true, after = { spec.apply(v) }) {
+                s.change("已添加", back = !settings, after = { if (!settings) spec.apply(v) }) {
                     raw.patched(field to raw.dict(field).patched(scope to (extra + v).array()))
                 }
         }
@@ -221,15 +222,18 @@ fun CategorySelector(spec: CategoryPick) {
     Column(Modifier.fillMaxSize()) {
         SheetHeader(
             if (child) b.categoryName(spec.kind, "", spec.parent) else "${spec.kind}分类",
-            if (manage) "完成" else "管理",
-            { manage = !manage },
+            if (settings && child) "" else if (manage) "完成" else "管理",
+            if (settings && child) null else ({ manage = !manage }),
         )
         Field(query, "搜索分类或关键词", Modifier.padding(horizontal = 16.dp), icon = "Search") {
             query = it
         }
         Gap(12)
         BoxWithConstraints(
-            Modifier.weight(1f).padding(horizontal = 15.dp).clip(round(22)).background(pal.paper)
+            Modifier.weight(1f)
+                .padding(horizontal = Design.inset)
+                .clip(round(22))
+                .background(pal.paper)
         ) {
             val cols = if (maxWidth >= 368.dp) 5 else if (maxWidth >= 302.dp) 4 else 3
             LazyColumn(Modifier.fillMaxSize().padding(6.dp)) {
@@ -246,7 +250,7 @@ fun CategorySelector(spec: CategoryPick) {
                         ) {
                             if (manage) edit(k)
                             else {
-                                s.pop()
+                                if (!settings) s.pop()
                                 spec.apply(k)
                             }
                         }
@@ -275,7 +279,7 @@ fun CategorySelector(spec: CategoryPick) {
                                             onClick = {
                                                 if (manage && key.isNotBlank()) edit(key)
                                                 else {
-                                                    s.pop()
+                                                    if (!settings) s.pop()
                                                     spec.apply(key)
                                                 }
                                             },
@@ -308,7 +312,11 @@ fun CategorySelector(spec: CategoryPick) {
                 val library = s.library.strings("gameLibrary")
                 s.choose(
                     Choice("游戏库", library, mark = { it }) { game ->
-                        s.change("已添加游戏", back = true, after = { spec.apply(game) }) {
+                        s.change(
+                            "已添加游戏",
+                            back = !settings,
+                            after = { if (!settings) spec.apply(game) },
+                        ) {
                             raw.patched(
                                 "myGames" to (raw.strings("myGames") + game).distinct().array()
                             )
@@ -328,49 +336,40 @@ fun CategorySelector(spec: CategoryPick) {
 }
 
 @Composable
-fun EntryScreen(draft: Draft) {
+fun EntryScreen() {
+    LocalRoute.current.entryForm.EntryBody()
+}
+
+@Composable
+private fun EntryForm.EntryBody() {
     val s = rz
     val b = bk
-    val context = LocalContext.current
-    var row by rememberPage("row") { mutableStateOf(draft.row) }
-    val initial = draft.row
-    var digits by
-        rememberPage("digits") {
-            mutableStateOf(if (initial.amount > 0) decimal(initial.original) else "")
-        }
-    var replace by rememberPage("replace") { mutableStateOf(initial.amount > 0) }
-    val maskedPrefill = b.hidden && replace && draft.source.isEmpty()
-    var currency by rememberPage("currency") { mutableStateOf(initial.currency) }
-    var quote by rememberPage("quote") { mutableStateOf(initial.rate) }
-    var quoteStatus by
-        rememberPage("quoteStatus") { mutableStateOf(if (initial.rate != null) "已锁定" else "") }
-    var request by rememberPage("request") { mutableIntStateOf(0) }
-    var fee by rememberPage("fee") { mutableLongStateOf(initial.originalFee) }
-    var coupon by rememberPage("coupon") { mutableLongStateOf(initial.originalCoupon) }
-    var picked by
-        rememberPage("picked") {
-            mutableStateOf(
-                draft.edit || draft.source.isNotBlank() || row.from.isNotBlank() && row.move
-            )
-        }
+    val page = LocalRoute.current
+    val focus = LocalFocusManager.current
+    val maskedPrefill = b.hidden && replace && source.isEmpty()
+    val scroll = rememberPage("entryScroll") { ScrollState(0) }
+    var direction by remember { mutableIntStateOf(0) }
+    var focused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val types =
         when {
-            initial.ref.isNotEmpty() || initial.type == "报销" -> listOf(initial.type)
-            draft.source.isNotEmpty() || initial.type == "退款" -> listOf("支出", "收入", "退款")
+            row.ref.isNotEmpty() || row.type == "报销" -> listOf(row.type)
+            source.isNotEmpty() || draft.row.type == "退款" -> listOf("支出", "收入", "退款")
             else -> kinds.take(4)
         }
     val categories = remember(b, row.kind) { s.categoryOptions(row.kind) }
-    val drafts = rememberPage("drafts") { mutableMapOf<String, Triple<Bill, Long, Long>>() }
     fun setCategory(key: String, sub: String) {
         row =
             row.copy(
                 category = key,
                 sub = sub,
-                from = if (picked) row.from else b.suggested(row.kind, key, sub),
+                from =
+                    if (picked || draft.edit || row.type == "退款") row.from
+                    else b.suggested(row.kind, key, sub),
             )
     }
     fun selectSub() {
+        focus.clearFocus()
         s.open(
             "categories",
             item = CategoryPick(row.kind, row.category, row.sub) { setCategory(row.category, it) },
@@ -380,40 +379,13 @@ fun EntryScreen(draft: Draft) {
         if (type == row.type) {
             return
         }
-        drafts[row.type] = Triple(row, fee, coupon)
-        val old = drafts[type]
-        if (old != null) {
-            row =
-                old.first.copy(
-                    date = row.date,
-                    photos = row.photos,
-                    note = row.note,
-                    tags = row.tags,
-                    flag = row.flag,
-                )
-            fee = old.second
-            coupon = old.third
-            return
-        }
-        val transfer = type == "转账" || type == "还款"
-        val income = type == "收入"
-        val category =
-            if (transfer) ""
-            else s.categoryOptions(if (income) "收入" else "支出").firstOrNull().orEmpty()
-        val from =
-            if (type == "还款") b.accounts.firstOrNull { !b.isCredit(it) }.orEmpty() else row.from
-        val to =
-            when (type) {
-                "转账" -> b.accounts.firstOrNull { it != from }.orEmpty()
-                "还款" -> b.accounts.filter { b.isCredit(it) && it != from }.singleOrNull().orEmpty()
-                else -> ""
-            }
-        row = row.copy(type = type, category = category, sub = "", from = from, to = to)
-        fee = 0
-        coupon = 0
-        if (!transfer && !picked) setCategory(category, "")
+        focus.clearFocus()
+        scope.launch { scroll.scrollTo(0) }
+        direction = if (types.indexOf(type) > types.indexOf(row.type)) 1 else -1
+        switchTo(type, b) { s.categoryOptions(it).firstOrNull().orEmpty() }
     }
     fun requestRate(unit: String) {
+        if (unit != currency) clearSuggestion()
         val serial = ++request
         currency = unit
         quote = if (unit == BASE) null else b.rates.optJSONObject(unit)?.let { Rate.from(it) }
@@ -432,8 +404,12 @@ fun EntryScreen(draft: Draft) {
     }
     // A remembered currency gets a fresh quote. Existing rows and explicit
     // capture rates keep the value the user already reviewed.
-    LaunchedEffect(Unit) {
-        if (!draft.edit && initial.ref.isEmpty() && currency != BASE && quote == null && request == 0)
+    LaunchedEffect(row.id) {
+        if (source.isNotEmpty()) {
+            focus.clearFocus()
+            scroll.scrollTo(0)
+        }
+        if (!draft.edit && row.ref.isEmpty() && currency != BASE && quote == null)
             requestRate(currency)
     }
     fun rateOptions() {
@@ -454,14 +430,27 @@ fun EntryScreen(draft: Draft) {
             }
         )
     }
+    fun editFlag() {
+        focus.clearFocus()
+        s.choose(
+            Choice("账单标记", listOf("正常计入", "不计收支", "不计预算", "不计收支&预算"), row.flag.ifEmpty { "正常计入" }) {
+                row = row.copy(flag = if (it == "正常计入") "" else it)
+            }
+        )
+    }
+    fun editTags() {
+        focus.clearFocus()
+        s.prompt("标签", row.tags) { row = row.copy(tags = it) }
+    }
     fun more() {
+        focus.clearFocus()
         val names = buildList {
             if (!row.move && row.ref.isBlank()) add("二级分类")
             if (row.move) add("手续费")
             if (row.type == "支出") add("优惠券")
             add("标签")
             add("账单标记")
-            if (!draft.edit && draft.source.isBlank()) add("粘贴截图记账")
+            if (canCapture && !scan.reading) add("粘贴截图记账")
             if (!row.move && row.ref.isBlank()) add("不指定账户")
         }
         s.choose(
@@ -469,17 +458,8 @@ fun EntryScreen(draft: Draft) {
                 when (name) {
                     "粘贴截图记账" -> s.open("ocr", "paste", CaptureUnit(currency, quote))
                     "二级分类" -> selectSub()
-                    "账单标记" ->
-                        s.choose(
-                            Choice(
-                                name,
-                                listOf("正常计入", "不计收支", "不计预算", "不计收支&预算"),
-                                row.flag.ifEmpty { "正常计入" },
-                            ) {
-                                row = row.copy(flag = if (it == "正常计入") "" else it)
-                            }
-                        )
-                    "标签" -> s.prompt("标签", row.tags) { row = row.copy(tags = it) }
+                    "账单标记" -> editFlag()
+                    "标签" -> editTags()
                     "不指定账户" -> {
                         row = row.copy(from = "")
                         picked = true
@@ -493,7 +473,19 @@ fun EntryScreen(draft: Draft) {
                         s.prompt("$name（$currency）", decimal(prior), "金额填实付", true) {
                             val value = parseCents(it.ifBlank { "0" })
                             if (value == null) s.say("请输入有效金额")
-                            else if (name == "手续费") fee = value else coupon = value
+                            else if (name == "手续费") {
+                                if (
+                                    suggestion != null &&
+                                        suggestion!!.amount + value - coupon !in 1..MAX_MONEY
+                                ) {
+                                    s.say("请核对含手续费的实付金额")
+                                    return@prompt
+                                }
+                                fee = value
+                                suggestion?.let {
+                                    calculator = EntryAmount(decimal(it.amount + fee - coupon))
+                                }
+                            } else coupon = value
                         }
                     }
                 }
@@ -501,8 +493,12 @@ fun EntryScreen(draft: Draft) {
         )
     }
     fun account(incoming: Boolean) {
+        focus.clearFocus()
         val ordered =
-            if (row.type == "还款") b.accounts.sortedByDescending { b.isCredit(it) == incoming }
+            if (row.type == "还款")
+                b.accounts
+                    .filter { it != (if (incoming) row.from else row.to) }
+                    .sortedByDescending { b.isCredit(it) == incoming }
             else b.accounts
         s.chooseAccount(
             if (incoming) row.to else row.from,
@@ -514,74 +510,35 @@ fun EntryScreen(draft: Draft) {
             row =
                 if (exchange) row.copy(from = row.to, to = row.from)
                 else if (incoming) row.copy(to = name) else row.copy(from = name)
-            picked = true
+            if (suggestion?.card != row.to) clearSuggestion()
+            if (incoming || row.type != "转账") picked = true
         }
     }
     fun editPictures() {
-        s.open("photos", item = PhotoDraft(row.photos) { row = row.copy(photos = it) })
+        if (scan.reading) return
+        focus.clearFocus()
+        s.open("photos", item = PhotoDraft(row.photos, pictures) { row = row.copy(photos = it) })
     }
-    var upward by rememberPage("upward") { mutableStateOf(false) }
     val savingsDirection = b.savingsDirection(row)
-    var earmark by rememberPage("earmark") { mutableStateOf(initial.reserve != 0L) }
-    val focus = LocalFocusManager.current
     fun press(key: String) {
         focus.clearFocus()
-        if (key == "完成") {
-            val amount = parseCents(digits) ?: 0
-            if (
-                !draft.edit &&
-                    initial.type == "还款" &&
-                    replace &&
-                    initial.amount > 0 &&
-                    (row.to != initial.to ||
-                        row.day != initial.day ||
-                        currency != initial.currency ||
-                        b.cycles(row.to).none {
-                            it.id == initial.data.str("statementID") &&
-                                it.remaining >= initial.amount
-                        } && initial.data.has("statementID"))
-            ) {
-                replace = false
-                digits = ""
-                s.say("账期、日期或账户已变化，请重新输入实际还款金额")
+        if (s.busy || s.stack.lastOrNull() !== page) return
+        try {
+            if (key == "完成" && calculator.op.isEmpty()) {
+                s.save(page, this@EntryBody) { account(false) }
                 return
             }
-            try {
-                s.save(
-                    row.copy(
-                            data =
-                                row.data.patched(
-                                    "savingsFlow" to savingsDirection.takeIf { it != 0 && earmark }
-                                )
-                        )
-                        .priced(
-                            amount,
-                            if (row.move || draft.edit) fee else 0,
-                            coupon,
-                            currency,
-                            quote,
-                        ),
-                    draft.edit,
-                )
-            } catch (e: Exception) {
-                s.error(e)
+            val operator = key == "+" || key == "−"
+            if (suggestion != null) {
+                if (operator) suggestion = null else clearSuggestion()
             }
-            return
+            val reset = replace && (maskedPrefill || (!operator && key != "删除"))
+            calculator = (if (reset) EntryAmount() else calculator).press(key)
+            replace = false
+        } catch (e: Exception) {
+            s.error(e)
         }
-        val old = if (replace && (maskedPrefill || key != "删除")) "" else digits
-        replace = false
-        val next =
-            when (key) {
-                "删除" -> old.dropLast(1)
-                "清空" -> ""
-                "." -> if ("." in old) old else old.ifEmpty { "0" } + "."
-                else -> (if (old == "0") key else old + key).let { if (it == "00") "0" else it }
-            }
-        if (next.isEmpty() || parseCents(next) != null) digits = next
     }
-    val ime =
-        s.sheets.layers.lastOrNull() === LocalRoute.current &&
-            WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize()) {
         SheetHeader(
             if (types.size == 1) types.first() else "记一笔",
@@ -600,40 +557,39 @@ fun EntryScreen(draft: Draft) {
                 }),
         )
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            // The numeric keyboard must retain real hit areas on short displays.
-            // Compress the quick categories first, then let very short windows scroll.
-            val compact = maxHeight < 550.dp
-            val priceWidth = (maxWidth - 126.dp).coerceAtLeast(1.dp)
-            val height =
-                maxOf(
-                    maxHeight,
-                    when {
-                        ime -> 248.dp
-                        row.move || row.ref.isNotEmpty() -> 502.dp
-                        else -> 397.dp
-                    },
-                )
-            val layout = EntryMetrics(maxWidth.value, height.value)
-            val keypadHeight = layout.keys.dp
+            val priceWidth = (maxWidth - 136.dp).coerceAtLeast(1.dp)
+            val layout = EntryMetrics(maxWidth.value, maxHeight.value - 10f, row.move)
+            val density = LocalDensity.current
+            val keyboard =
+                WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)
+            val ime =
+                if (page === s.stack.lastOrNull() && focused) max(0, keyboard) / density.density
+                else 0f
+            val lift = remember { EntryLift() }
+            val viewport = maxHeight.value
+            LaunchedEffect(ime, focused, layout.metaEnd, viewport) {
+                lift.update(layout.metaEnd, viewport, ime, focused)?.let {
+                    scroll.scrollTo((it * density.density).roundToInt())
+                }
+            }
             val level = motion
             val arrival = remember { Animatable(1f) }
             LaunchedEffect(row.type) {
-                if (level.full) {
+                if (level != Movement.Off && direction != 0) {
                     arrival.snapTo(0f)
-                    arrival.animateTo(1f, tween(Motion.settle))
+                    arrival.animateTo(1f, level.spec(Motion.settle))
                 }
             }
-            fun Modifier.arrive() = graphicsLayer {
+            fun Modifier.arrive(distance: Int = 16) = graphicsLayer {
                 translationX =
-                    (1 - arrival.value) * if (row.type == "支出") -14.dp.toPx() else 14.dp.toPx()
+                    if (level.full) (1 - arrival.value) * direction * distance.dp.toPx() else 0f
                 alpha = .45f + .55f * arrival.value
             }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Column(
                     Modifier.fillMaxWidth()
-                        .height(height)
+                        .height(max(layout.end + 10, layout.metaEnd + 9 + ime).dp)
                         .padding(horizontal = layout.margin.dp)
-                        .padding(bottom = if (compact) 5.dp else 9.dp)
                 ) {
                     Row(
                         Modifier.fillMaxWidth().height(layout.head.dp),
@@ -649,7 +605,11 @@ fun EntryScreen(draft: Draft) {
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Tile(row.label, if (compact) 34 else 39, row.category)
+                            Tile(
+                                row.label,
+                                min(46, (layout.head * .70f).roundToInt()),
+                                row.category,
+                            )
                             Space()
                             val label = b.label(row)
                             if (label.length <= 4)
@@ -657,157 +617,216 @@ fun EntryScreen(draft: Draft) {
                             else T(label, 16, pal.ink, Semi, Modifier.weight(1f, false))
                             if (!row.move && row.ref.isBlank()) Glyph("ChevronDown", 16)
                         }
-                        val figure =
-                            if (maskedPrefill) "••••"
-                            else digits.ifEmpty { "0" }.let { if ('.' in it) it else "$it.00" }
+                        val figure = if (maskedPrefill) "••••" else calculator.display
                         val price = (if (currency == BASE) "¥" else "$currency ") + figure
                         val size = min(42, (layout.head * .69f).roundToInt())
-                        val ink = if (digits.isBlank()) pal.muted else pal.bill(row)
+                        val ink =
+                            if (calculator.digits.isBlank() && calculator.op.isEmpty()) pal.muted
+                            else pal.bill(row)
                         EntryAmountText(
-                            price, size, ink, Modifier.widthIn(max = priceWidth),
+                            price,
+                            size,
+                            ink,
+                            Modifier.widthIn(max = priceWidth),
                             animate = level.full && !maskedPrefill && !b.hidden,
                         )
                     }
-                    val canCapture = draft.source.isBlank() && !draft.edit && row.ref.isEmpty()
-                    val fxProgress by animateFloatAsState(
-                        if (currency == BASE) 0f else 1f,
-                        tween(level.ms(Motion.settle)),
-                        label = "外币记账工具",
-                    )
+                    val foreign = currency != BASE
+                    val fxProgress by
+                        animateFloatAsState(
+                            if (foreign) 1f else 0f,
+                            level.spec(Motion.settle),
+                            label = "外币记账工具",
+                        )
+                    val rateAlpha = remember { Animatable(if (foreign) 1f else 0f) }
+                    LaunchedEffect(foreign) {
+                        if (!foreign) rateAlpha.snapTo(0f)
+                        else if (rateAlpha.value < 1f) {
+                            if (level.full) delay(100)
+                            rateAlpha.animateTo(1f, level.spec(Motion.fade))
+                        }
+                    }
                     Row(
                         Modifier.fillMaxWidth().height(44.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.width(74.dp).clip(round(14))
-                                .hit("选择记账币种") {
+                            Modifier.width(layout.selector.dp)
+                                .fillMaxHeight()
+                                .hit("选择记账币种", style = PressStyle.Key) {
+                                    focus.clearFocus()
                                     s.pickCurrency(currency) { if (it != currency) requestRate(it) }
                                 }
-                                .padding(9.dp),
+                                .padding(end = 3.dp, top = 4.dp, bottom = 4.dp)
+                                .background(pal.paper, round(18)),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
                         ) {
-                            FitLabel(currency, 15, pal.tint, Semi, Modifier.widthIn(max = 40.dp))
+                            FitLabel(currency, 14, pal.tint, Semi)
                             Space(4)
-                            Glyph("ChevronDown", 14, pal.tint)
+                            Glyph("ChevronDown", 11, pal.tint)
                         }
                         if (canCapture) {
-                            val available = (layout.width - 2 * layout.margin - 74f).coerceAtLeast(88f)
-                            val width = mix(available * .42f, 44f, fxProgress).dp
+                            val available = layout.width - 2 * layout.margin - layout.selector
+                            val width = mix(available * .5f, 44f, fxProgress.coerceIn(0f, 1f)).dp
                             val capture = CaptureUnit(currency, quote)
-                            Spacer(Modifier.width((available * .16f * (1f - fxProgress)).dp))
                             Box(Modifier.width(width)) {
-                                OcrScreen(inline = true, capture = capture, compact = currency != BASE)
+                                OcrScreen(inline = true, capture = capture, compact = foreign)
                             }
-                            EntryTool("Mic", "语音记账", Modifier.width(width), compact = currency != BASE) {
-                                s.open("voice", item = capture)
+                            EntryTool("Mic", "语音记账", Modifier.width(width), compact = foreign) {
+                                focus.clearFocus()
+                                if (!scan.reading) s.open("voice", item = capture)
                             }
-                        } else if (currency == BASE) Spacer(Modifier.weight(1f))
-                        if (currency != BASE) {
+                        }
+                        if (foreign) {
                             val converted =
-                                runCatching { quote?.convert(parseCents(digits) ?: 0L) }.getOrNull()
-                            Column(
-                                Modifier.weight(1f).graphicsLayer { alpha = fxProgress }.hit("设置汇率") { rateOptions() },
-                                horizontalAlignment = Alignment.End,
+                                runCatching { quote?.convert(calculator.result) }.getOrNull()
+                            Row(
+                                Modifier.weight(1f)
+                                    .fillMaxHeight()
+                                    .graphicsLayer { alpha = rateAlpha.value }
+                                    .hit("修改或刷新汇率", style = PressStyle.Key) {
+                                        focus.clearFocus()
+                                        rateOptions()
+                                    }
+                                    .padding(start = 3.dp, top = 4.dp, bottom = 4.dp)
+                                    .background(pal.paper, round(18))
+                                    .padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                    AmountText(
+                                        converted?.let { "折合 " + money(it, b.hidden) }
+                                            ?: if (quote != null) "折算金额超限" else "点此设置汇率",
+                                        13,
+                                        pal.ink,
+                                        Semi,
+                                        Modifier.height(19.dp),
+                                    )
+                                    AmountText(
+                                        (quote?.let { "× ${it.text()} · " } ?: "") + quoteStatus,
+                                        11,
+                                        pal.muted,
+                                        Medium,
+                                        Modifier.height(16.dp),
+                                    )
+                                }
+                                Space(4)
+                                Glyph("Pencil", 13, pal.tint)
+                            }
+                        } else if (!canCapture) {
+                            Spacer(Modifier.weight(1f))
+                            T("人民币 · 点左侧切换币种", 13, pal.muted)
+                        }
+                    }
+                    Gap(layout.toolGap)
+                    if (row.move)
+                        TransferPanel(
+                            row,
+                            fee,
+                            Modifier.height(layout.grid.dp).arrive(),
+                            { account(it) },
+                            upward && row.type == "转账",
+                            calculator.result,
+                            suggestion != null,
+                            savingsDirection,
+                            earmark,
+                            { earmark = !earmark },
+                        ) {
+                            if (row.from.isBlank() || row.to.isBlank() || row.from == row.to) {
+                                s.say("请选择两个不同的账户")
+                                return@TransferPanel
+                            }
+                            upward = !upward
+                            picked = true
+                            row = row.copy(from = row.to, to = row.from)
+                        }
+                    else if (row.ref.isNotBlank()) {
+                        val parent = b.byId[row.ref]
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height(layout.grid.dp)
+                                .background(pal.paper, round(22)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                T(parent?.let { b.label(it) } ?: "关联原单", 18, pal.ink, Semi)
+                                Gap()
                                 AmountText(
-                                    converted?.let { "折合 " + money(it, b.hidden) } ?: "手动设置汇率",
+                                    "支出 " + money(parent?.amount ?: 0, b.hidden),
                                     15,
-                                    pal.ink,
-                                    Semi,
-                                    Modifier.heightIn(max = 22.dp),
+                                    pal.muted,
+                                    Medium,
                                 )
                                 AmountText(
-                                    (quote?.let { "× ${it.text()} · " } ?: "") + quoteStatus,
-                                    12,
+                                    "已退 " + money(b.refunded(row.ref), b.hidden),
+                                    15,
                                     pal.muted,
                                     Medium,
                                 )
                             }
-                            Glyph(
-                                "Pencil",
-                                16,
-                                pal.tint,
-                                Modifier.graphicsLayer { alpha = fxProgress }.padding(start = 4.dp).hit { rateOptions() },
-                            )
-                        } else if (draft.source.isNotBlank())
-                            T("${draft.source} · 请核对后点完成", 13, pal.tint, Medium)
-                        else if (!canCapture) T("人民币 · 点左侧切换币种", 13, pal.muted)
-                    }
-                    if (!ime) {
-                        if (row.move)
-                            TransferPanel(
-                                row,
-                                fee,
-                                Modifier.weight(3.96f).arrive(),
-                                { account(it) },
-                                upward && row.type == "转账",
-                                parseCents(digits) ?: 0L,
-                                savingsDirection,
-                                earmark,
-                                { earmark = !earmark },
-                            ) {
-                                upward = !upward
-                                row = row.copy(from = row.to, to = row.from)
+                        }
+                    } else
+                        CategoryGrid(categories, row, Modifier.height(layout.grid.dp).arrive()) {
+                            key ->
+                            if (key == null)
+                                s.open(
+                                    "categories",
+                                    item =
+                                        CategoryPick(row.kind, "", row.category) {
+                                            setCategory(it, "")
+                                        },
+                                )
+                            else if (key == row.category) selectSub()
+                            else {
+                                setCategory(key, "")
+                                if (key in listOf("游戏", "AI 订阅", "会员订阅", "付费会员")) selectSub()
                             }
-                        else if (row.ref.isNotBlank()) {
-                            val parent = b.byId[row.ref]
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .weight(3.96f)
-                                    .background(pal.paper, round(22)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    T(parent?.let { b.label(it) } ?: "关联原单", 18, pal.ink, Semi)
-                                    Gap()
-                                    AmountText(
-                                        "支出 " + money(parent?.amount ?: 0, b.hidden),
-                                        15,
-                                        pal.muted,
-                                        Medium,
-                                    )
-                                    AmountText(
-                                        "已退 " + money(b.refunded(row.ref), b.hidden),
-                                        15,
-                                        pal.muted,
-                                        Medium,
-                                    )
-                                }
-                            }
-                        } else
-                            CategoryGrid(categories, row, Modifier.weight(3.96f).arrive()) { key ->
-                                if (key == null)
-                                    s.open(
-                                        "categories",
-                                        item =
-                                            CategoryPick(row.kind, "", row.category) {
-                                                setCategory(it, "")
-                                            },
-                                    )
-                                else if (key == row.category) selectSub()
-                                else {
-                                    setCategory(key, "")
-                                    if (key in listOf("游戏", "AI 订阅", "会员订阅", "付费会员")) selectSub()
-                                }
-                            }
-                    }
-                    Gap(if (compact) 4 else 7)
+                        }
+                    Gap(layout.gap)
                     CardBox(radius = 17) {
-                        Row(Modifier.fillMaxWidth().height(layout.meta.dp)) {
-                            if (!row.move)
+                        Row(Modifier.fillMaxWidth().height(layout.meta.dp).arrive(7)) {
+                            if (!row.move) {
                                 EntryTool(
                                     "Wallet",
                                     b.accountName(row.from).ifBlank { "未指定" },
-                                    Modifier.weight(1.45f),
+                                    Modifier.weight(.385f),
+                                    badge = row.from.takeIf { it.isNotBlank() }?.let { s.badge(it) },
                                 ) {
                                     account(false)
                                 }
-                            EntryTool("Calendar", dayLabel(row.day), Modifier.weight(1.2f)) {
+                                Box(
+                                    Modifier.width(.5.dp)
+                                        .height(17.dp)
+                                        .align(Alignment.CenterVertically)
+                                        .background(pal.line)
+                                )
+                            }
+                            val remaining = if (row.move) 1f else .615f
+                            EntryTool(
+                                "Calendar",
+                                dayLabel(row.day),
+                                Modifier.weight(remaining * .55f),
+                            ) {
+                                focus.clearFocus()
                                 s.chooseDay(LocalDate.parse(row.day)) {
                                     row = row.copy(date = pickedTimestamp(row.date, date = it))
+                                    if (suggestion?.day != row.day) clearSuggestion()
                                 }
                             }
-                            EntryTool("Clock", row.time, Modifier.weight(1f)) {
+                            Box(
+                                Modifier.width(.5.dp)
+                                    .height(17.dp)
+                                    .align(Alignment.CenterVertically)
+                                    .background(pal.line)
+                            )
+                            EntryTool(
+                                "Clock",
+                                row.time,
+                                Modifier.weight(remaining * .45f),
+                                compact = layout.width < 365,
+                            ) {
+                                focus.clearFocus()
                                 s.chooseTime(LocalTime.parse(row.time)) {
                                     row = row.copy(date = pickedTimestamp(row.date, time = it))
                                 }
@@ -823,7 +842,10 @@ fun EntryScreen(draft: Draft) {
                             BasicTextField(
                                 row.note,
                                 { row = row.copy(note = it.take(500)) },
-                                Modifier.weight(1f).padding(vertical = 2.dp),
+                                Modifier.weight(1f)
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .reserveReturn()
+                                    .padding(vertical = 2.dp),
                                 singleLine = true,
                                 textStyle = TextStyle(fontSize = 15.sp, color = pal.ink),
                                 cursorBrush = SolidColor(pal.tint),
@@ -836,27 +858,73 @@ fun EntryScreen(draft: Draft) {
                                     }
                                 },
                             )
-                            if (row.photos.isNotEmpty())
-                                T(row.photos.size.toString(), 13, pal.tint, Bold)
-                            IconTap(
-                                "ImagePlus",
-                                "账单图片",
-                                ink = if (row.photos.isEmpty()) pal.muted else pal.tint,
-                                size = 20,
+                            val room = (layout.width - 2 * layout.margin - 164).coerceIn(0f, 178f)
+                            val flagWidth =
+                                if (row.flag.isBlank()) 0f
+                                else
+                                    min(
+                                        room - if (row.tags.isEmpty()) 0 else 48,
+                                        max(52f, row.flag.length * 12f + 16),
+                                    )
+                            val tagWidth =
+                                min(room - flagWidth, max(48f, row.tags.length * 12f + 24))
+                            if (flagWidth >= 16) EntryBadge(row.flag, flagWidth, ::editFlag)
+                            if (row.tags.isNotEmpty() && tagWidth >= 16)
+                                EntryBadge("#" + row.tags, tagWidth, ::editTags)
+                            Row(
+                                Modifier.width(55.dp)
+                                    .fillMaxHeight()
+                                    .hit("账单图片", click = ::editPictures),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
                             ) {
-                                editPictures()
+                                val first = row.photos.firstOrNull()
+                                if (first != null && !b.hidden)
+                                    ArtPicture(
+                                        first,
+                                        Modifier.size(26.dp).clip(round(6)),
+                                        photo = true,
+                                        bytes = pictures[first],
+                                    )
+                                else
+                                    Glyph(
+                                        "ImagePlus",
+                                        19,
+                                        if (first == null) pal.muted else pal.tint,
+                                    )
+                                if (first != null)
+                                    T(
+                                        row.photos.size.toString(),
+                                        13,
+                                        pal.tint,
+                                        Bold,
+                                        Modifier.padding(start = 3.dp),
+                                    )
                             }
                         }
                     }
-                    if (!ime) {
-                        Gap(if (compact) 4 else 8)
-                        Keypad(Modifier.height(keypadHeight), layout.keyGap, ::press)
-                    } else {
-                        Gap(10)
-                        CTA("完成备注") { focus.clearFocus() }
-                    }
+                    Gap(layout.gap)
+                    Keypad(Modifier.height(layout.keys.dp), layout, calculator.action, ::press)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EntryBadge(text: String, width: Float, action: () -> Unit) {
+    Box(
+        Modifier.width(width.dp)
+            .fillMaxHeight()
+            .hit(text, style = PressStyle.Key, click = action)
+            .padding(horizontal = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(24.dp).background(pal.soft, round(12)),
+            contentAlignment = Alignment.Center,
+        ) {
+            T(text, 12, pal.tint, Semi, Modifier.padding(horizontal = 5.dp))
         }
     }
 }
@@ -867,31 +935,57 @@ internal fun EntryTool(
     label: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    badge: String? = null,
     action: () -> Unit,
 ) {
+    val capture = icon == "Mic" || icon == "ScanText"
+    val level = motion
+    val progress by
+        animateFloatAsState(if (compact) 0f else 1f, level.spec(Motion.settle), label = "识别工具")
     Row(
         modifier
             .fillMaxHeight()
-            .clip(round(14))
-            .hit(label, click = action)
-            .padding(horizontal = 3.dp),
+            .clipToBounds()
+            .hit(label, style = PressStyle.Key, click = action)
+            .then(
+                if (capture)
+                    Modifier.padding(
+                            start = 3.dp,
+                            end = if (icon == "Mic" && !compact) 0.dp else 3.dp,
+                            top = 4.dp,
+                            bottom = 4.dp,
+                        )
+                        .background(pal.paper, round(18))
+                else Modifier.padding(horizontal = 3.dp)
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Glyph(icon, 17, if (icon == "Mic" || icon == "ScanText") pal.tint else pal.muted)
-        if (icon == "Mic" || icon == "ScanText") {
-            val ms = motion.ms(Motion.tap)
-            AnimatedVisibility(
-                !compact,
-                enter = expandHorizontally(tween(ms)) + fadeIn(tween(ms)),
-                exit = shrinkHorizontally(tween(ms)) + fadeOut(tween(ms)),
+        if (capture) {
+            val short = if (icon == "Mic") "语音" else if (label.startsWith("识别中")) "识别中" else "识图"
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                Glyph(icon, 16, pal.tint)
+            }
+            Box(
+                Modifier.width(((short.length * 14 + 6) * progress.coerceIn(0f, 1f)).dp)
+                    .graphicsLayer { alpha = progress }
+                    .clipToBounds()
             ) {
-                FitLabel(label, 14, pal.ink, Medium, Modifier.padding(start = 5.dp))
+                T(
+                    short,
+                    14,
+                    pal.ink,
+                    Semi,
+                    Modifier.wrapContentWidth(unbounded = true).padding(start = 4.dp),
+                )
             }
         } else {
-            Space(5)
+            if (badge != null) Tile(badge, 21)
+            else if (!compact) Glyph(icon, if (icon == "Wallet") 16 else 14, pal.muted)
+            if (!compact) Space(5)
             if (label.length <= 8) FitLabel(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
             else T(label, 14, pal.ink, Medium, Modifier.weight(1f, false))
+            if (icon == "Wallet") Glyph("ChevronDown", 10, pal.muted)
         }
     }
 }
@@ -904,6 +998,7 @@ private fun TransferPanel(
     select: (Boolean) -> Unit,
     upward: Boolean,
     amount: Long,
+    prefilled: Boolean,
     saving: Int,
     retained: Boolean,
     toggle: () -> Unit,
@@ -948,7 +1043,7 @@ private fun TransferPanel(
             val angle by
                 animateFloatAsState(
                     if (upward) 180f else 0f,
-                    tween(motion.ms(Motion.settle)),
+                    motion.spec(Motion.settle),
                     label = "转账方向",
                 )
             Row(
@@ -975,7 +1070,7 @@ private fun TransferPanel(
         } else
             AmountText(
                 if (fee > 0) "到账 " + money((amount - fee).coerceAtLeast(0L), b.hidden) + " · 仅记账"
-                else if (r.data.has("statementID")) "已填剩余应还 · 仅记账" else "仅记账，不实际扣款",
+                else if (prefilled) "已填剩余应还 · 仅记账" else "仅记账，不实际扣款",
                 13,
                 pal.muted,
                 modifier = Modifier.background(pal.paper, CircleShape).padding(7.dp),
@@ -992,25 +1087,34 @@ private fun CategoryGrid(
 ) {
     val b = bk
     BoxWithConstraints(
-        modifier.fillMaxWidth().clip(round(22)).background(pal.paper).padding(6.dp)
+        modifier
+            .fillMaxWidth()
+            .reserveReturn(edgeAllowed = true)
+            .clip(round(22))
+            .background(pal.paper)
+            .padding(6.dp)
     ) {
         val rows =
-            when {
-                maxHeight >= 235.dp -> 4
-                maxHeight >= 146.dp -> 3
-                maxHeight >= 98.dp -> 2
-                else -> 1
-            }
-        val cols = categoryColumns(names.size, rows)
+            if (maxHeight < 148.dp) 2
+            else (maxHeight.value / if (maxWidth < 318.dp) 57 else 61).toInt().coerceIn(3, 4)
+        val count = names.size + if (r.category.isNotBlank() && r.category !in names) 1 else 0
+        val cols = categoryColumns(count, rows)
         val top = names.take(rows * cols - 1).toMutableList()
         if (r.category.isNotBlank() && r.category !in top) {
             if (top.size >= rows * cols - 1) top.removeAt(top.lastIndex)
             top.add(r.category)
         }
         top.add("")
-        val height = maxHeight / rows
+        val height = maxHeight / ((top.size + cols - 1) / cols)
+        val labelSize =
+            if (height < 56.dp || maxWidth.value / cols < 60) 12
+            else if (maxWidth >= 366.dp) 14 else 13
         val size =
-            min((height.value * .49f).roundToInt(), (height.value - 16).toInt()).coerceIn(14, 36)
+            minOf(
+                36,
+                (maxWidth.value / cols * .54f).roundToInt(),
+                max(24, (height.value * .46f).roundToInt()),
+            )
         Column(Modifier.fillMaxSize()) {
             for (line in top.chunked(cols)) {
                 Row(Modifier.height(height)) {
@@ -1044,12 +1148,12 @@ private fun CategoryGrid(
                                                 .background(pal.paper, CircleShape),
                                         )
                                 }
-                            Gap(if (height > 55.dp) 4 else 2)
+                            Gap(if (height < 60.dp) 2 else if (height < 71.dp) 4 else 5)
                             val label = if (key == "") "全部分类" else b.categoryName(r.kind, "", key)
                             if (label.length <= 5)
                                 FitLabel(
                                     label,
-                                    if (height < 56.dp) 11 else 12,
+                                    labelSize,
                                     if (current || key == "") pal.tint else pal.ink,
                                     if (current) Bold else Medium,
                                     Modifier.padding(horizontal = 1.dp),
@@ -1065,48 +1169,85 @@ private fun CategoryGrid(
 }
 
 @Composable
-private fun Keypad(modifier: Modifier, gap: Int, press: (String) -> Unit) {
+private fun Keypad(
+    modifier: Modifier,
+    layout: EntryMetrics,
+    action: String,
+    press: (String) -> Unit,
+) {
+    val gap = layout.keyGap
+    val radius = min(Design.control, (layout.keyHeight * .31f).roundToInt())
     val b = bk
-    val keys =
-        listOf(
-            listOf("1", "4", "7", "."),
-            listOf("2", "5", "8", "0"),
-            listOf("3", "6", "9", "00"),
-            listOf("删除", "清空", "完成"),
-        )
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
-        keys.forEach { column ->
-            Column(
-                Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(gap.dp),
-            ) {
-                for (label in column) {
-                    val ok = label == "完成"
+    val view = LocalView.current
+    val config = LocalViewConfiguration.current
+    val holdConfig =
+        remember(config) {
+            object : ViewConfiguration by config {
+                override val longPressTimeoutMillis = CLEAR_HOLD_MS
+            }
+        }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        for (line in entryKeys.chunked(4)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
+                for ((index, key) in line.withIndex()) {
+                    val ok = key == "完成"
+                    val label = if (ok) action else key
                     val ink = if (ok) pal.onTint else pal.ink
-                    Box(
-                        Modifier.weight(if (ok) 2.1f else 1f)
-                            .fillMaxWidth()
-                            .clip(round(14))
-                            .background(if (ok) pal.tint else pal.paper)
-                            .hit(
+                    val vibrate = !b.raw.flag("muteKeys")
+                    val touch =
+                        if (key == "删除") {
+                            Modifier.combinedClickable(
+                                interactionSource = null,
+                                indication = LedgerPress(pal.dark, motion, PressStyle.Key),
+                                onClickLabel = label,
+                                onLongClickLabel = "清空金额",
+                                onLongClick = {
+                                    if (vibrate) view.pulse(Pulse.Light)
+                                    press("清空")
+                                },
+                                onClick = {
+                                    if (vibrate) view.pulse(Pulse.Key)
+                                    press(key)
+                                },
+                            )
+                        } else
+                            Modifier.hit(
                                 label,
                                 pulse = Pulse.Key,
                                 vibrate =
-                                    !b.raw.flag("muteKeys") &&
-                                        (label != "完成" || b.raw.flag("muteSaveFeedback")),
+                                    vibrate && (label != "完成" || b.raw.flag("muteSaveFeedback")),
                             ) {
                                 press(label)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (label == "删除") Glyph("Delete", 23, ink, description = label)
-                        else
-                            FitLabel(
-                                label,
-                                if (ok || label == "清空") 17 else 24,
-                                ink,
-                                if (ok) Semi else Medium,
-                            )
+                            }
+                    CompositionLocalProvider(LocalViewConfiguration provides holdConfig) {
+                        Box(
+                            Modifier.weight(1f)
+                                .fillMaxHeight()
+                                .then(
+                                    if (index != 3) Modifier.surfaceShadow(radius, KeyShadow, pal)
+                                    else Modifier
+                                )
+                                .clip(round(radius))
+                                .then(touch)
+                                .background(
+                                    when {
+                                        ok -> pal.tint
+                                        index == 3 -> pal.functionKey
+                                        else -> pal.paper
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (key == "删除") Glyph("Delete", 21, ink, description = label)
+                            else
+                                FitLabel(
+                                    label,
+                                    if (label == "完成") Design.lead
+                                    else if (!ok && layout.keyHeight < 44) 22 else 25,
+                                    ink,
+                                    if (ok) Semi else Medium,
+                                )
+                        }
                     }
                 }
             }

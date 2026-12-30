@@ -2,6 +2,15 @@ package app.shizhang.pocketledger
 
 import kotlin.math.*
 
+internal const val WalletHeading = 36
+internal fun walletSummary(space: Float) = (space * .21f).roundToInt().coerceIn(128, 142)
+internal fun walletDelay(i: Int, last: Int, expand: Boolean): Int {
+    val ordinal = min(8, i)
+    return 9 * if (expand) ordinal else min(8, last) - ordinal
+}
+internal fun walletPeek(face: Float, mini: Float) = 1 - phase(face + mini, .04f, .44f)
+internal fun walletFull(face: Float) = phase(face, .45f, .96f)
+
 internal const val PassRatio = 1.605f
 internal const val SeatCrossing = Motion.tap * 1f / (Motion.tap + Motion.settle)
 
@@ -60,26 +69,24 @@ internal class WalletOrder(val size: Int, val front: Int, val grid: Boolean) {
         return index(depth.roundToInt().coerceIn(0, min(peers, size - 1)))
     }
 
+    fun focus(to: Int, peers: Int) = if (grid) front else index(max(0, rank(to) - peers))
+
     fun reordered(names: List<String>, from: Int, to: Int): List<String> =
         List(size) { names[slot(it, to, from)] }
 }
 
 internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
-    val full = (width - 38).coerceAtLeast(1f)
+    val full = (width - 2 * Design.inset.value).coerceAtLeast(1f)
     val minHeight = width * .74f / PassRatio
     private val rows =
         when {
-            count <= 1 || room < 132f -> 0
-            count > 2 && room - minHeight >= 129 -> 2
+            count <= 1 -> 0
+            count > 2 && room - minHeight >= 104 -> 2
             else -> 1
         }
     val span =
-        if (rows == 0) min(full, max(90f, room * PassRatio))
-        else
-            min(
-                min(width * .858f, (room - rows * 42f - 12f) * PassRatio).coerceAtLeast(1f),
-                max(width * .74f, (room - 20 - 55 * rows) * PassRatio),
-            )
+        if (rows == 0) full
+        else min(full, max(width * .74f, (room - 20 - 55 * rows) * PassRatio))
     val h = span / PassRatio
     val stride = max(135f, span * .78f)
     private val minimal = .043f * h * .5f + 23 * span / full
@@ -87,19 +94,19 @@ internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
     val band =
         when (peers) {
             0 -> 0f
-            3 -> max(minimal, min(58f, (room - h) * .29f))
+            3 -> max(minimal, min(74f, (room - h) * .29f))
             else -> max(42f, min(width * .166f, (room - h - 20) / peers))
         }
-    val tilt = if (peers == 3) fraction((band - 27) / 37) else 1f
+    val tilt = if (peers > 0) fraction((band - 27) / 37) else 1f
     val top =
         when (peers) {
-            0 -> 0f
             3 -> min(22f, (room - h - 3 * band) * .42f)
             else -> max(9f, min(if (peers == 2) 24f else 42f, (room - h - peers * band) * .32f))
         }
     val base = top + peers * band + h * .5f
-    val headingHeight =
-        if (peers < 3) 46f else (((band - .043f * h * .5f) * full / span) * .98f).coerceIn(23f, 52f)
+    private val available = (band - .043f * h * .5f) * full / span
+    val heading = if (peers == 0) 30f else (available * .49f).coerceIn(11.5f, 26f)
+    val logo = if (peers == 0) 32f else (available * .68f).coerceIn(18f, 32f)
     val gap = if (width >= 390) 12f else 10f
     val mini = (full - gap).coerceAtLeast(1f) / 2
     val rowHeight = mini / PassRatio + gap
@@ -130,8 +137,26 @@ internal class WalletLayout(val width: Float, val room: Float, val count: Int) {
         StackPose(
             (if (i % 2 == 0) -1 else 1) * (mini + gap) * .5f,
             (i / 2) * rowHeight + mini / PassRatio * .5f - scroll,
-            mini / full,
+            mini / full, face = 0f,
         )
+
+    fun foldBoundary(depth: Int, x: Float): Float {
+        val height = full / PassRatio
+        if (depth !in 1..peers) return height
+        val p = pose(wrap(-depth), 0f)
+        val q = pose(wrap(1 - depth), 0f)
+        val angle = p.roll - q.roll
+        val y = (-height * q.scale * .5f + sin(q.roll) * (p.dx - q.dx) - cos(q.roll) * (p.y - q.y)) / p.scale
+        return height * .5f + (y - x * sin(angle)) / cos(angle)
+    }
+
+    fun gridTarget(x: Float, y: Float, old: Int): Int {
+        val col = (x - mini / 2) / (mini + gap)
+        val row = (y - mini / PassRatio / 2) / rowHeight
+        val c = if (abs(col - old % 2) < .56f) old % 2 else if (col > .5f) 1 else 0
+        val r = if (abs(row - old / 2) < .56f) old / 2 else row.roundToInt()
+        return min(count - 1, r.coerceIn(0, (count - 1) / 2) * 2 + c)
+    }
 
     fun pose(index: Int, position: Float, grip: Float = 0f, motion: Boolean = true): StackPose {
         if (count <= 1) return StackPose(y = base, scale = span / full)

@@ -12,6 +12,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
+import kotlinx.coroutines.flow.first
 
 internal const val CardFlight = 1.24f
 internal const val CardContact = CardFlight * .916f
@@ -92,13 +93,17 @@ internal fun WalletArrivalOverlay(flight: WalletArrival) {
     val view = LocalView.current
     val level = motion
     LaunchedEffect(flight, level, s.foreground, s.tab) {
-        if (!level.full || !s.foreground || s.tab != 4) {
+        if (!level.full || !s.foreground || s.tab != RizhangTab.Wallet) {
             flight.time = CardArrivalEnd
             s.arrival = null
             return@LaunchedEffect
         }
         // Wait for the real destination, including the first card of an empty wallet.
-        repeat(4) { if (flight.destination == null) withFrameNanos {} }
+        snapshotFlow { flight.destination != null || flight.name !in s.book.cards }.first { it }
+        if (flight.destination == null || s.arrival !== flight) {
+            if (s.arrival === flight) s.arrival = null
+            return@LaunchedEffect
+        }
         var landed = false
         frames((1000 * CardArrivalEnd).roundToInt()) {
             flight.time = it * CardArrivalEnd
@@ -126,17 +131,10 @@ internal fun WalletArrivalOverlay(flight: WalletArrival) {
             val p = pose.value
             applyPose(p.copy(scale=p.scale*(width-18)/size))
             if (back) rotationY += 180f
-            shadowElevation=(5+12*p.lift).dp.toPx()
-            shape=round(if(mini) 16 else 22)
+            passShadow(p)
             clip=true
         }) {
-            if(back) {
-                Box(Modifier.fillMaxSize().background(rgb(0x253853))) {
-                    Box(Modifier.fillMaxWidth().padding(top=(size*.08f).dp).height((size*.13f).dp).background(Color.Black.copy(.76f)))
-                    Box(Modifier.fillMaxWidth(.82f).padding(start=(size*.10f).dp,top=(size*.27f).dp)
-                        .height((size*.09f).dp).background(Color.White.copy(.84f),round(3)))
-                }
-            } else {
+            if (back) CardBack() else {
                 Pass(flight.name,Modifier.fillMaxWidth(),mini=mini,outerShadow=true)
                 Box(Modifier.fillMaxSize().glint { pose.value })
             }

@@ -92,66 +92,243 @@ internal fun RemovedAccountsScreen() {
 }
 
 @Composable
+private fun SettingsRoot(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(pal.bg)) {
+        Box(Modifier.fillMaxWidth().height(Design.action), contentAlignment = Alignment.Center) {
+            T("设置", Design.lead, pal.ink, Semi)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = Design.inset).navigationBarsPadding()) {
+            Gap(12)
+            content()
+            Gap(94)
+        }
+    }
+}
+
+@Composable
+private fun SettingsTitle(title: String) {
+    Box(Modifier.height(44.dp).padding(start = 12.dp, top = 16.dp), contentAlignment = Alignment.CenterStart) {
+        T(title, 13, pal.muted, Semi)
+    }
+}
+
+@Composable
+private fun SettingRow(icon: String, title: String, click: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().height(52.dp).hit(title, style = PressStyle.Row, click = click)
+        .padding(start = 14.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp).background(pal.soft, round(9)), contentAlignment = Alignment.Center) {
+            Glyph(icon, 16, pal.tint)
+        }
+        Space(12)
+        content()
+    }
+}
+
+@Composable
+private fun SettingLink(title: String, value: String, icon: String, click: () -> Unit) {
+    SettingRow(icon, title, click) {
+        FitLabel(title, 16, pal.ink, Medium, Modifier.weight(1f))
+        Space(6)
+        T(value, 14, pal.muted, modifier = Modifier.weight(1.2f), align = TextAlign.End)
+        Space(6)
+        Glyph("ChevronRight", 13, pal.muted)
+    }
+}
+
+@Composable
+private fun SettingToggle(icon: String, title: String, checked: Boolean, hint: String = "", change: (Boolean) -> Unit) {
+    SettingRow(icon, title, { change(!checked) }) {
+        Column(Modifier.weight(1f).semantics {
+            role = Role.Switch
+            stateDescription = if (checked) "已开" else "已关"
+        }) {
+            FitLabel(title, 16, pal.ink, Medium)
+            if (hint.isNotBlank()) T(hint, 12, pal.muted)
+        }
+        Space(6)
+        SwitchTrack(checked, change)
+    }
+}
+
+@Composable
+internal fun AppearanceControls(detail: Boolean) {
+    val s = rz
+    val b = bk
+    val level = motion
+    var openPalette by remember { mutableStateOf(detail) }
+    var hue by remember(b.raw.optInt("hue")) { mutableFloatStateOf(b.raw.optInt("hue") / 3.6f) }
+    CardBox {
+        val keys = listOf("auto", "light", "dark")
+        SettingRow("Moon", "外观", { if (!detail) s.open("appearance") else openPalette = true }) {
+            T("外观", 16, pal.ink, Medium, Modifier.width(44.dp))
+            Segments(listOf("自动", "浅色", "深色"), keys.indexOf(b.raw.str("theme")).coerceAtLeast(0),
+                Modifier.weight(1f)) { s.patch("theme" to keys[it]) }
+        }
+        Line(56)
+        SettingRow("Sparkles", "动效", { if (!detail) s.open("appearance") else openPalette = true }) {
+            T("动效", 16, pal.ink, Medium, Modifier.width(44.dp))
+            Segments(listOf("标准", "精简", "关闭"), s.preferredMotion.coerceIn(0, 2),
+                Modifier.weight(1f)) { s.setMotion(it) }
+        }
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled())
+            T("系统已关闭动态效果。", 13, pal.muted, modifier = Modifier.padding(horizontal = 16.dp))
+        Line(56)
+        SettingRow("Palette", "主题色与收支配色", {
+            if (detail) openPalette = !openPalette else s.open("appearance")
+        }) {
+            FitLabel("主题色与收支配色", 16, pal.ink, Medium, Modifier.weight(1f))
+            Box(Modifier.size(18.dp).background(pal.tint, CircleShape))
+            Space(12)
+            Glyph(if (!detail) "ChevronRight" else if (openPalette) "ChevronUp" else "ChevronDown", 14, pal.muted)
+        }
+        AnimatedVisibility(
+            openPalette,
+            enter =
+                expandVertically(level.spec(Motion.settle)) +
+                    fadeIn(level.spec(Motion.fade)),
+            exit =
+                shrinkVertically(level.spec(Motion.focus)) +
+                    fadeOut(level.spec(Motion.fade)),
+        ) {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    (if (pal.dark) nights else accents).forEachIndexed { i, value ->
+                        Box(
+                            Modifier.size(27.dp)
+                                .background(rgb(value), CircleShape)
+                                .clip(CircleShape)
+                                .hit("选择主题色") { s.patch("tint" to i) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (i == b.raw.optInt("tint"))
+                                Glyph("Check", 18, if (pal.dark) rgb(0x11151d) else Color.White)
+                        }
+                    }
+                    Box(
+                        Modifier.size(27.dp)
+                            .clip(CircleShape)
+                            .background(Color.hsv((hue * 3.6f).coerceIn(0f, 360f), .65f, .75f))
+                            .hit("自定义主题色") {
+                                s.patch("tint" to 8, "hue" to (hue * 3.6f).roundToInt())
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(
+                            if (b.raw.optInt("tint") == 8) "Check" else "Plus",
+                            17,
+                            Color.White,
+                        )
+                    }
+                }
+                if (b.raw.optInt("tint") == 8)
+                    Row(
+                        Modifier.padding(horizontal = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T("色相", 15)
+                        Space()
+                        VolumeTrack(
+                            hue,
+                            { hue = it },
+                            Modifier.weight(1f),
+                            { s.patch("hue" to (it * 3.6f).roundToInt().coerceIn(0, 360)) },
+                            "色相",
+                        )
+                        Box(
+                            Modifier.size(24.dp)
+                                .background(
+                                    Color.hsv((hue * 3.6f).coerceIn(0f, 360f), .7f, .75f),
+                                    CircleShape,
+                                )
+                        )
+                    }
+                Row(
+                    Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (reverse in listOf(false, true)) {
+                        val on = reverse == b.raw.flag("greenOut")
+                        Column(
+                            Modifier.weight(1f)
+                                .clip(round(14))
+                                .background(if (on) pal.soft else pal.paper)
+                                .border(1.dp, if (on) pal.tint else pal.line, round(14))
+                                .hit { s.patch("greenOut" to reverse) }
+                                .padding(10.dp)
+                        ) {
+                            FitLabel("支出   −100", 14, if (on) pal.expense else pal.income, Semi)
+                            FitLabel("收入   +100", 14, if (on) pal.income else pal.expense, Semi)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CategorySettings() {
+    val s = rz
+    SheetPage("分类管理") {
+        CardBox {
+            for (kind in listOf("支出", "收入")) {
+                if (kind == "收入") Line(56)
+                SettingLink(kind + "分类", "管理", if (kind == "收入") "CircleArrowUp" else "CircleArrowDown") {
+                    s.open("manageCategories", item = CategoryPick(kind, "", "") { parent ->
+                        if (parent.isNotEmpty()) s.open("manageCategories", item = CategoryPick(kind, parent, "") {})
+                    })
+                }
+            }
+        }
+        Hint("点选分类查看二级分类。使用管理可重命名、移出或恢复分类。")
+    }
+}
+
+@Composable
 fun SettingsScreen() {
     val s = rz
     val b = bk
-    var openPalette by remember { mutableStateOf(false) }
     var samples by remember { mutableStateOf(false) }
     var sample by remember { mutableIntStateOf(-1) }
-    var hue by remember(b.raw.optInt("hue")) { mutableFloatStateOf(b.raw.optInt("hue") / 3.6f) }
-    val level = motion
     val audio = LocalContext.current.getSystemService(android.media.AudioManager::class.java)
     var volume by
         remember(b.raw.optInt("effectVolume", 85)) {
             mutableFloatStateOf(b.raw.optInt("effectVolume", 85).toFloat())
         }
-    SheetPage("设置") {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                androidx.compose.ui.res.painterResource(R.drawable.app_icon),
-                null,
-                Modifier.size(54.dp).clip(round(13)),
-            )
-            Space(13)
-            Column {
-                T("日账", 22, pal.ink, Heavy)
-                T("${s.bookTitle}  ·  ${b.rows.size} 笔记录", 14, pal.muted)
-            }
-        }
-        Gap()
-        CardBox { Option("切换账本", s.bookTitle, "BookOpen") { s.open("books") } }
-        Gap(9)
-        CardBox { Option("多设备同步", "文件同步", "Cloud") { s.open("exchange", "sync") } }
-        Gap(9)
+    SettingsRoot {
         CardBox {
-            Option("小组件", "桌面快捷记账", "LayoutGrid") {
-                s.ask(
-                    "日账 · 随手记",
-                    "长按桌面空白处，找到小组件或桌面工具，搜索「日账」。支持查看今日支出和预算，拉宽后可直接打开截图和语音记账。锁屏入口由系统决定。",
-                    "知道了",
-                ) {}
+            Row(Modifier.height(84.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).fillMaxHeight().hit("账本概览") { s.open("overview") }
+                    .padding(start = 16.dp, end = 8.dp), verticalArrangement = Arrangement.Center) {
+                    T(s.bookTitle, 21, pal.ink, Bold)
+                    Gap(3)
+                    T("${b.rows.size} 笔  ·  账本概览 ›", 14, pal.muted, Medium)
+                }
+                Box(Modifier.size(82.dp, 44.dp).clip(CircleShape).background(pal.soft)
+                    .hit("切换账本", style = PressStyle.Key) { s.open("books") },
+                    contentAlignment = Alignment.Center) { FitLabel("切换账本", 14, pal.tint, Medium) }
             }
         }
-        Gap()
-        if (b.rows.isNotEmpty()) {
-            CardBox { Option("账本概览", "${b.days.size} 天有记录", "ChartColumn") { s.open("overview") } }
-            Gap()
-        }
+        SettingsTitle("账本与同步")
         CardBox {
-            Option("导入与导出", "备份 · 恢复", "ArrowDownUp") { s.open("exchange") }
-            Line(58)
-            MoneyOption(
-                "月度预算",
-                if (b.budget > 0) money(b.budget, b.hidden) else "未设置",
-                "ChartPie",
-            ) {
-                s.budgetDialog()
-            }
-            Line(58)
-            Option("默认账户", b.accountName(b.defaultAccount).ifEmpty { "最近使用" }, "CreditCard") {
+            SettingLink("切换账本", s.bookTitle, "BookOpen") { s.open("books") }
+            Line(56)
+            SettingLink("多设备同步", "文件同步", "Cloud") { s.open("exchange", "sync") }
+            Line(56)
+            SettingLink("小组件", "桌面快捷记账", "LayoutGrid") { s.open("widgets") }
+        }
+        SettingsTitle("数据与安全")
+        CardBox {
+            SettingLink("导入与导出", "备份 · 恢复", "ArrowDownUp") { s.open("exchange") }
+            Line(56)
+            SettingLink("月度预算", if (b.budget > 0) money(b.budget, b.hidden) else "未设置",
+                "ChartPie") { s.budgetDialog() }
+            Line(56)
+            SettingLink("默认账户", b.accountName(b.defaultAccount).ifEmpty { "最近使用" }, "CreditCard") {
                 s.choose(
                     Choice(
                         "默认账户",
@@ -164,159 +341,23 @@ fun SettingsScreen() {
                     }
                 )
             }
-            Line(58)
-            Option("账单回收站", if (b.trash.isEmpty()) "保留 30 天" else "${b.trash.size} 笔", "Trash2") {
+            Line(56)
+            SettingLink("账单回收站", if (b.trash.isEmpty()) "保留 30 天" else "${b.trash.size} 笔", "Trash2") {
                 s.open("trash")
             }
-        }
-        if (b.removed.isNotEmpty()) {
-            Gap()
-            CardBox {
-                Option("已删除账户", "${b.removed.size} 个", "Undo2") {
-                    s.open("removedAccounts")
-                }
+            if (b.removed.isNotEmpty()) {
+                Line(56)
+                SettingLink("已删除账户", "${b.removed.size} 个", "Undo2") { s.open("removedAccounts") }
             }
         }
+        SettingsTitle("外观与声音")
+        AppearanceControls(false)
         Gap()
         CardBox {
-            Row(
-                Modifier.padding(horizontal = 16.dp).height(58.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                T("外观", 16, pal.ink, Medium, Modifier.width(64.dp))
-                val keys = listOf("auto", "light", "dark")
-                Segments(
-                    listOf("自动", "浅色", "深色"),
-                    keys.indexOf(b.raw.str("theme")).coerceAtLeast(0),
-                    Modifier.weight(1f),
-                ) {
-                    s.patch("theme" to keys[it])
-                }
-            }
+            SettingToggle("Volume2", "操作音效", !b.muted) { s.patch("muteEffects" to !it) }
             Line()
             Row(
-                Modifier.padding(horizontal = 16.dp).height(58.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                T("动效", 16, pal.ink, Medium, Modifier.width(64.dp))
-                Segments(
-                    listOf("标准", "精简", "关闭"),
-                    s.preferredMotion.coerceIn(0, 2),
-                    Modifier.weight(1f),
-                ) {
-                    s.setMotion(it)
-                }
-            }
-            Line()
-            Option("主题色与收支配色", if (openPalette) "收起" else "选择", "Palette") {
-                openPalette = !openPalette
-            }
-            AnimatedVisibility(
-                openPalette,
-                enter =
-                    expandVertically(tween(level.ms(Motion.settle))) +
-                        fadeIn(tween(level.ms(Motion.fade))),
-                exit =
-                    shrinkVertically(tween(level.ms(Motion.focus))) +
-                        fadeOut(tween(level.ms(Motion.fade))),
-            ) {
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        (if (pal.dark) nights else accents).forEachIndexed { i, value ->
-                            Box(
-                                Modifier.size(27.dp)
-                                    .background(rgb(value), CircleShape)
-                                    .clip(CircleShape)
-                                    .hit("选择主题色") { s.patch("tint" to i) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (i == b.raw.optInt("tint"))
-                                    Glyph("Check", 18, if (pal.dark) rgb(0x11151d) else Color.White)
-                            }
-                        }
-                        Box(
-                            Modifier.size(27.dp)
-                                .clip(CircleShape)
-                                .background(Color.hsv((hue * 3.6f).coerceIn(0f, 360f), .65f, .75f))
-                                .hit("自定义主题色") {
-                                    s.patch("tint" to 8, "hue" to (hue * 3.6f).roundToInt())
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Glyph(
-                                if (b.raw.optInt("tint") == 8) "Check" else "Plus",
-                                17,
-                                Color.White,
-                            )
-                        }
-                    }
-                    if (b.raw.optInt("tint") == 8)
-                        Row(
-                            Modifier.padding(horizontal = 15.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            T("色相", 15)
-                            Space()
-                            VolumeTrack(
-                                hue,
-                                { hue = it },
-                                Modifier.weight(1f),
-                                { s.patch("hue" to (it * 3.6f).roundToInt().coerceIn(0, 360)) },
-                                "色相",
-                            )
-                            Box(
-                                Modifier.size(24.dp)
-                                    .background(
-                                        Color.hsv((hue * 3.6f).coerceIn(0f, 360f), .7f, .75f),
-                                        CircleShape,
-                                    )
-                            )
-                        }
-                    Row(
-                        Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (reverse in listOf(false, true)) {
-                            val on = reverse == b.raw.flag("greenOut")
-                            Column(
-                                Modifier.weight(1f)
-                                    .clip(round(14))
-                                    .background(if (on) pal.soft else pal.paper)
-                                    .border(1.dp, if (on) pal.tint else pal.line, round(14))
-                                    .hit { s.patch("greenOut" to reverse) }
-                                    .padding(10.dp)
-                            ) {
-                                FitLabel("支出   −100", 14, if (on) pal.expense else pal.income, Semi)
-                                FitLabel("收入   +100", 14, if (on) pal.income else pal.expense, Semi)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Gap()
-        CardBox {
-            Toggle("常用分类优先", !b.raw.flag("fixedOrder")) { s.patch("fixedOrder" to !it) }
-            Line()
-            Toggle("隐藏金额", b.hidden) { s.setHidden() }
-            Line()
-            Toggle("记账成功反馈", !b.raw.flag("muteSaveFeedback"), "成功提示和触感") {
-                s.patch("muteSaveFeedback" to !it)
-            }
-            Line()
-            Toggle("金额按键轻振", !b.raw.flag("muteKeys")) { s.patch("muteKeys" to !it) }
-            Line()
-            Toggle("启动时打开记一笔", s.entryOnLaunch) { s.updateEntryOnLaunch(it) }
-        }
-        Gap()
-        CardBox {
-            Toggle("操作音效", !b.muted) { s.patch("muteEffects" to !it) }
-            Line()
-            Row(
-                Modifier.height(56.dp).padding(horizontal = 16.dp),
+                Modifier.height(Design.form).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 T("音量", 15)
@@ -335,7 +376,7 @@ fun SettingsScreen() {
                     align = TextAlign.End,
                 )
             }
-            Option("试听", "仅手动播放", "Volume2") { samples = !samples }
+            SettingLink("试听", "仅手动播放", "Volume2") { samples = !samples }
             if (samples)
                 Column {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
@@ -367,7 +408,24 @@ fun SettingsScreen() {
                     )
                 }
         }
-        Hint("账本默认保存在本机，卸载或换机前请逐本导出完整备份。")
+        SettingsTitle("记账偏好")
+        CardBox {
+            SettingLink("分类管理", "支出 · 收入", "Tag") { s.open("categorySettings") }
+            Line(56)
+            SettingToggle("LayoutGrid", "常用分类优先", !b.raw.flag("fixedOrder")) { s.patch("fixedOrder" to !it) }
+            Line(56)
+            SettingToggle("EyeOff", "隐藏金额", b.hidden) { s.setHidden() }
+            Line(56)
+            SettingToggle("CircleCheck", "记账成功反馈", !b.raw.flag("muteSaveFeedback"), "账单摘要、存钱进度和触感") {
+                s.patch("muteSaveFeedback" to !it)
+            }
+            Line(56)
+            SettingToggle("Vibrate", "金额按键轻振", !b.raw.flag("muteKeys")) { s.patch("muteKeys" to !it) }
+            Line(56)
+            SettingToggle("CirclePlus", "启动时打开记一笔", s.entryOnLaunch) { s.updateEntryOnLaunch(it) }
+        }
+        Gap(12)
+        T("默认保存在本机。换机或卸载前请先完整备份。", 13, pal.muted, lines = 2)
         Gap(22)
         T(
             "日账  ·  ${BuildConfig.VERSION_NAME}  ( ${BuildConfig.VERSION_CODE} )",
@@ -411,6 +469,10 @@ fun BooksScreen() {
                     IconTap("Pencil", "重命名账本", ink = pal.tint, size = 19) {
                         s.prompt("重命名账本", info.name) { s.switchBook(info.id, it) }
                     }
+                    if (isId(info.id) && s.books.size > 1)
+                        IconTap("Trash2", "删除账本${info.name}", ink = pal.red, size = 17) {
+                            s.confirmDeletion(info)
+                        }
                 }
             }
             Gap(9)
@@ -446,11 +508,11 @@ fun OverviewScreen() {
         }
     Column(Modifier.fillMaxSize()) {
         SheetHeader("账本概览")
-        Segments(sections, mode, Modifier.padding(horizontal = 18.dp).fillMaxWidth()) { mode = it }
+        Segments(sections, mode, Modifier.padding(horizontal = Design.inset).fillMaxWidth()) { mode = it }
         key(mode) {
             LazyColumn(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(18.dp),
+                contentPadding = PaddingValues(Design.inset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (mode == 0)
@@ -469,7 +531,7 @@ fun OverviewScreen() {
                 items(grouping) { (k, list) ->
                     val title = if (mode == 3) b.accountName(k) else k
                     CardBox(
-                        Modifier.hit {
+                        onClick = {
                             s.showList(
                                 title,
                                 list,

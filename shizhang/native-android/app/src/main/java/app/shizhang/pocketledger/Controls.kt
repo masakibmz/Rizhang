@@ -28,48 +28,6 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-val accents = listOf(0x1c50cf, 0x7040c5, 0xad306b, 0xb93038, 0x984403, 0x0f7048, 0x006c79, 0x434755)
-val nights = listOf(0x98b9ff, 0xc0a5ff, 0xff9bc4, 0xff9895, 0xffbd7a, 0x70e0b8, 0x78dee5, 0xc2c8d4)
-
-fun rgb(rgb: Int) = Color(0xff000000.toInt() or rgb)
-
-class Palette(val dark: Boolean, b: Book) {
-    private fun c(day: Int, night: Int) = rgb(if (dark) night else day)
-
-    val ink = c(0x182033, 0xeff3fa)
-    val muted = c(0x566176, 0xb4c1d4)
-    val paper = c(0xffffff, 0x202735)
-    val sheet = c(0xeff2f7, 0x161c26)
-    val floating = c(0xffffff, 0x272f3e)
-    val receipt = c(0xfffef9, 0x242b38)
-    val line = c(0x33425b, 0xd1dcf0).copy(if (dark) .14f else .115f)
-    val tint =
-        b.raw.optInt("tint").let { i ->
-            if (i == 8)
-                Color.hsv(
-                    b.raw.optInt("hue").coerceIn(0, 360).toFloat(),
-                    if (dark) .32f else .81f,
-                    if (dark) 1f else .43f,
-                )
-            else rgb((if (dark) nights else accents).getOrElse(i) { accents.first() })
-        }
-    val onTint = if (dark) rgb(0x11151d) else Color.White
-    val bg = lerp(c(0xf5f7fb, 0x11151d), tint, if (dark) .018f else .026f)
-    val soft = lerp(paper, tint, if (dark) .17f else .09f)
-    private val good = c(0x056845, 0x60dfb1)
-    private val bad = c(0xb92d40, 0xff929a)
-    val red = bad
-    val income = if (b.raw.flag("greenOut")) bad else good
-    val expense = if (b.raw.flag("greenOut")) good else bad
-
-    fun bill(r: Bill) =
-        when {
-            r.move -> ink
-            r.credit -> income
-            else -> expense
-        }
-}
-
 val LocalLedger = staticCompositionLocalOf<RzState> { error("No ledger") }
 val LocalInk = compositionLocalOf<Palette> { error("No theme") }
 val rz: RzState
@@ -139,10 +97,9 @@ fun Glyph(
     modifier: Modifier = Modifier,
     description: String? = null,
 ) {
-    val art = rz.art
-    val image = remember(name) { art.load("ui/$name.png")?.asImageBitmap() }
+    val image = artwork("ui/$name.png", size)
     if (image != null)
-        Image(image, description, modifier.size(size.dp), colorFilter = ColorFilter.tint(ink))
+        Image(image.image, description, image.fade(modifier.size(size.dp)), colorFilter = ColorFilter.tint(ink))
     else Box(modifier.size(size.dp))
 }
 
@@ -173,8 +130,8 @@ fun Tile(name: String, size: Int = 39, fallback: String = "", modifier: Modifier
                     .takeIf { it.isNotEmpty() }
             }
         }
-    val bitmap = remember(asset) { asset?.let { s.art.load("art/$it.png")?.asImageBitmap() } }
-    val radius = round((size * .285).roundToInt())
+    val bitmap = artwork(asset?.let { "art/$it.png" }, size)
+    val radius = round((size * .27).roundToInt())
     Box(
         modifier
             .size(size.dp)
@@ -182,13 +139,14 @@ fun Tile(name: String, size: Int = 39, fallback: String = "", modifier: Modifier
             .background(
                 if (asset == null && name.isNotBlank())
                     rgb(accents[Math.floorMod(name.hashCode(), accents.size)])
-                else if (asset == null) pal.soft
-                else if (asset.startsWith("bm")) Color.White else Color.Transparent
+                else if (bitmap == null) pal.soft
+                else if (asset?.startsWith("bm") == true) Color.White else Color.Transparent
             ),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null)
-            Image(bitmap, null, Modifier.fillMaxSize(if (asset!!.startsWith("bm")) .87f else 1f))
+            Image(bitmap.image, null, bitmap.fade(Modifier.fillMaxSize(if (asset!!.startsWith("bm")) .87f else 1f)))
+        else if (asset != null) Box(Modifier.fillMaxSize())
         else if (name.isNotBlank())
             Glyph(
                 when {
@@ -211,10 +169,17 @@ fun Modifier.hit(
     enabled: Boolean = true,
     vibrate: Boolean = true,
     pulse: Pulse = Pulse.Select,
+    style: PressStyle = if (pulse == Pulse.Key) PressStyle.Key else PressStyle.Row,
     click: () -> Unit,
 ): Modifier {
     val view = LocalView.current
-    return this.clickable(enabled = enabled, onClickLabel = label, role = Role.Button) {
+    return this.clickable(
+        interactionSource = null,
+        indication = LedgerPress(pal.dark, motion, style),
+        enabled = enabled,
+        onClickLabel = label,
+        role = Role.Button,
+    ) {
         if (vibrate) view.pulse(pulse)
         click()
     }
@@ -234,8 +199,8 @@ fun IconTap(
         modifier
             .size(Design.action)
             .clip(CircleShape)
-            .background(fill)
-            .hit(label, pulse = Pulse.Light, click = click),
+            .hit(label, pulse = Pulse.Light, style = PressStyle.Key, click = click)
+            .background(fill),
         contentAlignment = Alignment.Center,
     ) {
         Glyph(name, size, ink, description = label)
@@ -247,14 +212,18 @@ fun CardBox(
     modifier: Modifier = Modifier,
     fill: Color = pal.paper,
     radius: Int = Design.card,
+    label: String? = null,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier
             .fillMaxWidth()
+            .then(if (fill == pal.paper && radius >= Design.card) Modifier.surfaceShadow(radius, CardShadow, pal) else Modifier)
             .clip(round(radius))
+            .then(if (onClick == null) Modifier else Modifier.hit(label, click = onClick))
             .background(fill)
-            .border(Design.stroke, pal.line, round(radius)),
+            .border(Design.stroke, pal.border, round(radius)),
         content = content,
     )
 }
@@ -262,7 +231,7 @@ fun CardBox(
 @Composable
 fun Line(inset: Int = 16) {
     Box(
-        Modifier.fillMaxWidth().padding(start = inset.dp).height(Design.stroke).background(pal.line)
+        Modifier.fillMaxWidth().padding(start = inset.dp, end = 12.dp).height(Design.stroke).background(pal.line)
     )
 }
 
@@ -282,7 +251,7 @@ fun Section(title: String, detail: String = "", action: (() -> Unit)? = null) {
         Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(title, 18, pal.ink, Bold, Modifier.weight(1f))
+        T(title, Design.section, pal.ink, Bold, Modifier.weight(1f))
         if (detail.isNotEmpty())
             T(
                 detail,
@@ -347,7 +316,7 @@ fun Option(
             Glyph("Check", 19, pal.tint)
         } else if (click != null) {
             Space(6)
-            Glyph("ChevronRight", 16, pal.muted.copy(alpha = .78f))
+            Glyph("ChevronRight", 13, pal.muted)
         }
     }
 }
@@ -387,13 +356,13 @@ fun CTA(
     Box(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .clip(round(16))
+            .heightIn(min = Design.form)
+            .clip(round(Design.control))
+            .hit(title, enabled, style = PressStyle.Key, click = click)
             .background(
                 if (secondary) color.copy(alpha = .10f)
                 else color.copy(alpha = if (enabled) 1f else .4f)
             )
-            .hit(title, enabled, click = click)
             .padding(horizontal = 8.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -410,9 +379,10 @@ fun Segments(
     set: (Int) -> Unit,
 ) {
     val theme = pal
-    val x by animateFloatAsState(selected.toFloat(), tween(motion.ms(Motion.focus)), label = "选择")
+    val x by animateFloatAsState(selected.toFloat(), motion.spec(Motion.focus), label = "选择")
     BoxWithConstraints(
         modifier
+            .reserveReturn()
             .height(36.dp)
             .clip(round(14))
             .background(pal.muted.copy(alpha = .12f))
@@ -429,10 +399,14 @@ fun Segments(
         Row(Modifier.fillMaxSize()) {
             labels.forEachIndexed { index, name ->
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().clip(round(10)).hit(name) { set(index) },
+                    Modifier.weight(1f).fillMaxHeight().clip(round(10)).hit(name, style = PressStyle.Glass) { set(index) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (icons) Glyph(name, 17, if (index == selected) pal.tint else pal.muted)
+                    if (icons) Glyph(name, 16, pal.ink, description = when (name) {
+                        "ChartPie" -> "环图"
+                        "ChartColumn" -> "柱状图"
+                        else -> name
+                    })
                     else
                         FitLabel(
                             name,
@@ -468,7 +442,7 @@ fun Placeholder(
         }
         if (click != null) {
             Gap(9)
-            T(action, 15, pal.tint, Semi, Modifier.clip(round(14)).hit { click() }.padding(12.dp))
+            T(action, 15, pal.tint, Semi, Modifier.clip(round(14)).hit(style = PressStyle.Key) { click() }.padding(12.dp))
         }
     }
 }
@@ -489,7 +463,7 @@ fun Field(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 47.dp)
+            .heightIn(min = Design.form)
             .background(pal.muted.copy(alpha = .083f), round(14))
             .padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -501,7 +475,7 @@ fun Field(
         BasicTextField(
             value,
             { if (it.length <= 1000) change(it) },
-            Modifier.weight(1f).focusRequester(request).padding(vertical = 10.dp),
+            Modifier.weight(1f).reserveReturn().focusRequester(request).padding(vertical = 10.dp),
             textStyle = TextStyle(color = pal.ink, fontSize = 16.sp),
             cursorBrush = SolidColor(pal.tint),
             singleLine = true,

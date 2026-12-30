@@ -3,6 +3,7 @@ package app.shizhang.pocketledger
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.*
 import kotlin.math.*
 
 object Motion {
@@ -20,7 +21,7 @@ enum class Movement {
     Reduced,
     Off;
 
-    fun ms(duration: Int) =
+    fun ms(duration: Int) = if (duration <= 0) 0 else
         when (this) {
             Standard -> duration
             Reduced -> min(120, duration)
@@ -29,6 +30,34 @@ enum class Movement {
 
     val full
         get() = this == Standard
+}
+
+// The first zero-velocity point of an underdamped unit step is π / ωd.
+// Use the 99.9% settling point for the critically damped reduced-motion response.
+internal fun springStiffness(ms: Int, damping: Float): Float {
+    val omega = (if (damping < 1f) PI / sqrt(1.0 - damping * damping) else 9.2334) *
+        1000 / ms.coerceAtLeast(1)
+    return (omega * omega).toFloat()
+}
+
+fun <T> Movement.spec(duration: Int): FiniteAnimationSpec<T> {
+    val ms = ms(duration)
+    if (ms == 0) return snap()
+    return TimedSpring(ms, if (full) Motion.damping else 1f)
+}
+
+// Keep Compose's per-component velocity on retarget, but end on the specified frame,
+// independently of the units and visibility threshold of the animated property.
+private data class TimedSpring<T>(val ms: Int, val damping: Float) : FiniteAnimationSpec<T> {
+    override fun <V : AnimationVector> vectorize(
+        converter: TwoWayConverter<T, V>
+    ): VectorizedFiniteAnimationSpec<V> {
+        val spring = spring<T>(damping, springStiffness(ms, damping)).vectorize(converter)
+        return object : VectorizedFiniteAnimationSpec<V> by spring {
+            override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V) =
+                ms * 1_000_000L
+        }
+    }
 }
 
 val LocalMotion = staticCompositionLocalOf { Movement.Standard }

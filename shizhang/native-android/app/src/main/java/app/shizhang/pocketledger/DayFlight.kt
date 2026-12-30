@@ -26,7 +26,50 @@ import kotlinx.coroutines.*
 internal fun pinchProgress(start: Float, scale: Float, month: Boolean) =
     fraction(start + (1 - scale) * if (month) 1.95f else 2.2f)
 
-internal class DayFlight(initial: Int) {
+internal data class DayPosition(val mode: Int, val item: Int, val offset: Int, val calendar: Int)
+internal data class CalendarCell(
+    val coords: LayoutCoordinates,
+    val calendarIconY: Float,
+    val anchor: Offset?,
+)
+
+internal class DayFlight(
+    initial: Int,
+    val lines: LazyListState = LazyListState(),
+    val gridScroll: ScrollState = ScrollState(0),
+) {
+    private var saved: DayPosition? = null
+
+    fun begin(mode: Int) {
+        if (saved == null) saved = DayPosition(mode, lines.firstVisibleItemIndex,
+            lines.firstVisibleItemScrollOffset, gridScroll.value)
+    }
+
+    fun finish(mode: Int) {
+        val restore = saved?.takeIf { it.mode == mode }
+        saved = null
+        if (restore != null) {
+            if (lines.firstVisibleItemIndex != restore.item || lines.firstVisibleItemScrollOffset != restore.offset)
+                lines.requestScrollToItem(restore.item, restore.offset)
+            gridScroll.dispatchRawDelta((restore.calendar - gridScroll.value).toFloat())
+        }
+        destination = mode
+        q = mode.toFloat()
+        pinching = false
+        focus = null
+        target = Offset.Zero
+    }
+
+    fun dispose(mode: Int) {
+        finish(mode)
+        icons.clear()
+        cells.clear()
+        root = null
+        monthly = null
+        daily = null
+        panelOrigin = Offset.Zero
+    }
+
     var q by mutableFloatStateOf(initial.toFloat())
     var pinching by mutableStateOf(false)
     var destination by mutableIntStateOf(initial)
@@ -35,23 +78,23 @@ internal class DayFlight(initial: Int) {
     var daily by mutableStateOf<LayoutCoordinates?>(null)
     var monthly by mutableStateOf<LayoutCoordinates?>(null)
     val icons = mutableStateMapOf<String, Pair<Bill, LayoutCoordinates>>()
-    val cells = mutableStateMapOf<LocalDate, LayoutCoordinates>()
+    val cells = mutableStateMapOf<LocalDate, CalendarCell>()
     var target by mutableStateOf(Offset.Zero)
     var panelOrigin by mutableStateOf(Offset.Zero)
     val active by derivedStateOf { pinching || q != destination.toFloat() }
 
-    fun point(parent: LayoutCoordinates?, child: LayoutCoordinates?, anchor: Float = .5f): Offset? {
+    fun point(parent: LayoutCoordinates?, child: LayoutCoordinates?, y: Float? = null): Offset? {
         if (parent?.isAttached != true || child?.isAttached != true) return null
         return parent.localPositionOf(
             child,
-            Offset(child.size.width * .5f, child.size.height * anchor),
+            Offset(child.size.width * .5f, y ?: child.size.height * .5f),
         )
     }
 
     fun nearest(p: Offset): LocalDate? =
-        cells.entries
+        cells.entries.filter { it.value.coords.isAttached }
             .minByOrNull {
-                point(root, it.value)?.minus(p)?.getDistanceSquared() ?: Float.MAX_VALUE
+                point(root, it.value.coords)?.minus(p)?.getDistanceSquared() ?: Float.MAX_VALUE
             }
             ?.key
 }
@@ -59,10 +102,26 @@ internal class DayFlight(initial: Int) {
 internal val LocalFlight = staticCompositionLocalOf<DayFlight?> { null }
 
 @Composable
+internal fun Modifier.flightCell(day: LocalDate, iconY: Dp): Modifier {
+    val flight = LocalFlight.current ?: return this
+    val y = with(LocalDensity.current) { iconY.toPx() }
+    val owner = remember(flight, day) { arrayOfNulls<LayoutCoordinates>(1) }
+    DisposableEffect(flight, day) {
+        onDispose { if (flight.cells[day]?.coords === owner[0]) flight.cells.remove(day) }
+    }
+    return onGloballyPositioned {
+        owner[0] = it
+        // Capture after placement so a reveal uses the new scroll offset, even if
+        // Compose retained the same LayoutCoordinates for this date.
+        flight.cells[day] = CalendarCell(it, y, flight.point(flight.monthly, it, y))
+    }
+}
+
+@Composable
 internal fun Modifier.flightIcon(r: Bill, timeline: Boolean): Modifier {
     val flight = LocalFlight.current
     if (!timeline || flight == null) return this
-    DisposableEffect(r.id) { onDispose { flight.icons.remove(r.id) } }
+    DisposableEffect(flight, r.id) { onDispose { flight.icons.remove(r.id) } }
     return onGloballyPositioned { flight.icons[r.id] = r to it }
         .graphicsLayer { alpha = if (flight.active && flight.target != Offset.Zero) 0f else 1f }
 }
@@ -70,7 +129,10 @@ internal fun Modifier.flightIcon(r: Bill, timeline: Boolean): Modifier {
 @Composable
 internal fun Modifier.flightPanel(calendar: Boolean): Modifier {
     val flight = LocalFlight.current ?: return this
-    return onGloballyPositioned {
+    DisposableEffect(flight, calendar) {
+        onDispose { if (calendar) flight.monthly = null else flight.daily = null }
+    }
+    return onPlaced {
             if (!calendar)
                 flight.panelOrigin =
                     flight.root
@@ -91,7 +153,8 @@ internal fun Modifier.flightPanel(calendar: Boolean): Modifier {
             scaleX = if (calendar) 1 + .9f * (1 - t) * (1 - t) else 1 - .32f * t
             scaleY = scaleX
         }
-        .onGloballyPositioned { if (calendar) flight.monthly = it else flight.daily = it }
+        .onPlaced { if (calendar) flight.monthly = it else flight.daily = it }
+        .clip(ContinuousCorner(Design.card.toFloat(), topOnly = true))
 }
 
 @Composable
@@ -99,7 +162,9 @@ private fun FlightIcons(flight: DayFlight, date: LocalDate) {
     val grid = flight.monthly ?: return
     val list = flight.daily ?: return
     if (!grid.isAttached || !list.isAttached || flight.root?.isAttached != true) return
-    val anchor = flight.point(grid, flight.cells[date], .46f) ?: return
+    val cell = flight.cells[date] ?: return
+    if (!cell.coords.isAttached) return
+    val anchor = cell.anchor ?: flight.point(grid, cell.coords, cell.calendarIconY) ?: return
     val origin = flight.panelOrigin
     SideEffect { flight.target = anchor }
     val visible =
@@ -112,8 +177,8 @@ private fun FlightIcons(flight: DayFlight, date: LocalDate) {
     Box(
         Modifier.fillMaxWidth()
             .offset { IntOffset(0, origin.y.roundToInt()) }
-            .clipToBounds()
             .height(with(LocalDensity.current) { list.size.height.toDp() })
+            .clip(ContinuousCorner(Design.card.toFloat(), topOnly = true))
     ) {
         visible.forEachIndexed { i, (row, start) ->
             Tile(
@@ -138,12 +203,21 @@ private fun FlightIcons(flight: DayFlight, date: LocalDate) {
 fun LedgerTabs() {
     val s = rz
     val level = motion
-    val flight = remember { DayFlight(s.tab) }
+    val lines = rememberLazyListState()
+    val grid = rememberScrollState()
+    val flight = remember { DayFlight(s.ledgerMode, lines, grid) }
+    val visible = s.foreground && s.navigation.top == null
+    DisposableEffect(flight) { onDispose { flight.dispose(s.ledgerMode) } }
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    val target = s.tab.coerceIn(0, 1)
+    val target = s.ledgerMode
     val active = flight.active || target != flight.destination
-    LaunchedEffect(target, flight.pinching, level) {
+    LaunchedEffect(target, flight.pinching, level, visible) {
+        if (!visible) {
+            flight.finish(target)
+            return@LaunchedEffect
+        }
         if (flight.pinching) return@LaunchedEffect
+        if (target != flight.destination) flight.begin(flight.destination)
         flight.destination = target
         val start = flight.q
         if (start != target.toFloat()) {
@@ -151,19 +225,19 @@ fun LedgerTabs() {
                 frames(max(Motion.fade, (abs(target - start) * Motion.period).roundToInt())) {
                     flight.q = mix(start, target.toFloat(), easeOut(it))
                 }
-            flight.q = target.toFloat()
         }
-        flight.focus = null
-        flight.target = Offset.Zero
+        flight.finish(target)
     }
     Box(
         Modifier.fillMaxSize()
             .clipToBounds()
-            .onGloballyPositioned { flight.root = it }
-            .pointerInput(flight, level) {
-                try {
-                    awaitEachGesture {
+            .onPlaced { flight.root = it }
+            .pointerInput(flight, level, visible) {
+                if (!visible) return@pointerInput
+                awaitEachGesture {
+                    try {
                         awaitFirstDown(false)
+                        if (s.busy) return@awaitEachGesture
                         var zoom = 1f
                         var from = 0
                         var start = 0f
@@ -172,11 +246,12 @@ fun LedgerTabs() {
                             val fingers = event.changes.filter { it.pressed }
                             if (fingers.size < 2) {
                                 if (flight.pinching) {
-                                    val change = abs(flight.q - from) > .35f
+                                    val change = event.type == PointerEventType.Release && abs(flight.q - from) > .35f
                                     if (change) {
                                         s.day = flight.focus ?: s.day
                                         if (from == 1) s.tickets.filter = "全部"
-                                        s.tab = 1 - from
+                                        else s.tickets.selectForMonth(s.book, s.day)
+                                        s.calendar = from == 0
                                     }
                                     flight.pinching = false
                                     break
@@ -185,7 +260,8 @@ fun LedgerTabs() {
                                 continue
                             }
                             if (!flight.pinching) {
-                                from = s.tab
+                                from = s.ledgerMode
+                                flight.begin(from)
                                 start = flight.q
                                 val center = (fingers[0].position + fingers[1].position) * .5f
                                 flight.focus =
@@ -196,9 +272,9 @@ fun LedgerTabs() {
                             flight.q = pinchProgress(start, zoom, from == 1)
                             event.changes.forEach { it.consume() }
                         }
+                    } finally {
+                        if (flight.pinching) flight.finish(s.ledgerMode)
                     }
-                } finally {
-                    flight.pinching = false
                 }
             }
     ) {
@@ -218,9 +294,9 @@ fun LedgerTabs() {
                         }
                     }
                 }
-            if (active && level.full)
-                Box(Modifier.fillMaxSize().zIndex(3f)) {
-                    FlightIcons(flight, flight.focus ?: s.day)
+            if (active)
+                Box(Modifier.fillMaxSize().zIndex(3f).pointerInput(Unit) { detectTapGestures {} }) {
+                    if (level.full) FlightIcons(flight, flight.focus ?: s.day)
                 }
         }
     }
@@ -294,7 +370,7 @@ private fun DatePager(calendar: Boolean, day: LocalDate) {
                         )
                     job =
                         scope.launch {
-                            if (level.full && !cancelled)
+                            if (level.full && flight?.pinching != true)
                                 frames((duration * 1000).toInt()) { t ->
                                     x =
                                         mix(

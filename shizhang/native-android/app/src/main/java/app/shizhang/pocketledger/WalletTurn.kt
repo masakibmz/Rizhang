@@ -28,16 +28,16 @@ internal class WalletFlight(
     val deckTop: Float,
     val deckHeight: Float,
     val mini: Boolean,
+    val heading: Float = 30f,
+    val logo: Float = 32f,
 ) {
     val scroll = ScrollState(0)
-    // Both renderers use the same physical width and centre. The deck has
-    // 19dp margins and the detail sheet 18dp, and a grid tile is smaller still.
-    val detailWidth = deckWidth + 2f
+    val detailWidth = deckWidth
     val initial =
         source.copy(y = source.y + deckTop, scale = source.scale * deckWidth / detailWidth)
 
     fun pose(page: Route, density: Float): StackPose {
-        val dest = (page.topY - scroll.value) / density + 69f + detailWidth / PassRatio / 2
+        val dest = (page.topY - scroll.value) / density + Design.navHeader.value + 8f + detailWidth / PassRatio / 2
         return turnPose(initial, dest, page.progress)
     }
 
@@ -55,10 +55,32 @@ internal fun GraphicsLayerScope.applyPose(p: StackPose) {
     scaleX = p.scale
     scaleY = p.scale
     rotationX = p.pitch * 57.29578f
-    rotationY = p.yaw * 57.29578f
+    rotationY = safeYaw(p.yaw) * 57.29578f
     rotationZ = p.roll * 57.29578f
     cameraDistance = 4.6f * size.height.coerceAtLeast(1f)
     alpha = fraction(p.alpha)
+}
+
+internal fun walletRetreat(progress: Float) = 1f - .065f * phase(progress, .058f, .955f)
+
+@Composable
+internal fun CardBack() {
+    val scrim = pal.scrim
+    Box(Modifier.fillMaxSize().background(rgb(0x253853)).background(
+        Brush.verticalGradient(listOf(scrim.copy(.12f), scrim.copy(.58f)))
+    ).drawWithContent {
+        drawContent()
+        drawRect(rgb(0x161820), Offset(0f, size.height * .12f), Size(size.width, size.height * .22f))
+        drawRoundRect(Color.White.copy(.82f), Offset(size.width * .1f, size.height * .43f),
+            Size(size.width * .8f, size.height * .16f), CornerRadius(3.dp.toPx()))
+    })
+}
+
+internal fun GraphicsLayerScope.passShadow(p: StackPose) {
+    val full = walletFull(p.face)
+    shadowElevation = (3 + 3 * full + 8 * p.lift).dp.toPx()
+    spotShadowColor = Color.Black.copy(.12f + .085f * (full + p.lift))
+    shape = round(22)
 }
 
 internal fun Modifier.glint(pose: () -> StackPose): Modifier = drawWithContent {
@@ -85,8 +107,7 @@ internal fun BoxScope.WalletTurn(page: Route, flight: WalletFlight) {
     if (resting) return
     val pose = remember(page, density) { derivedStateOf { flight.pose(page, density) } }
     val back by remember(pose) { derivedStateOf { cos(pose.value.yaw) < 0 } }
-    val small by remember(page) { derivedStateOf { flight.mini && turnSpin(page.progress) < .25f } }
-    val cardWidth = if (small) flight.deckWidth * flight.source.scale else flight.detailWidth
+    val cardWidth = flight.detailWidth
     // Match a clipped grid row or a scrolled detail at rest, then release
     // the clip as the card leaves the viewport.
     Box(
@@ -95,7 +116,7 @@ internal fun BoxScope.WalletTurn(page: Route, flight: WalletFlight) {
             if (t <= 0f || t >= 1f || !turnAboveDeck(flight.source, t)) return@drawWithContent
             val gridClip = if (flight.mini) 1f - phase(t, 0f, .26f) else 0f
             val headerClip =
-                if (flight.scroll.value > 0) (page.topY + 61.dp.toPx()) * phase(t, .71f, 1f) else 0f
+                if (flight.scroll.value > 0) (page.topY + Design.navHeader.toPx()) * phase(t, .71f, 1f) else 0f
             val top = max(headerClip, flight.deckTop.dp.toPx() * gridClip)
             val bottom = mix(size.height, (flight.deckTop + flight.deckHeight).dp.toPx(), gridClip)
             clipRect(top = top, bottom = bottom) { this@drawWithContent.drawContent() }
@@ -107,14 +128,9 @@ internal fun BoxScope.WalletTurn(page: Route, flight: WalletFlight) {
                 .aspectRatio(PassRatio)
                 .graphicsLayer {
                     val p = pose.value
-                    applyPose(p.copy(scale = p.scale * flight.detailWidth / cardWidth))
+                    applyPose(p)
                     if (back) rotationY += 180f
-                    shadowElevation =
-                        (mix(if (small) 8f else 4 + 4 * p.face, 9f, page.progress) + 8 * p.lift)
-                            .dp
-                            .toPx()
-                    shape = round(if (small) 16 else 22)
-                    spotShadowColor = Color.Black.copy(mix(.35f, 1f, page.progress))
+                    passShadow(p)
                     clip = true
                 }
                 .pointerInput(page) {
@@ -123,23 +139,11 @@ internal fun BoxScope.WalletTurn(page: Route, flight: WalletFlight) {
                     }
                 }
         ) {
-            if (back) {
-                Box(Modifier.fillMaxSize().background(rgb(0x1c2638))) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .padding(top = 30.dp)
-                            .height(42.dp)
-                            .background(Color.Black.copy(.62f))
-                    )
-                    Glyph(
-                        "Sunrise",
-                        32,
-                        Color.White.copy(.64f),
-                        Modifier.align(Alignment.BottomEnd).padding(20.dp),
-                    )
-                }
-            } else {
-                Pass(page.key, Modifier.fillMaxWidth(), mini = small, outerShadow = true)
+            if (back) CardBack() else {
+                Pass(page.key, Modifier.fillMaxWidth(), outerShadow = true,
+                    face = { pose.value.face }, heading = flight.heading, logoSide = flight.logo,
+                    miniWidth = if (flight.mini) flight.deckWidth * flight.source.scale else 0f,
+                    miniAlpha = { if (flight.mini) 1 - phase(page.progress, .34f, .46f) else 0f })
                 Box(Modifier.fillMaxSize().glint { pose.value })
             }
         }

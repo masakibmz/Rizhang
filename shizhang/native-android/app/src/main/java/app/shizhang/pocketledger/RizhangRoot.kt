@@ -1,6 +1,5 @@
 package app.shizhang.pocketledger
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -35,18 +34,31 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 @Composable
+internal fun rememberPalette(s: RzState, dark: Boolean, elevated: Boolean = false): Palette {
+    val keys by remember(s) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val raw = s.book.raw
+            Triple(raw.optInt("tint"), raw.optInt("hue"), raw.flag("greenOut"))
+        }
+    }
+    return remember(dark, keys, elevated) { Palette(dark, s.book, elevated) }
+}
+
+@Composable
 fun RizhangRoot(s: RzState) {
-    val book = s.book
+    val theme by remember(s) {
+        derivedStateOf { if (s.loaded) s.book.raw.str("theme") else s.launchTheme }
+    }
     val dark =
-        when (if (s.loaded) book.raw.str("theme") else s.launchTheme) {
+        when (theme) {
             "dark" -> true
             "light" -> false
             else -> isSystemInDarkTheme()
         }
-    val colors = remember(book, dark) { Palette(dark, book) }
+    val colors = rememberPalette(s, dark)
     val view = LocalView.current
     val window = requireNotNull(LocalActivity.current).window
-    SideEffect {
+    LaunchedEffect(window, view, dark) {
         view.isSoundEffectsEnabled = false
         if (android.os.Build.VERSION.SDK_INT >= 29) view.isForceDarkAllowed = false
         WindowCompat.getInsetsController(window, view).apply {
@@ -57,7 +69,7 @@ fun RizhangRoot(s: RzState) {
     val level =
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) Movement.Off
         else Movement.entries[s.preferredMotion.coerceIn(0, 2)]
-    val material =
+    val material = remember(colors) {
         (if (dark) darkColorScheme() else lightColorScheme()).copy(
             primary = colors.tint,
             onPrimary = colors.onTint,
@@ -65,12 +77,13 @@ fun RizhangRoot(s: RzState) {
             surface = colors.paper,
             onSurface = colors.ink,
         )
+    }
     CompositionLocalProvider(LocalLedger provides s, LocalInk provides colors) {
         MaterialTheme(colorScheme = material) {
             CompositionLocalProvider(
-                LocalIndication provides LedgerPress,
+                LocalIndication provides remember(dark, level) { LedgerPress(dark, level) },
                 LocalMotion provides level,
-                LocalOverscrollFactory provides null,
+                LocalOverscrollFactory provides remember(level) { ElasticOverscroll(level) },
                 LocalTextSelectionColors provides
                     TextSelectionColors(colors.tint, colors.tint.copy(.25f)),
             ) {
@@ -78,181 +91,54 @@ fun RizhangRoot(s: RzState) {
                 val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val depth = s.stack.size
-                val layers = s.sheets.layers.toList()
+                val layers = s.navigation.layers
+                val sheets = s.sheets.layers.filterNot { it.pushed }
+                val pages = s.navigation.current.layers.toList()
                 val top = layers.lastOrNull()
                 LaunchedEffect(top?.serial, top?.closing) { focus.clearFocus(force = true) }
-                val scrim = rgb(if (dark) 0x080d17 else 0x0f1729)
-                Box(
-                    Modifier.fillMaxSize().routeTouches(s).drawBehind {
-                        drawRect(lerp(colors.bg, rgb(0x11151d), s.sheets.coverage))
-                    }
-                ) {
+                layers.forEach { page -> key(page.serial) { DriveSheet(s, page, level) } }
+                Box(Modifier.fillMaxSize().routeTouches(s).background(Color.Black)) {
                     Box(
                         Modifier.fillMaxSize()
-                            .then(
-                                if (top != null || s.busy) Modifier.clearAndSetSemantics {}
-                                else Modifier
-                            )
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(scrim, alpha = .30f * s.sheets.coverage)
-                            }
-                            .graphicsLayer {
-                                val coverage = s.sheets.coverage
-                                val wallet = top?.item as? WalletFlight
-                                val sheetAmount =
-                                    if (wallet != null) deckRetreat(wallet.source, coverage)
-                                    else coverage
-                                scaleX = if (level.full) 1f - .041f * sheetAmount else 1f
-                                translationX =
-                                    if (level.full)
-                                        -(top?.side ?: 0f) *
-                                            min(54.dp.toPx(), size.width * .14f) *
-                                            sheetAmount *
-                                            (1 - sheetAmount) *
-                                            4
-                                    else 0f
-                                scaleY = scaleX
-                                transformOrigin = TransformOrigin(.5f, .04f)
-                                shape = RoundedCornerShape((24 * sheetAmount).dp)
-                                clip = sheetAmount > 0f
-                            }
+                            .then(if (sheets.isNotEmpty() || s.busy) Modifier.clearAndSetSemantics {} else Modifier)
+                            .presenter(sheets, colors, level.full)
                             .background(colors.bg)
-                            .padding(top = inset)
                     ) {
                         when {
-                            s.readError != null ->
-                                Column(Modifier.align(Alignment.Center)) {
-                                    Placeholder("已暂停写入", s.readError!!, "ShieldCheck")
-                                }
+                            s.readError != null -> Column(Modifier.align(Alignment.Center)) {
+                                Placeholder("已暂停写入", s.readError!!, "ShieldCheck")
+                            }
                             !s.loaded -> BusyMark(Modifier.align(Alignment.Center).size(32.dp))
-                            else -> {
-                                key(s.active, s.tabSession) {
-                                    val tabs = rememberSaveableStateHolder()
-                                    tabs.SaveableStateProvider(if (s.tab <= 1) 0 else s.tab) {
-                                        when (s.tab) {
-                                            0,
-                                            1 -> LedgerTabs()
-                                            3 -> ReportScreen()
-                                            4 -> WalletScreen()
+                            else -> key(s.active, s.tabSession) {
+                                val tabs = rememberSaveableStateHolder()
+                                tabs.SaveableStateProvider(s.tab.id) {
+                                    NavigationHost(s, pages) {
+                                        Box(Modifier.fillMaxSize().padding(top = inset)) {
+                                            when (s.tab) {
+                                                RizhangTab.Ledger -> LedgerTabs()
+                                                RizhangTab.Report -> ReportScreen()
+                                                RizhangTab.Wallet -> WalletScreen()
+                                                RizhangTab.Settings -> SettingsScreen()
+                                                RizhangTab.Compose -> error("Action has no root")
+                                            }
                                         }
                                     }
                                 }
-                                if (s.tab == 4 && s.drop != WalletDrop.Idle) {
-                                    WalletDropBar(s.drop, Modifier.align(Alignment.BottomCenter)
-                                        .padding(horizontal = 14.dp).padding(bottom = navBar + 10.dp))
-                                } else BottomBar(
-                                    Modifier.align(Alignment.BottomCenter)
-                                        .padding(bottom = navBar + 9.dp)
-                                )
-                            }
-                        }
-                    }
-                    layers.forEachIndexed { i, page ->
-                        key(page.serial) {
-                            DriveSheet(s, page, level)
-                            val visibility =
-                                if (page !== top || page.closing || s.busy)
-                                    Modifier.clearAndSetSemantics {}
-                                else Modifier
-                            val panel =
-                                when (val item = page.item) {
-                                    is DatePick ->
-                                        Modifier.height(if (item.home) 552.dp else 504.dp)
-                                    is TimePick -> Modifier.height(344.dp)
-                                    is Question,
-                                    is Input -> Modifier.wrapContentHeight()
-                                    is Choice ->
-                                        if (item.compact)
-                                            Modifier.height(
-                                                (98 + item.list.size.coerceAtLeast(2) * 59).dp
-                                            )
-                                        else Modifier.fillMaxHeight()
-                                    is CategoryPick ->
-                                        if (item.parent.isNotEmpty())
-                                            Modifier.fillMaxHeight(
-                                                animateFloatAsState(
-                                                        if (page.expanded) 1f else .64f,
-                                                        tween(level.ms(Motion.settle)),
-                                                        label = "展开分类",
-                                                    )
-                                                    .value
-                                            )
-                                        else Modifier.fillMaxHeight()
-                                    else -> Modifier.fillMaxHeight()
-                                }
-                            Box(
-                                Modifier.align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(top = inset + 12.dp)
-                                    .onGloballyPositioned {
-                                        page.topY = it.positionInRoot().y
-                                        page.panelHeight = it.size.height.toFloat()
-                                    }
-                                    .returnGesture(page, s, level)
+                                val bar = Modifier.align(Alignment.BottomCenter)
                                     .graphicsLayer {
-                                        var under = 0f
-                                        for (j in i + 1 until layers.size) under +=
-                                            layers[j].progress
-                                        under = under.coerceAtMost(2f)
-                                        val moving = level.full || page.tracking
-                                        val shift = if (moving) 1 - page.progress else 0f
-                                        translationX = size.width * shift * page.side
-                                        translationY =
-                                            (if (page.side == 0f) size.height * shift else 0f) -
-                                                if (level.full) under * 10.dp.toPx() else 0f
-                                        alpha = if (moving) 1f else page.progress
-                                        if (s.arrival?.page === page && page.closing) {
-                                            translationX = 0f
-                                            translationY = 0f
-                                            alpha = phase(page.progress, 0f, .85f)
-                                        }
-                                        if (page.deletedBill != null) {
-                                            translationY = 24.dp.toPx() * shift
-                                            alpha = page.progress
-                                        } else if (page.item is RecordSource && level.full) {
-                                            alpha = fraction(page.progress * 1.82f)
-                                            translationY = shift * shift * 26.dp.toPx()
-                                            translationX = 0f
-                                        }
-                                        if (page.item is WalletFlight && level.full) {
-                                            alpha = phase(page.progress, .52f, 1f)
-                                            translationY = (1 - alpha) * 23.dp.toPx()
-                                            translationX = 0f
-                                        }
-                                        scaleX = if (level.full) 1f - under * .04f else 1f
-                                        scaleY = scaleX
-                                        transformOrigin = TransformOrigin(.5f, 0f)
+                                        val p = pages.maxOfOrNull { it.progress } ?: 0f
+                                        translationY = if (level.full) p * size.height else 0f
+                                        alpha = 1f - p
                                     }
-                                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                                    .background(colors.sheet)
-                                    .drawWithContent {
-                                        drawContent()
-                                        var cover = 0f
-                                        for (j in i + 1 until layers.size) cover =
-                                            max(cover, layers[j].progress)
-                                        if (cover > 0f) drawRect(scrim, alpha = cover * .22f)
-                                    }
-                                    .pointerInput(focus) {
-                                        detectTapGestures { focus.clearFocus() }
-                                    }
-                                    .then(visibility)
-                                    .navigationBarsPadding()
-                                    .then(if (page === top) Modifier.imePadding() else Modifier)
-                                    .then(panel)
-                                    .then(
-                                        if (page.item is RecordSource && level.full)
-                                            Modifier.onGloballyPositioned { page.item.panel = it }
-                                        else Modifier
-                                    )
-                            ) {
-                                LayerBody(page)
+                                    .then(if (pages.isNotEmpty()) Modifier.clearAndSetSemantics {} else Modifier)
+                                if (s.tab == RizhangTab.Wallet && s.drop != WalletDrop.Idle)
+                                    WalletDropBar(s.drop, bar.padding(horizontal = 14.dp).padding(bottom = maxOf(10.dp, navBar) + 7.dp)
+                                        .graphicsLayer { alpha = 1 - phase(s.removal?.progress ?: 0f, .55f, .98f) })
+                                else BottomBar(bar.padding(bottom = navBar + 9.dp))
                             }
-                            if (level.full && page.item is WalletFlight) WalletTurn(page, page.item)
-                            if (level.full && page.item is RecordSource && page.deletedBill == null)
-                                RecordFlight(page, page.item)
                         }
                     }
+                    SheetHost(s, sheets, inset)
                     // Fast preferences writes don't need any visual interruption.
                     var showProgress by remember { mutableStateOf(false) }
                     LaunchedEffect(s.busy) {
@@ -273,7 +159,7 @@ fun RizhangRoot(s: RzState) {
                         s.banner?.let { message ->
                             if (message.removedCard != null) {
                                 LaunchedEffect(message.id, s.tab) {
-                                    if (s.tab == 4) delay(5000)
+                                    if (s.tab == RizhangTab.Wallet) delay(5000)
                                     if (s.banner === message) s.banner = null
                                 }
                             } else if (layers.none { it.closing && it.deletedBill != null }) key(message.id) {
@@ -285,17 +171,20 @@ fun RizhangRoot(s: RzState) {
                         }
                     }
                 }
-                BackHandler(enabled = s.busy || layers.isNotEmpty() || s.tab != 0) {
-                    if (!s.busy && top?.closing != true) {
-                        if (depth > 0) s.pop() else s.tab = 0
-                    }
-                }
+                SystemReturn(s)
                 LaunchedEffect(s.foreground, s.loaded, s.pendingRoute, s.busy) {
                     if (s.foreground && s.loaded && !s.busy && s.pendingRoute.isNotBlank()) {
                         when (val link = s.pendingRoute) {
                             "entry" -> s.entry()
                             "ocr",
-                            "voice" -> s.open(link)
+                            "voice" -> {
+                        val editor = s.stack.lastOrNull { it.name == "entry" }
+                        if (editor == null) s.open(link)
+                        else if (editor === s.stack.lastOrNull() && editor.entryForm.canCapture && !editor.entryForm.scan.reading) {
+                            val form = editor.entryForm
+                            s.open(link, item = CaptureUnit(form.currency, form.quote))
+                        }
+                    }
                         }
                         s.pendingRoute = ""
                     }
@@ -335,67 +224,32 @@ fun RizhangRoot(s: RzState) {
 @Composable
 fun BottomBar(modifier: Modifier = Modifier) {
     val s = rz
-    val labels = listOf("账单", "月历", "记一笔", "收支统计", "钱包")
-    val icons = listOf("ReceiptText", "CalendarDays", "Plus", "ChartColumn", "Wallet")
-    val position by
-        animateFloatAsState(
-            s.tab.toFloat(),
-            if (motion.full) spring(.81f, 420f) else tween(motion.ms(Motion.tap)),
-            label = "浮动指示器",
-        )
+    val position by animateFloatAsState(
+        s.tab.ordinal.toFloat(), motion.spec(Motion.settle), label = "浮动指示器"
+    )
     BoxWithConstraints(
-        modifier
-            .padding(horizontal = 19.dp)
-            .fillMaxWidth()
-            .height(66.dp)
-            .glass(CircleShape, 14)
-            .padding(5.dp)
+        modifier.padding(horizontal = Design.inset).fillMaxWidth().height(66.dp)
+            .glass(CircleShape, 14).padding(5.dp)
     ) {
-        val unit = maxWidth / 5
+        val unit = maxWidth / RizhangTab.entries.size
         Box(
             Modifier.offset { IntOffset((unit * position).roundToPx(), 0) }
-                .width(unit)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    val stretch = abs(position - s.tab).coerceIn(0f, 1f)
-                    scaleX = 1 + .17f * stretch
-                    scaleY = 1 - .09f * stretch
-                }
-                .clip(CircleShape)
-                .background(pal.soft)
+                .width(unit).fillMaxHeight().clip(CircleShape).background(pal.soft)
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            icons.forEachIndexed { i, name ->
-                val selected = i == s.tab
-                Box(
-                    Modifier.weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .semantics { this.selected = selected }
-                        .hit(labels[i]) {
-                            if (i == 2) s.entry()
-                            else {
-                                if (i == 0 && s.tab == 1) s.tickets.filter = "全部"
-                                s.tab = i
-                                s.banner = null
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
+            RizhangTab.entries.forEach { tab ->
+                val selected = tab == s.tab
+                val ink = if (tab.action || selected) pal.tint else pal.ink
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                        .semantics { if (!tab.action) this.selected = selected }
+                        .hit(tab.title, pulse = if (tab.action) Pulse.Light else Pulse.Select,
+                            style = PressStyle.Glass) { s.selectTab(tab) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    if (i == 2)
-                        Box(
-                            Modifier.size(34.dp).background(pal.tint, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Glyph(name, 25, pal.onTint, description = labels[i])
-                        }
-                    else
-                        Glyph(
-                            name,
-                            22,
-                            if (selected) pal.tint else pal.ink,
-                            description = labels[i],
-                        )
+                    TabSymbol(tab, ink)
+                    if (!tab.action) T(tab.title, Design.micro, ink, Semi)
                 }
             }
         }
@@ -403,87 +257,94 @@ fun BottomBar(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Header(
-    title: String,
-    showDay: Boolean = true,
-    showWeek: Boolean = false,
-    yearOnly: Boolean = false,
-    shownDay: LocalDate? = null,
-    onDate: ((LocalDate) -> Unit)? = null,
-) {
+internal fun TabSymbol(tab: RizhangTab, ink: Color, size: Int = tab.iconSize) {
+    val onTint = pal.onTint
+    if (tab == RizhangTab.Settings) {
+        Glyph("Settings", size, ink)
+        return
+    }
+    Canvas(Modifier.size(size.dp).semantics { if (tab.action) contentDescription = tab.title }) {
+        val u = this.size.width / 24f
+        val stroke = Stroke(2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun outline(x: Float, y: Float, w: Float, h: Float, r: Float) =
+            drawRoundRect(ink, Offset(x*u, y*u), Size(w*u, h*u), CornerRadius(r*u), stroke)
+        fun line(x: Float, y: Float, end: Float) =
+            drawLine(ink, Offset(x*u, y*u), Offset(end*u, y*u), 1.75f*u, StrokeCap.Round)
+        when (tab) {
+            RizhangTab.Ledger -> {
+                outline(1f, 3.5f, 22f, 17f, 3f)
+                for (y in listOf(8f, 12f, 16f)) {
+                    drawCircle(ink, 1.05f*u, Offset(5.5f*u, y*u))
+                    line(9f, y, 18.5f)
+                }
+            }
+            RizhangTab.Report -> listOf(8f, 19f, 13f).forEachIndexed { i, height ->
+                outline(2f + 7.5f*i, 21.5f-height, 5f, height, 1.25f)
+            }
+            RizhangTab.Compose -> {
+                drawCircle(ink)
+                drawLine(onTint, Offset(6.5f*u, center.y), Offset(17.5f*u, center.y), 2.2f*u, StrokeCap.Round)
+                drawLine(onTint, Offset(center.x, 6.5f*u), Offset(center.x, 17.5f*u), 2.2f*u, StrokeCap.Round)
+            }
+            RizhangTab.Wallet -> {
+                outline(1f, 4f, 22f, 16f, 3f)
+                line(2f, 9f, 22f)
+                line(5f, 15f, 10f)
+            }
+            RizhangTab.Settings -> Unit
+        }
+    }
+}
+
+@Composable
+internal fun GlassAction(label: String, click: () -> Unit, icon: @Composable () -> Unit) {
+    Box(Modifier.size(Design.action).hit(label, pulse = Pulse.Light, style = PressStyle.Glass, click = click)
+        .glass(), contentAlignment = Alignment.Center) { icon() }
+}
+
+@Composable
+fun Header(title: String, showWeek: Boolean, shownDay: LocalDate?) {
     val s = rz
-    val displayDay = shownDay ?: s.day
-    Row(
-        Modifier.fillMaxWidth().height(66.dp).padding(start = 20.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f)
-                .then(
-                    if (showDay)
-                        Modifier.hit(if (yearOnly) "选择年份" else "选择日期") {
-                            val applyDate = onDate ?: { value: LocalDate -> s.day = value }
-                            if (yearOnly) {
-                                val years =
-                                    (s.book.months.keys.map { it.take(4) } +
-                                            s.day.year.toString() +
-                                            LocalDate.now().year.toString())
-                                        .distinct()
-                                        .sortedDescending()
-                                s.choose(
-                                    Choice(
-                                        "选择年份",
-                                        years,
-                                        s.day.year.toString(),
-                                        show = { "${it}年" },
-                                    ) {
-                                        applyDate(displayDay.withYear(it.toInt()))
-                                    }
-                                )
-                            } else {
-                                s.chooseDay(displayDay, home = true, done = applyDate)
-                            }
-                        }
-                    else Modifier
-                )
-                .height(48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FitLabel(title, 25, pal.ink, Heavy, Modifier.weight(1f, false))
-            if (showDay) {
+    val date = shownDay ?: s.day
+    BoxWithConstraints(Modifier.fillMaxWidth().height(Design.header).padding(horizontal = Design.inset)) {
+        val room = maxWidth - Design.actionStep - Design.action - 6.dp
+        val today = if (!showWeek || date == LocalDate.now()) 0.dp else if (room >= 204.dp) 70.dp else 44.dp
+        val week = if (showWeek && room - today >= 170.dp) 36.dp else 0.dp
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.widthIn(max = (room - week - today).coerceAtLeast(1.dp)).height(48.dp)
+                    .hit(if (showWeek) "选择日期" else "选择月份") {
+                        s.chooseDay(date, home = true) { s.day = it }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FitLabel(title, Design.title, pal.ink, Heavy, Modifier.weight(1f, false))
                 Space(3)
-                Glyph("ChevronDown", 17)
+                Glyph("ChevronDown", 13)
+                Space(6)
             }
-            if (showWeek) {
-                Space(7)
-                FitLabel(
-                    "周" + "一二三四五六日"[displayDay.dayOfWeek.value - 1],
-                    14,
-                    pal.muted,
-                    Medium,
-                    Modifier.widthIn(max = 36.dp),
-                )
-            }
-        }
-        if (showDay && shownDay == null && s.day != LocalDate.now()) {
-            Space()
-            FitLabel(
-                "今天",
-                14,
-                pal.tint,
-                Medium,
-                Modifier.hit("回到今天") {
-                        if (onDate != null) onDate(LocalDate.now()) else s.day = LocalDate.now()
-                    }
-                    .widthIn(max = 48.dp)
-                    .padding(6.dp),
+            if (week > 0.dp) FitLabel(
+                "周" + "一二三四五六日"[date.dayOfWeek.value - 1],
+                14, pal.muted, Medium, Modifier.width(week),
             )
+            if (today > 0.dp) FitLabel(
+                if (today < 70.dp) "今天" else "回到今天", 14, pal.tint, Medium,
+                Modifier.width(today).height(Design.action)
+                    .hit("回到今天", style = PressStyle.Key) { s.day = LocalDate.now() },
+                TextAlign.Center,
+            )
+            Spacer(Modifier.weight(1f))
+            GlassAction(if (s.calendar) "按日查看" else "查看月历", {
+                if (s.calendar) s.tickets.filter = "全部"
+                else s.tickets.selectForMonth(s.book, s.day)
+                s.calendar = !s.calendar
+            }) {
+                if (s.calendar) TabSymbol(RizhangTab.Ledger, pal.ink, 18)
+                else Glyph("Calendar", 18)
+            }
+            Spacer(Modifier.width(Design.actionStep - Design.action))
+            GlassAction("搜索", { s.open("list", item = ListFilter("搜索账单")) }) { Glyph("Search", 18) }
         }
-        IconTap("Search", "搜索账单", Modifier.glass(), size = 19) {
-            s.open("list", item = ListFilter("搜索账单"))
-        }
-        Space(9)
-        IconTap("Settings", "设置", Modifier.glass(), size = 19) { s.open("settings") }
     }
 }
 
@@ -495,9 +356,9 @@ fun SheetHeader(
     center: (@Composable () -> Unit)? = null,
 ) {
     val s = rz
-    val nested = LocalRoute.current !== s.sheets.layers.firstOrNull()
-    Box(Modifier.fillMaxWidth().height(61.dp)) {
-        Box(
+    val nested = LocalRoute.current.pushed
+    Box(Modifier.fillMaxWidth().height(Design.navHeader)) {
+        if (!nested) Box(
             Modifier.align(Alignment.TopCenter)
                 .padding(top = 6.dp)
                 .size(35.dp, 4.dp)
@@ -508,6 +369,7 @@ fun SheetHeader(
             if (nested) "返回" else "关闭",
             Modifier.align(Alignment.CenterStart).padding(start = 10.dp, top = 6.dp),
             ink = pal.tint,
+            size = Design.lead,
         ) {
             s.pop()
         }
@@ -521,10 +383,10 @@ fun SheetHeader(
                 pal.tint,
                 Semi,
                 Modifier.align(Alignment.CenterEnd)
-                    .widthIn(max = 64.dp)
+                    .widthIn(max = if (action.length > 3) 114.dp else 64.dp)
                     .padding(end = 8.dp, top = 6.dp)
                     .clip(round(13))
-                    .hit(action) { onAction() }
+                    .hit(action, style = PressStyle.Key) { onAction() }
                     .padding(12.dp),
             )
     }
@@ -541,7 +403,7 @@ fun SheetPage(
     Column(Modifier.fillMaxSize()) {
         SheetHeader(title, action, onAction)
         Column(
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(horizontal = 18.dp)
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(horizontal = Design.inset)
         ) {
             Gap(8)
             content()
@@ -563,7 +425,9 @@ fun ChoiceScreen(spec: Choice) {
                 (spec.title == "选择币种" && currencyAliases(it).contains(query.trim(), true))
         }
     Column(Modifier.fillMaxSize()) {
-        SheetHeader(spec.title)
+        SheetHeader(spec.title.substringBefore('\n'))
+        if ('\n' in spec.title) T(spec.title.substringAfter('\n'), 14, pal.muted, Medium,
+            Modifier.fillMaxWidth().padding(horizontal = Design.inset), TextAlign.Center, lines = 6)
         if (!spec.compact)
             Field(
                 query,
@@ -619,9 +483,10 @@ fun ChoiceScreen(spec: Choice) {
                     if (i > 0) Line()
                     Row(
                         Modifier.fillMaxWidth()
-                            .hit { s.completeSheet(route) { spec.pick(key) } }
+                            .alpha(if (spec.enabled(key)) 1f else .4f)
+                                .hit(enabled = spec.enabled(key)) { s.completeSheet(route) { spec.pick(key) } }
                             .padding(horizontal = 17.dp)
-                            .height(58.dp),
+                            .height(Design.form),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val mark = spec.mark(key)
@@ -660,19 +525,28 @@ fun ChoiceScreen(spec: Choice) {
 }
 
 @Composable
-private fun LayerBody(page: Route) {
-    CompositionLocalProvider(LocalRoute provides page) {
+internal fun LayerBody(page: Route) {
+    CompositionLocalProvider(LocalRoute provides page, LocalReturnPage provides page) {
         when (page.name) {
             "input" -> InputSheet(page.item as Input)
             "question" -> QuestionSheet(page.item as Question)
             "date" -> DateSheet(page.item as DatePick)
             "time" -> TimeSheet(page.item as TimePick)
-            "entry" -> EntryScreen(page.item as Draft)
+            "entry" -> EntryScreen()
+        "banks" -> BankPicker(page.item as BankPick)
             "detail" -> BillDetail(page.key)
             "list" -> BillList(page.item as ListFilter)
             "choice" -> ChoiceScreen(page.item as Choice)
-            "settings" -> SettingsScreen()
             "books" -> BooksScreen()
+            "appearance" -> SheetPage("外观与动效") { AppearanceControls(true) }
+            "categorySettings" -> CategorySettings()
+            "manageCategories" -> CategorySelector(page.item as CategoryPick, settings = true)
+            "widgets" -> SheetPage("小组件") {
+                CardBox {
+                    T("日账 · 随手记", 17, pal.ink, Semi, Modifier.padding(16.dp))
+                    Hint("长按桌面空白处，找到小组件或桌面工具，搜索「日账」。支持查看今日支出和预算，拉宽后可直接打开截图和语音记账。锁屏入口由系统决定。")
+                }
+            }
             "cardPrefs" -> CardSettings(page.key)
             "credit" -> CreditPage(page.key, page.item as? String)
             "reconcile" -> ReconcilePage(page.key)
@@ -680,6 +554,7 @@ private fun LayerBody(page: Route) {
             "account" -> AccountEditor(page.key)
             "accountInfo" -> AccountDetail(page.key)
             "accounts" -> AccountManager()
+            "savingAmount" -> SavingsAmountSheet(page.item as SavingsPart)
             "savingMove" -> SavingsPage(page.item as SavingMove)
             "goalForm" -> GoalEditor(page.item as SavingForm)
             "goals" -> GoalsScreen()

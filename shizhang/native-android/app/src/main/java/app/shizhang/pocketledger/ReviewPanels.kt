@@ -24,7 +24,7 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun TransferCard(title: String, info: String, icon: String, action: () -> Unit) {
-    CardBox(Modifier.hit(title) { action() }) {
+    CardBox(label = title, onClick = action) {
         Row(
             Modifier.padding(16.dp).heightIn(min = 43.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -50,7 +50,7 @@ internal fun DifferenceScreen(diff: Difference) {
     Column(Modifier.fillMaxSize()) {
         SheetHeader(diff.title)
         LazyColumn(
-            contentPadding = PaddingValues(18.dp),
+            contentPadding = PaddingValues(Design.inset),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(diff.list, key = { it.id }) { row ->

@@ -1,6 +1,6 @@
 // Rebuild Android artwork from the same public catalogue as the native iPhone app.
 // The output directory is isolated. No IPA, preferences, backup or device file is read.
-import {mkdirSync, copyFileSync, readFileSync, writeFileSync} from 'node:fs'
+import {mkdirSync, copyFileSync, readFileSync, writeFileSync, existsSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {createElement} from 'react'
@@ -17,6 +17,10 @@ writeFileSync(join(assets,'RZLibrary.json'),JSON.stringify(library))
 const fixed=['chip.png','grain.png',...Array.from({length:8},(_,i)=>'card-'+i+'.png')]
 const names=new Set([...fixed,...Object.values(library.tiles).map(s=>s+'.png'),...Object.values(library.logos).map(s=>s+'.png'),
     ...Object.values(library.bankCards).flat().map(c=>c.file),...library.cardDesigns.map(c=>c.thumb)])
+// ReportGraph uses the monochrome category marks independently of the coloured tiles.
+for(const mark of Object.values(library.marks)){
+    if(/^[\w-]+$/.test(mark)&&existsSync(join(source,'rz-'+mark+'.png')))names.add('rz-'+mark+'.png')
+}
 for(const name of names){
     if(!/^[\w-]+\.(png|jpg)$/.test(name))throw new Error('Invalid artwork name')
     copyFileSync(join(source,name),join(assets,'art',name))

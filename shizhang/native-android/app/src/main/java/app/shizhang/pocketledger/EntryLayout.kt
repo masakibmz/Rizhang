@@ -25,16 +25,36 @@ import java.time.*
 import kotlin.math.*
 import kotlinx.coroutines.*
 
-internal data class EntryMetrics(val width: Float, val height: Float) {
-    private val h = height - 44
-    val margin = (width * .04f).roundToInt().coerceIn(12, 18)
-    val head = (h * .081f).roundToInt().coerceIn(46, 70)
-    val meta = (h * .057f).roundToInt().coerceIn(36, 44)
-    val gap = (h * .01f).roundToInt().coerceIn(5, 9)
-    val keyGap = (h * .0085f).roundToInt().coerceIn(4, 7)
-    val frame = head + 2 * (meta + gap) + 3 * keyGap
-    val keyHeight = min(57f, max(if (h < 540) 42f else 44f, floor((h * .5f - frame) * .5f) * .5f))
+internal data class EntryMetrics(
+    val width: Float,
+    val height: Float,
+    val transfer: Boolean = false,
+) {
+    private val spare = (height - 512).coerceAtLeast(0f)
+    val margin = Design.inset.value.toInt()
+    val head = 44 + min(26, (spare * .095f).roundToInt())
+    val toolGap = 2 + min(7, (spare * .05f).roundToInt())
+    val meta = 36 + min(10, (spare * .055f).roundToInt())
+    val gap = 5 + min(7, (spare * .04f).roundToInt())
+    val keyGap = 4 + min(4, (spare * .018f).roundToInt())
+    val keyHeight = 42 + min(16f, floor(spare * .065f))
     val keys = keyHeight * 4 + 3 * keyGap
+    private val frame = head + 44 + toolGap + 2 * (meta + gap)
+    val grid = max(if (transfer) 160f else 116f, height - frame - keys)
+    val metaEnd = frame + grid - gap
+    val end = frame + grid + keys
+    val selector = min(90f, 74 + (width - 2 * margin - 288) * .15f)
+}
+
+internal class EntryLift {
+    private var lift = 0f
+
+    fun update(metaEnd: Float, viewport: Float, ime: Float, focused: Boolean): Float? {
+        val next = if (focused && ime > .5f) max(0f, metaEnd + 9 - (viewport - ime)) else 0f
+        if (next == 0f && lift == 0f || next > 0f && abs(next - lift) <= .5f) return null
+        lift = next
+        return lift
+    }
 }
 
 internal fun categoryColumns(count: Int, rows: Int) =
@@ -57,7 +77,11 @@ internal fun currencyAliases(k: String) =
         else -> ""
     }
 
-internal data class PhotoDraft(val items: List<String>, val done: (List<String>) -> Unit)
+internal data class PhotoDraft(
+    val items: List<String>,
+    val staged: MutableMap<String, ByteArray>,
+    val done: (List<String>) -> Unit,
+)
 
 @Composable
 internal fun PhotoGrid(spec: PhotoDraft) {
@@ -65,18 +89,30 @@ internal fun PhotoGrid(spec: PhotoDraft) {
     val page = LocalRoute.current
     val context = LocalContext.current
     var items by rememberPage("items") { mutableStateOf(spec.items) }
+    val staged = rememberPage("staged") { spec.staged.toMutableMap() }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
             if (uris.isNotEmpty())
                 s.runJob({
                     uris.take((9 - items.size).coerceAtLeast(0)).map {
-                        s.files.storePhoto(compressPicture(context, it))
+                        uuid() to compressPicture(context, it)
                     }
                 }) {
-                    items = items + it
+                    staged.putAll(it)
+                    items = items + it.map { pair -> pair.first }
                 }
         }
-    SheetPage("账单图片", "完成", { s.completeSheet(page) { spec.done(items) } }) {
+    SheetPage(
+        "账单图片",
+        "完成",
+        {
+            s.completeSheet(page) {
+                spec.staged.clear()
+                spec.staged.putAll(staged.filterKeys { it in items })
+                spec.done(items)
+            }
+        },
+    ) {
         for (line in
             (items.indices.toList() + if (items.size < 9) listOf(-1) else emptyList()).chunked(3)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -96,8 +132,11 @@ internal fun PhotoGrid(spec: PhotoDraft) {
                     else {
                         ArtPicture(
                             items[i],
-                            Modifier.fillMaxSize().hit("查看图片") { s.open("picture", items[i]) },
+                            Modifier.fillMaxSize().hit("查看图片") {
+                                s.open("picture", items[i], staged[items[i]])
+                            },
                             true,
+                            bytes = staged[items[i]],
                         )
                         IconTap(
                             "X",
@@ -140,26 +179,30 @@ internal fun ManageChoice(
         drag = null
         scope.launch {
             offset.snapTo(from)
-            offset.animateTo(end, tween(level.ms(Motion.settle)))
+            offset.animateTo(end, level.spec(Motion.settle))
         }
     }
     Box(
-        Modifier.fillMaxWidth().height(58.dp).clipToBounds().pointerInput(name, canDelete) {
-            detectHorizontalDragGestures(
-                onDragStart = { drag = offset.value },
-                onDragCancel = { settle(0f) },
-                onDragEnd = {
-                    val travel = drag ?: 0f
-                    if (canDelete && travel >= max(span + 48, size.width / d * .65f)) {
-                        settle(0f)
-                        remove()
-                    } else settle(if (travel > span * .43f) span else 0f)
-                },
-            ) { p, dx ->
-                p.consume()
-                drag = ((drag ?: 0f) - dx / d).coerceIn(0f, size.width / d)
+        Modifier.fillMaxWidth()
+            .height(Design.form)
+            .reserveReturn(edgeAllowed = true)
+            .clipToBounds()
+            .pointerInput(name, canDelete) {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = offset.value },
+                    onDragCancel = { settle(0f) },
+                    onDragEnd = {
+                        val travel = drag ?: 0f
+                        if (canDelete && travel >= max(span + 48, size.width / d * .65f)) {
+                            settle(0f)
+                            remove()
+                        } else settle(if (travel > span * .43f) span else 0f)
+                    },
+                ) { p, dx ->
+                    p.consume()
+                    drag = ((drag ?: 0f) - dx / d).coerceIn(0f, size.width / d)
+                }
             }
-        }
     ) {
         Row(
             Modifier.fillMaxSize()
@@ -185,7 +228,7 @@ internal fun ManageChoice(
                 Semi,
                 Modifier.width(60.dp)
                     .background(pal.soft, round(14))
-                    .hit {
+                    .hit(style = PressStyle.Key) {
                         settle(0f)
                         edit()
                     }
@@ -200,7 +243,7 @@ internal fun ManageChoice(
                     Semi,
                     Modifier.width(60.dp)
                         .background(pal.red.copy(.1f), round(14))
-                        .hit {
+                        .hit(style = PressStyle.Key) {
                             settle(0f)
                             remove()
                         }

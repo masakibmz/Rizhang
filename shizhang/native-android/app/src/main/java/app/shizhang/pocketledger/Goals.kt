@@ -16,6 +16,8 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.layout.*
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
@@ -23,6 +25,65 @@ import androidx.compose.ui.unit.*
 import java.time.*
 import kotlin.math.*
 import kotlinx.coroutines.*
+
+internal fun savingsAmountAt(initial: Long, final: Long, elapsedMs: Double): Long {
+    if (elapsedMs <= 0) return initial
+    if (elapsedMs >= 480) return final
+    val left = 1 - elapsedMs / 480
+    val delta = (final.toDouble() - initial) * (1 - left * left * left)
+    return initial + if (delta < 0) -(-delta).roundToLong() else delta.roundToLong()
+}
+
+internal fun savingsProgress(value: Long, cap: Long) =
+    if (cap > 0) fraction(value.toFloat() / cap) else 0f
+
+internal fun savingsCaption(value: Long, target: Long, hidden: Boolean) = when {
+    hidden || target <= 0 -> "已存金额"
+    value >= target -> "已达成"
+    else -> "%.1f%% · 还差 ".format(java.util.Locale.ROOT, value * 100.0 / target) + money(target - value)
+}
+
+internal class SavingsChange(val initial: Long, val final: Long, private val palette: Palette) {
+    fun canAnimate(value: Long, colors: Palette, visible: Boolean, enabled: Boolean) =
+        visible && enabled && initial != final && final == value && palette.dark == colors.dark &&
+            palette.tint == colors.tint && palette.income == colors.income
+}
+internal fun Route.savingsChange() = retain("savedAmount") { mutableStateOf<SavingsChange?>(null) }
+
+// Only a committed movement owns a clock. Losing visibility or changing the
+// palette paints the ledger value immediately, even while frame delivery is paused.
+@Composable
+internal fun SavingsReadout(value: Long, content: @Composable (Long) -> Unit) {
+    val s = rz
+    val b = bk
+    val page = LocalRoute.current
+    var change by page.savingsChange()
+    val event = change
+    var visible by remember { mutableStateOf(false) }
+    val active = event?.canAnimate(
+        value, pal,
+        visible && s.foreground && LocalWindowInfo.current.isWindowFocused &&
+            s.stack.lastOrNull() === page && !page.closing,
+        !b.hidden && motion.full && !b.raw.flag("muteSaveFeedback"),
+    ) == true
+    var frame by remember(event) { mutableLongStateOf(event?.initial ?: value) }
+    LaunchedEffect(event, active, value) {
+        if (event == null) return@LaunchedEffect
+        try {
+            if (active) {
+                snapshotFlow { s.navigation.top === page }.first { it }
+                frames(480) { frame = savingsAmountAt(event.initial, value, it * 480.0) }
+            }
+        } finally {
+            frame = value
+            if (change === event) change = null
+        }
+    }
+    DisposableEffect(page) { onDispose { change = null } }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
+        content(if (active) frame else value)
+    }
+}
 
 @Composable
 fun GoalsScreen() {
@@ -48,12 +109,13 @@ fun GoalsScreen() {
         Hint("资金仍在原账户，只减少可支配余额。存入和取回均不计入收支。")
         if (b.goals.isEmpty())
             Placeholder("还没有存钱目标", "先设置目标，再选择从哪里存入", "PiggyBank", "新建目标") { create() }
-        for (goal in b.goals) {
+        val totals = remember(b) { b.journal.groupBy { it.str("goal") }.mapValues { (_, events) -> events.sumOf { it.long("delta") } } }
+        for (goal in b.goals) key(goal.str("id")) {
             val id = goal.str("id")
-            val saved = b.goalSaved(id)
+            val saved = totals[id] ?: 0L
             val target = goal.long("target")
             val reached = target > 0 && saved >= target
-            CardBox(Modifier.hit { s.open("goal", id) }) {
+            CardBox(onClick = { s.open("goal", id) }) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Glyph(if (reached) "CircleCheck" else "Target", 26, pal.tint)
@@ -63,7 +125,7 @@ fun GoalsScreen() {
                     }
                     Gap()
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollingAmount(saved, 25, modifier = Modifier.weight(1.2f), duration = 480)
+                        Amount(saved, 25, modifier = Modifier.weight(1.2f))
                         AmountText(
                             if (target == 0L) "自由存钱" else "目标 " + money(target, b.hidden),
                             14,
@@ -78,11 +140,9 @@ fun GoalsScreen() {
                     Gap(6)
                     Row {
                         T(
-                            if (reached) "已达成"
-                            else if (target > 0 && !b.hidden) "已完成 ${(100.0*saved/target).toInt()}%"
-                            else "留存在原账户",
+                            savingsCaption(saved, target, b.hidden),
                             13,
-                            if (reached) pal.income else pal.muted,
+                            if (reached && !b.hidden) pal.income else pal.muted,
                             modifier = Modifier.weight(1f),
                         )
                         T(
@@ -100,16 +160,7 @@ fun GoalsScreen() {
 
 @Composable
 fun Progress(value: Long, cap: Long, ink: Color = pal.tint) {
-    val fraction by
-        animateFloatAsState(
-            if (cap > 0) (value.toFloat() / cap).coerceIn(0f, 1f) else 0f,
-            animationSpec =
-                tween(
-                    motion.ms(if (bk.raw.flag("muteSaveFeedback")) 0 else 480),
-                    easing = Easing { easeOut(it) },
-                ),
-            label = "进度",
-        )
+    val fraction = savingsProgress(value, cap)
     Box(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(pal.line)) {
         Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(ink, CircleShape))
     }
@@ -139,21 +190,20 @@ fun GoalDetail(id: String) {
     }
     SheetPage(spec.str("name"), "设置", { options() }) {
         CardBox {
-            Column(Modifier.padding(17.dp)) {
-                T("已存入", 14, pal.muted)
-                Gap(4)
-                RollingAmount(
-                    saved,
-                    32,
-                    pal.ink,
-                    duration = if (b.raw.flag("muteSaveFeedback")) 0 else 480,
-                )
-                if (spec.str("deadline").isNotEmpty()) T(spec.str("deadline") + " 前", 13, pal.muted)
-                if (target > 0L) {
-                    Gap()
-                    if (!b.hidden) Progress(saved, target)
-                    Gap()
-                    AmountText("目标 " + money(target, b.hidden), 14, pal.muted, Medium)
+            SavingsReadout(saved) { current ->
+                Column(Modifier.padding(17.dp)) {
+                    T("已存入", 14, pal.muted)
+                    Gap(4)
+                    Amount(current, 32, pal.ink)
+                    if (spec.str("deadline").isNotEmpty()) T(spec.str("deadline") + " 前", 13, pal.muted)
+                    if (target > 0L) {
+                        Gap()
+                        if (!b.hidden) Progress(current, target)
+                        Gap()
+                        T(savingsCaption(current, target, b.hidden), 13,
+                            if (!b.hidden && current >= target) pal.income else pal.muted)
+                        AmountText("目标 " + money(target, b.hidden), 14, pal.muted, Medium)
+                    }
                 }
             }
         }

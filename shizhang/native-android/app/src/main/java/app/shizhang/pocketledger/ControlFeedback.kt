@@ -16,38 +16,85 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-// One small draw-only highlight shared by click and combinedClick. No Material ripple.
-internal data object LedgerPress : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource) = PressNode(interactionSource)
+enum class PressStyle { Row, Key, Glass }
+
+internal data class PressPose(val overlay: Float = 0f, val scale: Float = 1f, val alpha: Float = 1f)
+
+internal fun PressStyle.pose(down: Boolean, dark: Boolean, full: Boolean): PressPose = when {
+    !down -> PressPose()
+    this == PressStyle.Row -> PressPose(overlay = if (dark) .070f else .045f)
+    // Kit.h uses the key fallback when native UIGlass is unavailable.
+    else -> PressPose(scale = if (full) .975f else 1f, alpha = .88f)
 }
 
-internal class PressNode(private val source: InteractionSource) :
+internal val PressStyle.releaseMs get() = if (this == PressStyle.Row) Motion.fade else Motion.focus
+
+internal data class LedgerPress(val dark: Boolean, val level: Movement, val style: PressStyle = PressStyle.Row) :
+    IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): Modifier.Node = FeedbackNode(interactionSource, this)
+}
+
+// The surface owns clipping. Drawing inside it also preserves the enclosing card's
+// first/last corners without rounding interior seams or clipping its outer shadow.
+private class FeedbackNode(private val source: InteractionSource, private val feedback: LedgerPress) :
     Modifier.Node(), DrawModifierNode {
-    private var active = false
+    private var amount = 0f
+    private var release: Job? = null
+    private val pose = feedback.style.pose(true, feedback.dark, feedback.level.full)
+    private val wash = if (feedback.dark) Color.White else Color.Black
+    private val paint = Paint()
 
     override fun onAttach() {
         coroutineScope.launch {
-            source.interactions.collect {
-                when (it) {
-                    is PressInteraction.Press -> active = true
-                    is PressInteraction.Release,
-                    is PressInteraction.Cancel -> active = false
+            val held = mutableSetOf<PressInteraction.Press>()
+            source.interactions.collect { event ->
+                when (event) {
+                    is PressInteraction.Press -> held.add(event)
+                    is PressInteraction.Release -> held.remove(event.press)
+                    is PressInteraction.Cancel -> held.remove(event.press)
                     else -> return@collect
                 }
-                invalidateDraw()
+                release?.cancel()
+                if (held.isNotEmpty()) {
+                    amount = 1f
+                    invalidateDraw()
+                } else {
+                    release = coroutineScope.launch {
+                        animate(amount, 0f, animationSpec = feedback.level.spec(feedback.style.releaseMs)) { v, _ ->
+                            amount = fraction(v)
+                            invalidateDraw()
+                        }
+                    }
+                }
             }
         }
     }
 
     override fun onDetach() {
-        active = false
+        release?.cancel()
+        amount = 0f
     }
 
     override fun ContentDrawScope.draw() {
-        drawContent()
-        if (active) drawRect(Color.Gray.copy(alpha = .12f))
+        val p = amount
+        if (p == 0f || feedback.style == PressStyle.Row) {
+            drawContent()
+            if (p != 0f) drawRect(wash, alpha = p * pose.overlay)
+        } else {
+            paint.alpha = mix(1f, pose.alpha, p)
+            val canvas = drawContext.canvas
+            canvas.saveLayer(Rect(Offset.Zero, size), paint)
+            try {
+                scale(mix(1f, pose.scale, p)) { this@draw.drawContent() }
+            } finally {
+                canvas.restore()
+            }
+        }
     }
 }
 
@@ -105,6 +152,7 @@ fun VolumeTrack(
     }
     Canvas(
         modifier
+            .reserveReturn()
             .height(44.dp)
             .semantics {
                 contentDescription = label

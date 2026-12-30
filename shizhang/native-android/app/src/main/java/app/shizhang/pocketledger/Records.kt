@@ -23,6 +23,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
@@ -31,6 +34,87 @@ import java.time.*
 import java.time.temporal.ChronoUnit
 import kotlin.math.*
 import kotlinx.coroutines.*
+
+private val noteWhitespace = Regex("[\\s\\p{Z}]+")
+internal fun recordNote(value: String) = value.trim().replace(noteWhitespace, " ")
+
+internal fun accountWidth(room: Float, account: Float, note: Float) =
+    if (note <= 0) room else min(account, max(room * .47f, room - min(70f, note)))
+
+@Composable
+private fun naturalWidth(text: String, size: Int, weight: FontWeight): Float {
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(text, size, weight, measure, density) {
+        val style = TextStyle(fontSize = size.sp, fontWeight = weight, fontFeatureSettings = "tnum")
+        with(density) { measure.measure(text, style, maxLines = 1).size.width.toDp().value + 1 }
+    }
+}
+
+@Composable
+internal fun AccountAndNote(account: String, memo: String, receipt: Boolean, modifier: Modifier) {
+    val size = if (receipt) 14 else 13
+    val weight = if (receipt) Medium else FontWeight.Normal
+    val c = pal
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val note = if (memo.isBlank()) "" else " · $memo"
+        val room = maxWidth.value
+        val measured = naturalWidth(account, size, weight)
+        val accountW = if (note.isEmpty()) room else accountWidth(room, measured, naturalWidth(note, 13, Medium))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (measured * .78f > accountW)
+                T(account, size, c.muted, weight, Modifier.width(accountW.dp))
+            else FitLabel(account, size, c.muted, weight, Modifier.width(accountW.dp))
+            if (note.isNotEmpty()) T(note, 13, if (receipt) c.ink else c.muted, Medium, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+internal fun TimelineRecord(row: Bill, selected: Boolean, anchors: RecordAnchors) {
+    val s = rz
+    val b = bk
+    val c = pal
+    val label = b.label(row)
+    val memo = recordNote(row.note)
+    val price = if (b.hidden) "••••" else
+        (if (row.move) "" else if (row.credit) "+" else "−") + decimal(row.amount)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(70.dp).hit {
+        s.tickets.dayId = row.id
+        s.openRecord(row, anchors)
+    }) {
+        if (selected) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxSize().background(c.soft, round(14)))
+            Box(Modifier.offset(13.dp, 27.dp).size(3.dp, 16.dp).background(c.tint, CircleShape))
+        }
+        Box(Modifier.offset(23.dp, 21.dp).size(42.dp, 28.dp), contentAlignment = Alignment.CenterStart) {
+            FitLabel(row.time, 13, c.muted)
+        }
+        Box(Modifier.offset(76.dp, 15.dp)) {
+            Tile(row.label, 39, row.category, Modifier.recordPart(anchors, 0, row).flightIcon(row, true))
+        }
+        val right = maxWidth.value - 23
+        val room = (right - 128 - 8).coerceAtLeast(1f)
+        val cap = min(120f, room * .60f)
+        val priceW = if (memo.isEmpty()) cap else min(cap, naturalWidth(price, 17, Bold))
+        val titleW = room - priceW
+        val nameW = naturalWidth(label, 16, Semi)
+        val spare = titleW - nameW - 8
+        val inline = memo.isNotEmpty() && spare >= min(56f, naturalWidth(memo, 13, Medium))
+        val below = memo.isNotEmpty() && !inline
+        Box(Modifier.offset(128.dp, 10.dp).size(titleW.dp, 26.dp), contentAlignment = Alignment.CenterStart) {
+            FitLabel(label, 16, c.ink, Semi, Modifier.recordPart(anchors, 1, row))
+        }
+        if (inline) Box(Modifier.offset((136 + nameW).dp, 11.dp).size(spare.dp, 24.dp),
+            contentAlignment = Alignment.CenterStart) { T(memo, 13, c.muted, Medium) }
+        Box(Modifier.offset((right - priceW).dp, if (below) 10.dp else 17.dp)
+            .size(priceW.dp, if (below) 26.dp else 36.dp), contentAlignment = Alignment.CenterEnd) {
+            AmountText(price, 17, c.bill(row), Bold, Modifier.recordPart(anchors, 2, row, price))
+        }
+        AccountAndNote(row.accountText(b), if (below) memo else "", false,
+            Modifier.offset(128.dp, 36.dp).size((if (below) room + 8 else titleW).dp, 23.dp))
+    }
+}
 
 fun loadPicture(context: Context, uri: Uri, limit: Int): Bitmap {
     val resolver = context.contentResolver
@@ -74,27 +158,15 @@ fun ArtPicture(
     modifier: Modifier = Modifier,
     photo: Boolean = false,
     scale: ContentScale = ContentScale.Crop,
+    bytes: ByteArray? = null,
 ) {
     val s = rz
     val file =
         remember(name, photo, s.active) {
             if (photo && isId(name)) s.files.photo(name, s.active) else null
         }
-    val cached = remember(name, file) { s.art.cached(file?.path ?: "art/$name")?.asImageBitmap() }
-    val bitmap by
-        produceState(cached, name, file) {
-            value =
-                cached
-                    ?: withContext(Dispatchers.IO) {
-                        runCatching {
-                                (if (file != null) s.art.fromFile(file)
-                                    else s.art.load("art/$name"))
-                                    ?.asImageBitmap()
-                            }
-                            .getOrNull()
-                    }
-        }
-    bitmap?.let { Image(it, null, modifier, contentScale = scale) } ?: Box(modifier)
+    val bitmap = artwork(file?.path ?: "art/$name", file = file, bytes = bytes)
+    bitmap?.let { Image(it.image, null, it.fade(modifier), contentScale = scale) } ?: Box(modifier)
 }
 
 @Composable
@@ -136,6 +208,7 @@ fun PhotoScreen(key: String) {
                 },
                 true,
                 ContentScale.Fit,
+            bytes = page.item as? ByteArray,
             )
         }
     }
@@ -147,7 +220,7 @@ fun BillList(spec: ListFilter) {
     val s = rz
     var query by rememberPage("query") { mutableStateOf(spec.query) }
     var searching by remember { mutableStateOf(false) }
-    val all = remember(b, spec) { b.rows.filter { spec.ids == null || it.id in spec.ids } }
+    val all = remember(b, spec) { b.rows.filter(spec::contains) }
     val displayed by
         produceState(all, query, all) {
             val q = query
@@ -162,6 +235,17 @@ fun BillList(spec: ListFilter) {
             }
             searching = false
         }
+    val listState = rememberPage("billList") { LazyListState() }
+    var focusID by rememberPage("focusID") { mutableStateOf("") }
+    LaunchedEffect(displayed, focusID) {
+        if (focusID.isNotBlank()) {
+            val index = displayed.indexOfFirst { it.id == focusID }
+            if (index >= 0) {
+                listState.scrollToItem(index)
+                focusID = ""
+            }
+        }
+    }
     val totals = remember(displayed) { displayed.sumBills() }
     val pending = remember(displayed) { displayed.filter { b.pending(it) }.sumOf { it.amount } }
     Column(Modifier.fillMaxSize()) {
@@ -181,7 +265,7 @@ fun BillList(spec: ListFilter) {
             query = it
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Design.inset, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FitLabel(
@@ -208,12 +292,14 @@ fun BillList(spec: ListFilter) {
                 14,
                 pal.tint,
                 Semi,
-                Modifier.padding(start = 20.dp, bottom = 12.dp),
+                Modifier.padding(start = Design.inset, bottom = 12.dp),
             )
         LazyColumn(
             Modifier.weight(1f)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .background(pal.paper)
+                .padding(horizontal = Design.inset)
+                .clip(ContinuousCorner(Design.card.toFloat(), topOnly = true))
+                .background(pal.paper),
+            state = listState,
         ) {
             if (displayed.isEmpty())
                 item {
@@ -231,9 +317,9 @@ fun BillList(spec: ListFilter) {
                         14,
                         pal.muted,
                         Semi,
-                        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = Design.inset, vertical = 12.dp),
                     )
-                } else Line(72)
+                } else Line(67)
                 BillRow(r)
             }
         }
@@ -259,7 +345,7 @@ fun BillDetail(id: String) {
             Gap(9)
             T(b.label(r), 18, pal.ink, Bold, Modifier.recordTarget(page, 1))
             Gap(4)
-            Amount(r.amount, 36, pal.bill(r), Modifier.recordTarget(page, 2), weight = Heavy)
+            Amount(r.amount, 36, pal.bill(r), Modifier.recordTarget(page, 2, money(r.amount, b.hidden)), weight = Heavy)
         }
         BillFields(r, Modifier.fillMaxWidth().recordFields(page))
     }
@@ -272,10 +358,11 @@ private fun BillFields(r: Bill, modifier: Modifier) {
     val page = LocalRoute.current
     val id = r.id
     Column(modifier) {
-        if (r.type == "支出") {
-            val remaining = r.amount - b.refunded(id)
+        val remaining = if (r.type == "支出") r.amount - b.refunded(id) else 0L
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CTA("再记一笔", Modifier.weight(1f), secondary = true) { s.entry(b.repeatDraft(r)) }
             if (remaining > 0) {
-                CTA("记录退款", secondary = true) {
+                CTA("记录退款", Modifier.weight(1f), secondary = true) {
                     var draft =
                         Bill(
                             type = "退款",
@@ -291,8 +378,10 @@ private fun BillFields(r: Bill, modifier: Modifier) {
                             draft.copy(original = r.original, rate = r.rate, currency = r.currency)
                     s.entry(Draft(draft))
                 }
-                Gap()
             }
+        }
+        Gap()
+        if (r.type == "支出") {
             CardBox {
                 Toggle("待报销", b.pending(r), "只设置标记，收款后可手动取消") {
                     s.change("标记已更新") { markPending(r) }
@@ -353,7 +442,7 @@ private fun BillFields(r: Bill, modifier: Modifier) {
             Section("账单图片")
             if (!b.hidden)
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
+                    Modifier.reserveReturn(edgeAllowed = true).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     for (photo in r.photos) ArtPicture(
@@ -386,79 +475,64 @@ private fun BillFields(r: Bill, modifier: Modifier) {
 fun TrashScreen() {
     val s = rz
     val b = bk
-    Column {
-        SheetHeader(
-            "账单回收站",
-            "清空",
-            if (b.trash.isEmpty()) null
-            else
-                ({
-                    s.ask("清空回收站？", "将永久清除 ${b.trash.size} 笔已删除记录，无法撤销。", "永久清除", true) {
-                        s.change("回收站已清空") { purge(trash.map { it.id }.toSet()) }
-                    }
-                }),
-        )
-        if (b.trash.isNotEmpty()) Hint("${b.trash.size} 笔 · 删除 30 天后自动清除，恢复后按原日期更新收支和余额。")
-        LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (b.trash.isEmpty()) item { Placeholder("回收站是空的", "移除的账单会在这里保留 30 天", "Trash2") }
-            items(b.trash, key = { it.id }) { row ->
-                CardBox {
-                    Row(
-                        Modifier.hit("查看已删除记录") {
-                                s.ask(
-                                    b.label(row),
-                                    "${row.type} · ${money(row.amount,b.hidden)}\n${row.accountText(b)}\n${row.date}\n删除于 ${row.data.str("deletedAt")}\n${row.note}",
-                                    "知道了",
-                                ) {}
+    val rows = b.trash
+    Column(Modifier.fillMaxSize()) {
+        SheetHeader("账单回收站", "清空", if (rows.isEmpty()) null else ({
+            s.ask("彻底清空回收站？", "将清除回收站里的 ${rows.size} 笔账单，无法在此恢复。此前保存的备份不受影响。",
+                "彻底清空", true) {
+                s.change("回收站已清空") {
+                    check(trash === rows) { "回收站已变化，请核对当前记录后重新清空" }
+                    purge(rows.map { it.id }.toSet())
+                }
+            }
+        }))
+        if (rows.isEmpty()) {
+            CardBox(Modifier.padding(horizontal = Design.inset, vertical = 24.dp)) {
+                Placeholder("回收站为空", "删除的账单会在这里保留 30 天。", "Trash2", "返回设置") { s.pop() }
+            }
+            return@Column
+        }
+        T("${rows.size} 笔 · 删除 30 天后自动清除\n恢复后按原日期更新收支和账户余额。", 13, pal.muted,
+            modifier = Modifier.padding(horizontal = Design.inset, vertical = 10.dp), lines = 2)
+        LazyColumn(Modifier.padding(horizontal = Design.inset).padding(bottom = 16.dp)
+            .clip(round(Design.card)).background(pal.paper)) {
+            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                val deleted = row.data.str("deletedAt")
+                val left = ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(deleted.take(10)).plusDays(30))
+                val expiry = if (left <= 0) "今天到期" else "剩余 ${min(30L, left)} 天"
+                Box {
+                    if (index > 0) Line()
+                    Row(Modifier.fillMaxWidth().height(92.dp).padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).fillMaxHeight().hit("查看已删除记录") {
+                            val message = "${row.type} · ${money(row.amount, b.hidden)}\n${row.accountText(b)}" +
+                                "\n${row.date}\n删除于 $deleted\n${row.note}" +
+                                if (row.photos.isNotEmpty()) "\n账单图片将随记录一并恢复。" else ""
+                            s.ask(b.label(row), message, "彻底删除", true) {
+                                s.ask("彻底删除？", "该操作无法撤销。", "彻底删除", true) {
+                                    s.change("已清除") {
+                                        check(trash.any { it === row }) { "回收站已变化" }
+                                        purge(setOf(row.id))
+                                    }
+                                }
                             }
-                            .padding(15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Tile(row.label, 38, row.category)
-                        Space()
-                        Column(Modifier.weight(1f)) {
-                            T(b.label(row), 16, pal.ink, Semi)
-                            T(
-                                row.day + " · " + row.type + " · " + row.accountText(b),
-                                12,
-                                pal.muted,
-                            )
-                        }
-                        Amount(row.amount, 17, pal.bill(row))
-                    }
-                    Line()
-                    Row(
-                        Modifier.padding(horizontal = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val left =
-                            ChronoUnit.DAYS.between(
-                                LocalDate.now(),
-                                LocalDate.parse(row.data.str("deletedAt").take(10)).plusDays(30),
-                            )
-                        T(
-                            if (left <= 0) "今天到期" else "剩余 $left 天",
-                            13,
-                            if (left <= 1) pal.tint else pal.muted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        T(
-                            "恢复",
-                            15,
-                            pal.tint,
-                            Semi,
-                            Modifier.background(pal.soft, round(14))
-                                .hit { s.change("已恢复") { recover(row.id) } }
-                                .padding(13.dp),
-                        )
-                        IconTap("Trash2", "彻底删除", ink = pal.red, size = 18) {
-                            s.ask("彻底删除？", "该操作无法撤销。", "彻底删除", true) {
-                                s.change("已清除") { purge(setOf(row.id)) }
+                        }.padding(start = 16.dp, end = 8.dp, top = 10.dp)) {
+                            Row(Modifier.height(26.dp), verticalAlignment = Alignment.CenterVertically) {
+                                T(b.label(row), 16, pal.ink, Semi, Modifier.weight(.44f))
+                                Space(4)
+                                Amount(row.amount, 16, pal.bill(row), Modifier.weight(.56f), TextAlign.End)
                             }
+                            T("${row.day} · ${row.type} · ${row.accountText(b)}", 13, pal.muted,
+                                modifier = Modifier.height(22.dp))
+                            FitLabel("${deleted.drop(5).take(11)} 删除 · $expiry", 13, if (left <= 1) pal.tint else pal.muted)
                         }
+                        Box(Modifier.size(62.dp, 44.dp).clip(round(14)).background(pal.soft)
+                            .hit("恢复${b.label(row)}", style = PressStyle.Key) {
+                                s.change("已恢复") {
+                                    check(trash.any { it === row }) { "回收站已变化" }
+                                    recover(row.id)
+                                }
+                            }, contentAlignment = Alignment.Center) { T("恢复", 15, pal.tint, Semi) }
                     }
                 }
             }
