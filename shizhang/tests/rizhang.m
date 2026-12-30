@@ -1184,6 +1184,7 @@ int main(int argc,char **argv){
   TEST(checkVoice()==0);
   TEST(checkCloud()==0);
   TEST(checkWidget()==0);
+  TEST(checkNavigation()==0);
   TEST(checkCloudTransport()==0);
   NSMutableData *raw=[NSMutableData new];unsigned char buf[65536];size_t n;
   while((n=fread(buf,1,sizeof buf,stdin))) [raw appendBytes:buf length:n];

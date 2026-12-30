@@ -4,8 +4,8 @@
 // This summary is shared by the import preview and the active ledger. The
 // preview counts the entire input file, not just the records to be inserted.
 static double bookSummary(UIView *parent,double y,double width,NSDictionary *stats,NSArray *rows){
-    double w=width-36;
-    UIView *card=block(parent,box(18,y,w,185),PAPER,RZRadiusCard);
+    double w=width-2*RZInset;
+    UIView *card=block(parent,box(RZInset,y,w,185),PAPER,RZRadiusCard);
     NSDictionary *books=stats[@"books"];
     NSString *bookName=books.count==1?books.allKeys.firstObject:books.count?F(@"%lu 个账本",books.count):@"本机账本";
     label(card,box(16,13,w-119,27),bookName,18,.43,INK,0);
@@ -29,12 +29,12 @@ static double infoLine(UIView *card,double y,NSString *k,NSString *v,BOOL arrow)
     return y+46;
 }
 static double captionLine(UIView *host,double y,double width,NSString *s){
-    label(host,box(22,y,width-44,29),s,17,.45,INK,0);return y+37;
+    label(host,box(RZInset,y,width-2*RZInset,29),s,17,.45,INK,0);return y+37;
 }
 static double noteLine(UIView *host,double y,double width,NSString *s,BOOL warning){
     double n=hi(1,floor((width-52)/14));
     double height=hi(28,(1+floor(s.length/n))*22+10);
-    UILabel *l=label(host,box(23,y,width-46,height),s,14,.05,warning?semantic(RZNegative):MUTED,0);l.numberOfLines=0;
+    UILabel *l=label(host,box(RZInset,y,width-2*RZInset,height),s,14,.05,warning?semantic(RZNegative):MUTED,0);l.numberOfLines=0;
     return y+height+5;
 }
 static void summaryLine(UIView *card,double *y,NSString *key,NSString *textValue,id vc,SEL action,long tag){
@@ -44,14 +44,14 @@ static void summaryLine(UIView *card,double *y,NSString *key,NSString *textValue
 }
 static NSArray *kinds(void){return @[@"支出",@"收入",@"转账",@"退款",@"还款",@"报销"];}
 static double typePanel(UIView *host,double y,double width,NSDictionary *stats,id target,SEL action){
-    UIView *card=block(host,box(18,y,width-36,1),PAPER,RZRadiusCard);double cy=0;
+    UIView *card=block(host,box(RZInset,y,width-2*RZInset,1),PAPER,RZRadiusCard);double cy=0;
     for(NSString *type in kinds()){
         long n=N(stats[@"types"][type]);if(!n)continue;
         NSString *v=F(@"%ld 笔",n);
         if(EQ(type,@"退款"))v=F(@"%ld 笔 · 关联 %ld 笔",n,N(stats[@"linked"]));
         summaryLine(card,&cy,type,v,target,action,[kinds() indexOfObject:type]);
     }
-    card.frame=box(18,y,width-36,cy);return y+cy+15;
+    card.frame=box(RZInset,y,width-2*RZInset,cy);return y+cy+15;
 }
 @interface BookOverview:LedgerScreen{
     NSInteger mode;
@@ -66,14 +66,14 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
 - (void)draw{
     links=[NSMutableArray new];
     NSDictionary *stats=catalog();
-    double y=top+12,w=width-36;
+    double y=top+RZSpaceM,w=width-2*RZInset;
     UISegmentedControl *seg=segments(@[@"概览",@"分类",@"按月",@"账户"],@"概览范围");
-    seg.selectedSegmentIndex=mode;seg.frame=box(18,y,w,37);[seg addTarget:self action:@selector(switchView:) forControlEvents:changedEvent];[scroll addSubview:seg];
+    seg.selectedSegmentIndex=mode;seg.frame=box(RZInset,y,w,37);[seg addTarget:self action:@selector(switchView:) forControlEvents:changedEvent];[scroll addSubview:seg];
     y+=51;
     if(mode==0){
         y=bookSummary(scroll,y,width,stats,ROWS);
         y=typePanel(scroll,y,width,stats,self,@selector(showType:));
-        UIView *card=block(scroll,box(18,y,w,1),PAPER,RZRadiusCard);double cy=0;
+        UIView *card=block(scroll,box(RZInset,y,w,1),PAPER,RZRadiusCard);double cy=0;
         infoLine(card,cy,@"一级分类",F(@"%lu 个",[(NSDictionary *)stats[@"categories"] count]),NO);cy+=46;
         summaryLine(card,&cy,@"二级分类",F(@"%lu 个 · %ld 笔",[(NSDictionary *)stats[@"children"] count],N(stats[@"withSub"])),self,@selector(special:),0);
         summaryLine(card,&cy,@"有备注",F(@"%ld 笔",N(stats[@"notes"])),self,@selector(special:),1);
@@ -84,13 +84,13 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
             summaryLine(card,&cy,@"部分退款",F(@"%ld 笔",N(stats[@"partial"])),self,@selector(special:),5);
             summaryLine(card,&cy,@"跨月退款",F(@"%ld 笔",N(stats[@"crossMonth"])),self,@selector(special:),6);
         }
-        card.frame=box(18,y,w,cy);y+=cy+12;
+        card.frame=box(RZInset,y,w,cy);y+=cy+12;
         y=noteLine(scroll,y,width,@"退款按到账日抵减支出，转账和还款只将手续费计入支出。",NO);
     }else if(mode==1){
         for(NSString *type in @[@"支出",@"收入"]){
             NSArray *names=categoriesFor(type);if(!names.count)continue;
             y=captionLine(scroll,y,width,F(@"%@ · %lu 个一级分类",type,names.count));
-            UIView *card=block(scroll,box(18,y,w,names.count*54),PAPER,RZRadiusCard);
+            UIView *card=block(scroll,box(RZInset,y,w,names.count*54),PAPER,RZRadiusCard);
             for(NSUInteger j=0;j<names.count;j++){
                 NSString *key=names[j];double p=j*54;
                 if(j)separator(card,56,p);
@@ -104,7 +104,7 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
         }
     }else if(mode==2){
         NSArray *months=[[(NSDictionary *)stats[@"months"] allKeys] sortedArrayUsingComparator:^NSComparisonResult(NSString *a,NSString *b){return [b compare:a];}];
-        UIView *card=block(scroll,box(18,y,w,months.count*73),PAPER,RZRadiusCard);
+        UIView *card=block(scroll,box(RZInset,y,w,months.count*73),PAPER,RZRadiusCard);
         for(NSUInteger j=0;j<months.count;j++){
             NSString *key=months[j];NSDictionary *record=stats[@"months"][key];double p=j*73;
             if(j)separator(card,15,p);
@@ -118,14 +118,14 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
     }else{
         NSArray *names=rankedNames(stats[@"names"]);
         for(NSString *name in names){
-            UIView *v=block(scroll,box(18,y,w,68),PAPER,RZRadiusItem);
+            UIView *v=block(scroll,box(RZInset,y,w,68),PAPER,RZRadiusItem);
             label(v,box(15,9,w*.47,23),name,16,.36,INK,0);
             label(v,box(15,33,w*.47,23),F(@"%ld 笔流水",N(stats[@"names"][name])),13,.1,MUTED,0);
             trailingValue(v,box(w*.49,12,w*.51-15,43),money(N(stats[@"flows"][name])),17,.35,INK);
             tap(v,v.bounds,name,self,@selector(account:),0);y+=78;
         }
         if(N(stats[@"noAccount"])){
-            UIButton *b=button(scroll,box(18,y,w,52),F(@"未指定账户 · %ld 笔",N(stats[@"noAccount"])),INK,15,self,@selector(special:),3);
+            UIButton *b=button(scroll,box(RZInset,y,w,52),F(@"未指定账户 · %ld 笔",N(stats[@"noAccount"])),INK,15,self,@selector(special:),3);
             surfaceStyle(b,RZRadiusItem);y+=63;
         }
         y=noteLine(scroll,y,width,@"显示流水净变动。导出表不含期初余额，空账户不并入其他账户。",NO);
@@ -174,5 +174,5 @@ static double typePanel(UIView *host,double y,double width,NSDictionary *stats,i
     openList(self,rowsForAccount(name),name);
 }
 @end
-static void openProfile(UIViewController *vc){showSheet(vc,[BookOverview new]);}
+static void openProfile(UIViewController *vc){pushPage(vc,[BookOverview new]);}
 

@@ -18,8 +18,7 @@ static __weak RZBackupSheet *backupPage;
 @implementation RZExchangePage
 - (void)loading:(BOOL)enabled{
     if(enabled&&!busy)idleTitle=self.title;
-    busy=enabled;self.navigationController.modalInPresentation=enabled;
-    self.navigationItem.leftBarButtonItem=enabled?nil:navButton(@"xmark",self,@selector(close));
+    busy=enabled;self.navigationItem.hidesBackButton=enabled;
     scroll.userInteractionEnabled=!enabled;
     self.title=enabled?@"正在读取并核对…":idleTitle;
     [spinner stopAnimating];[spinner removeFromSuperview];spinner=nil;
@@ -58,10 +57,10 @@ static __weak RZBackupSheet *backupPage;
                     if(!effectsEnabled())stopCues();
                     NSString *marked=matchPersonalClaims(YES);
                     Day=today();applyMode();[HapticsManager send:RZSuccess];
-                    [Tabs dismissViewControllerAnimated:easeOn() completion:^{
-                        refreshPage();
+                    dismissOverlays(Tabs,^{
+                        returnToDay();refreshPage();
                         notice(Tabs,@"账本已恢复",marked?:F(@"已恢复 %lu 笔账单。",ROWS.count));
-                    }];
+                    });
                 });
             }
         });
@@ -230,4 +229,4 @@ static void refreshBackupPanels(void){
     [exchangePage reload];[backupPage reload];
     if(!writingArchive)[backupPage loadArchives];
 }
-static void showBackups(UIViewController *owner){showSheet(owner,[RZBackupSheet new]);}
+static void showBackups(UIViewController *owner){pushPage(owner,[RZBackupSheet new]);}

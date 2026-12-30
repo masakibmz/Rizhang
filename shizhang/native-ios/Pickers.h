@@ -330,8 +330,8 @@ static void chooseBank(UIViewController *,NSString *,Choice);
     return y+H(group)+h+RZSpaceXL;
 }
 - (void)draw{
- double w=width-36,y=top+12;
- UIView *card=block(scroll,box(18,y,w,99),PAPER,RZRadiusCard);
+ double w=width-2*RZInset,y=top+RZSpaceM;
+ UIView *card=block(scroll,box(RZInset,y,w,99),PAPER,RZRadiusCard);
  NSDictionary *draft=[self spec];
  id cover=draftCover;
  NSString *account=original?:nameField.text;
@@ -353,10 +353,10 @@ static void chooseBank(UIViewController *,NSString *,Choice);
  }
  y+=110;
  if(manual&&!custom){for(long i=0;i<6;i++){
-  UIButton *dot=button(scroll,box(18+w*(i+.5)/6-17,y,34,34),i==paint?@"✓":@"",WHITE,17,self,@selector(color:),i);
+  UIButton *dot=button(scroll,box(RZInset+w*(i+.5)/6-17,y,34,34),i==paint?@"✓":@"",WHITE,17,self,@selector(color:),i);
   dot.backgroundColor=rgb(N(RZLibrary[@"paint"][i]));roundView(dot,17);
  }y+=45;}
- card=block(scroll,box(18,y,w,165),PAPER,RZRadiusCard);
+ card=block(scroll,box(RZInset,y,w,165),PAPER,RZRadiusCard);
  NSString *artwork=cardDesign(draftCover)[@"group"]?:(custom?@"我的照片":@"内置卡面与相册");
  valueRow(card,box(0,0,w,53),@"卡面 DIY",artwork,RZSpaceL,self,@selector(changeArtwork),0);
  separator(card,RZSpaceL,53);
@@ -379,17 +379,17 @@ static void chooseBank(UIViewController *,NSString *,Choice);
     NSString *guide=savingsType(kind)?@"用于实际银行存款。设置存钱目标请在钱包点「存钱」。":F(@"实际余额含已存 %@，可支配 %@",money(savedAt(original)),fundText(original));
     label(scroll,box(23,y-7,w-10,26),guide,13,.06,MUTED,0);y+=27;
  }
- label(scroll,box(22,y,w,32),@"账户类型",16,.42,INK,0);y+=37;
+ label(scroll,box(RZInset,y,w,32),@"账户类型",16,.42,INK,0);y+=37;
  NSArray *types=typeNames();
  BOOL expanded=moreTypes||kind>=5;
  long shown=expanded?types.count:lo(5,types.count);
  double cw=(w-14)/3;
  for(long i=0;i<shown;i++){
-   UIButton *b=button(scroll,box(18+i%3*(cw+7),y+i/3*49,cw,42),kindTitle(i),i==kind?ORANGE:INK,14,self,@selector(type:),i);
+   UIButton *b=button(scroll,box(RZInset+i%3*(cw+7),y+i/3*49,cw,42),kindTitle(i),i==kind?ORANGE:INK,14,self,@selector(type:),i);
    selectionStyle(b,i==kind,PAPER,RZRadiusControl);
  }
  if(types.count>5&&kind<5){
-   chevronButton(scroll,box(18+shown%3*(cw+7),y+shown/3*49-1,cw,44),expanded?@"收起":@"更多类型",
+   chevronButton(scroll,box(RZInset+shown%3*(cw+7),y+shown/3*49-1,cw,44),expanded?@"收起":@"更多类型",
        expanded?@"chevron.up":@"chevron.down",ORANGE,14,self,@selector(toggleTypes),0);
    shown++;
  }
@@ -399,14 +399,14 @@ static void chooseBank(UIViewController *,NSString *,Choice);
  NSArray *type=typeNames()[kind];
  NSArray *bank=banking?quickBanks(selected):type.count>3?type[3]:nil;
  if(bank.count){
-  label(scroll,box(22,y,w-136,36),banking?@"所属银行":@"平台",16,.42,INK,0);
+  label(scroll,box(RZInset,y,w-136,36),banking?@"所属银行":@"平台",16,.42,INK,0);
   if(banking){
-      chevronButton(scroll,box(width-140,y-4,122,44),@"全部银行",@"chevron.right",ORANGE,15,self,@selector(allBanks),0);
+      chevronButton(scroll,box(width-RZInset-122,y-4,122,44),@"全部银行",@"chevron.right",ORANGE,15,self,@selector(allBanks),0);
   }
   y+=42;
   double gw=(w-18)/4;
   for(long i=0;i<bank.count;i++){
-    NSString *s=bank[i];UIButton *b=tap(scroll,box(18+i%4*(gw+6),y+i/4*70,gw,64),s,self,@selector(pick:),i);
+    NSString *s=bank[i];UIButton *b=tap(scroll,box(RZInset+i%4*(gw+6),y+i/4*70,gw,64),s,self,@selector(pick:),i);
     selectionStyle(b,EQ(selected,s),PAPER,RZRadiusControl);
     tile(b,(gw-27)/2,6,27,s);label(b,box(2,37,gw-4,22),s,12.5,.18,EQ(s,selected)?ORANGE:INK,1);
   }

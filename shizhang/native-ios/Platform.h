@@ -737,6 +737,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property(readonly) id<UIViewControllerTransitionCoordinator> transitionCoordinator;
 @property(readonly,getter=isBeingDismissed) BOOL beingDismissed;
 @property(strong) UITabBarItem *tabBarItem;
+@property BOOL hidesBottomBarWhenPushed;
 @property(readonly) UITabBarController *tabBarController;
 @property(readonly) UINavigationController *navigationController;
 @property(readonly) UINavigationItem *navigationItem;
@@ -770,6 +771,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property(copy) NSArray *tabs;
 @property(weak) id delegate;
 @property NSUInteger selectedIndex;
+@property(readonly) UIViewController *selectedViewController;
 @property(strong) UITab *selectedTab;
 @property(readonly) UIView *tabBar;
 @end
@@ -777,7 +779,12 @@ extern NSString *const NSFontAttributeName,*const NSForegroundColorAttributeName
 @interface UINavigationBar:UIView
 @property(copy) NSDictionary *titleTextAttributes;
 @end
+@protocol UINavigationControllerDelegate @end
 @interface UINavigationController:UIViewController
+@property(weak) id<UINavigationControllerDelegate> delegate;
+@property(copy) NSArray *viewControllers;
+- (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated;
+- (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated;
 @property(readonly) UINavigationBar *navigationBar;
 - (instancetype)initWithRootViewController:(UIViewController *)vc;
 @property(readonly) UIViewController *topViewController;
@@ -785,6 +792,7 @@ extern NSString *const NSFontAttributeName,*const NSForegroundColorAttributeName
 - (UIViewController *)popViewControllerAnimated:(BOOL)flag;
 @end
 @interface UINavigationItem:NSObject
+@property BOOL hidesBackButton;
 @property(strong) UIBarButtonItem *leftBarButtonItem;
 @property(strong) UIBarButtonItem *rightBarButtonItem;
 @property(copy) NSArray *rightBarButtonItems;

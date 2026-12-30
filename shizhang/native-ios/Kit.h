@@ -9,8 +9,12 @@
 #define H(v) ((v).bounds.size.height)
 static UIWindow *AppWindow;
 static UITabBarController *Tabs;
-enum { RZDayTab, RZMonthTab, RZAddTab, RZReportTab, RZWalletTab, RZTabCount };
+enum { RZDayTab, RZReportTab, RZAddTab, RZWalletTab, RZSettingsTab, RZTabCount };
+// Calendar is a header mode inside the bills tab, never a selection index.
+enum { RZCalendarHeader=-1 };
 static NSString *lastSavedRecord;
+static void returnToDay(void);
+static void endLedgerTransition(void);
 static NSString *appDisplayName(void){
     return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleDisplayName"]?:@"日账";
 }
@@ -30,7 +34,7 @@ static void appear(UIView *v,double y){
 // a stale offset from the previous set of rows.
 static void boundScroll(UIScrollView *v){
     v.contentInsetAdjustmentBehavior=2;
-    v.alwaysBounceVertical=NO;v.bounces=NO;
+    v.bounces=YES;v.alwaysBounceVertical=YES;
     v.showsHorizontalScrollIndicator=NO;v.showsVerticalScrollIndicator=NO;
 }
 // A row can highlight right away and still hand a slow drag to UIKit.
@@ -315,6 +319,7 @@ static void styleNavigation(UINavigationController *nav){
     nav.view.tintColor=ORANGE;
     nav.navigationBar.titleTextAttributes=@{NSFontAttributeName:rzFont(RZTypeLead,RZSemibold),NSForegroundColorAttributeName:INK};
 }
+#import "Navigation.h"
 static void presentSheet(UIViewController *vc,UIViewController *content,double height){
     UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:content];
     nav.modalPresentationStyle=1;styleNavigation(nav);
@@ -360,14 +365,13 @@ static void openDetailFrom(UIViewController *vc,NSDictionary *record,UIView *ico
 static void openList(UIViewController *vc,NSArray *list,NSString *title);
 static void openFilteredList(UIViewController *vc,NSArray *list,NSString *title,BOOL (^include)(NSDictionary *));
 static void searchLedger(UIViewController *vc);
-static void openSettings(UIViewController *vc);
 static void openTransfer(UIViewController *vc);
 static void openImport(UIViewController *vc);
 static void openProfile(UIViewController *vc);
 static void budgetPrompt(UIViewController *vc);
 @class LedgerScreen;
 static void selectDay(LedgerScreen *vc);
-// Shared by all four tabs. Dates are interactive, the wallet title is static.
+// Custom tab headers. Settings uses its native navigation title.
 @interface RZPageTitle:UIView {
     UILabel *caption,*week;
     UIImageView *caret;
@@ -422,14 +426,17 @@ static void selectDay(LedgerScreen *vc);
     heading=[[RZPageTitle alloc]initForTab:index width:width date:Day owner:owner];
     titleClip=block(self,heading.bounds,CLEAR,0);titleClip.clipsToBounds=YES;
     [titleClip addSubview:heading];
+    if(index!=RZDayTab&&index!=RZCalendarHeader)return self;
     UIView *region=block(self,box(pageActionsX(width),RZTopCenter-RZAction*.5,RZActionStep+RZAction,RZAction),CLEAR,0);
     Class cls=NSClassFromString(@"UIGlassContainerEffect");
     if(cls){
         UIGlassContainerEffect *fx=[cls new];fx.spacing=9;
         UIVisualEffectView *group=[[UIVisualEffectView alloc]initWithEffect:fx];group.frame=region.bounds;[region addSubview:group];region=group.contentView;
     }
-    glassButton(region,box(0,0,RZAction,RZAction),@"magnifyingglass",@"搜索",owner,@selector(search),NO);
-    glassButton(region,box(RZActionStep,0,RZAction,RZAction),@"gearshape",@"设置",owner,@selector(settings),NO);
+    BOOL calendar=index==RZCalendarHeader;
+    glassButton(region,box(0,0,RZAction,RZAction),calendar?@"list.bullet.rectangle":@"calendar",
+                calendar?@"按日查看":@"查看月历",owner,@selector(toggleCalendar),NO);
+    glassButton(region,box(RZActionStep,0,RZAction,RZAction),@"magnifyingglass",@"搜索",owner,@selector(search),NO);
     return self;
 }
 - (void)displayTitle:(NSString *)value{[heading displayTitle:value];}
@@ -470,8 +477,8 @@ enum { RZHorizontalSurface=739010 };
 @implementation RowButton @end
 #import "ReturnGesture.h"
 @implementation LedgerScreen
-- (BOOL)canSwipeBack{return self.navigationController!=nil;}
-- (BOOL)closesSheetOnBack{return self.navigationController!=nil;}
+- (BOOL)canSwipeBack{return sheetRoot(self);}
+- (BOOL)closesSheetOnBack{return sheetRoot(self);}
 - (void)swipeBack{[self close];}
 - (BOOL)scrollBelowStatusBar{return NO;}
 - (void)layoutPageForWidthChange:(BOOL)newWidth{
@@ -485,7 +492,7 @@ enum { RZHorizontalSurface=739010 };
     scroll=[self scrollBelowStatusBar]?[[RZButtonScroll alloc]initWithFrame:self.view.bounds]:[UIScrollView new];
     boundScroll(scroll);
     [self.view addSubview:scroll];
-    if(self.navigationController){
+    if(sheetRoot(self)){
         self.navigationItem.leftBarButtonItem=navButton(@"xmark",self,@selector(close));
         // The full-width return recognizer belongs to presented sheets only.
         // Tab roots own their own local gestures and stay anchored.
@@ -498,7 +505,7 @@ enum { RZHorizontalSurface=739010 };
 - (void)traitCollectionDidChange:(UITraitCollection *)old{
     [super traitCollectionDidChange:old];
     if(old.userInterfaceStyle==self.traitCollection.userInterfaceStyle)return;
-    if(width&&self.navigationController)self.navigationController.view.tintColor=ORANGE;
+    if(width&&self.navigationController)styleNavigation(self.navigationController);
     if(width)[self reload];
 }
 - (void)viewDidLayoutSubviews{
@@ -537,12 +544,16 @@ enum { RZHorizontalSurface=739010 };
     double offset=scroll.contentOffset.y;
     formEnd=y;
     scroll.contentSize=(CGSize){width,formContentHeight(y,height,bottom)};
-    placeScroll(scroll,offset);
+    if(!scroll.tracking&&!scroll.dragging&&!scroll.decelerating)placeScroll(scroll,offset);
 }
 - (void)draw{}
-- (void)close{[self dismissViewControllerAnimated:easeOn() completion:nil];}
+- (void)close{
+    UINavigationController *nav=self.navigationController;
+    if(nav.viewControllers.count>1){
+        if(nav.topViewController==self)[nav popViewControllerAnimated:easeOn()];
+    }else if(sheetRoot(self))[self dismissViewControllerAnimated:easeOn() completion:nil];
+}
 - (void)search{[HapticsManager send:RZLight];searchLedger(self);}
-- (void)settings{[HapticsManager send:RZLight];openSettings(self);}
 - (void)startEntry{openEntry(self,nil);}
 - (void)all{openList(self,ROWS,@"全部账单");}
 - (void)budget{budgetPrompt(self);}

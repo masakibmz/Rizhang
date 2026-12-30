@@ -140,5 +140,5 @@ static void openTrash(UIViewController *vc){
     RZTrashSheet *page=[RZTrashSheet new];
     if([vc isKindOfClass:[LedgerScreen class]])page.source=(LedgerScreen *)vc;
     if(expireTrash(stamp([NSDate date]))){[page.source reload];refreshPage();}
-    showSheet(vc,page);
+    pushPage(vc,page);
 }

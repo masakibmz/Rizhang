@@ -15,7 +15,6 @@
 // numbers. A direct opening from a single card closes in one gesture.
 @interface RZAccountManager:LedgerScreen<UITableViewDataSource>{
  @public NSString *key;
-    BOOL direct;
  @private NSArray *all;
     UITableView *table;
     UILabel *hint;
@@ -33,15 +32,12 @@
     surfaceStyle(table,RZRadiusCard);[self.view addSubview:table];
     if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
 }
-- (BOOL)closesSheetOnBack{return direct||!key;}
-- (void)close{
-    if(direct||!key){[super close];return;}
-    key=nil;[self reload];appear(table,-RZSpaceXS);
-}
 - (void)select:(UIButton *)sender{
     if(key||sender.tag<0||sender.tag>=all.count)return;
-    key=all[sender.tag];listOffset=table.contentOffset.y;
-    [self reload];placeScroll(scroll,0);appear(scroll,RZSpaceXS);feedback();
+    RZAccountManager *page=[RZAccountManager new];
+    page->key=all[sender.tag];page.owner=self.owner;
+    listOffset=table.contentOffset.y;
+    pushPage(self,page);feedback();
 }
 - (NSInteger)tableView:(UITableView *)view numberOfRowsInSection:(NSInteger)section{return all.count;}
 - (UITableViewCell *)tableView:(UITableView *)view cellForRowAtIndexPath:(NSIndexPath *)path{
@@ -98,7 +94,6 @@
     all=accounts();
     if(key&&![all containsObject:key])key=nil;
     self.title=key?@"卡片设置":@"账户管理";
-    self.navigationItem.leftBarButtonItem=navButton(key&&!direct?@"chevron.left":@"xmark",self,@selector(close));
     double y=top+RZSpaceS,w=width-2*RZInset;
     table.hidden=hint.hidden=key!=nil||!all.count;
     scroll.hidden=!table.hidden;
@@ -153,6 +148,6 @@
 @end
 static void showWalletPreferences(LedgerScreen<RZWalletPreferenceTarget> *vc,NSString *key){
     if(vc.presentedViewController)return;
-    RZAccountManager *page=[RZAccountManager new];page.owner=vc;page->key=key;page->direct=key!=nil;
-    showSheet(vc,page);
+    RZAccountManager *page=[RZAccountManager new];page.owner=vc;page->key=key;
+    pushPage(vc,page);
 }

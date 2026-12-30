@@ -63,7 +63,8 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
 @end
 @implementation RZAppliedCell @end
 @interface RZAppliedList:LedgerScreen<UITableViewDataSource>{
- @public NSDictionary *cycle;
+ @public NSString *key,*periodID;
+ @private NSDictionary *cycle;
  @private UITableView *table;
 }
 @end
@@ -78,6 +79,15 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
 }
 - (void)draw{
     double w=width-2*RZInset;
+    NSDictionary *bill=creditStatement(key);
+    cycle=periodID?nil:bill;
+    if(periodID)for(NSDictionary *item in bill[@"cycles"])
+        if(EQ(periodID,item[@"id"])){cycle=item;break;}
+    table.hidden=![(NSArray *)cycle[@"payments"] count];
+    if(table.hidden){
+        emptyState(scroll,box(RZInset,top,w,RZEmptyHeight),@"creditcard",@"暂无关联还款",nil,@"返回账期",self,@selector(close));
+        [self finish:top+RZEmptyHeight];return;
+    }
     label(scroll,box(RZInset,top,w,26),@"本期已抵扣",RZTypeCaption,RZRegular,MUTED,0);
     amountLabel(scroll,box(RZInset,top+24,w,40),money(N(cycle[@"paid"])),RZTypeTitle,RZHeavy,INK,0);
     label(scroll,box(RZInset,top+67,w,24),@"金额按本期实际抵扣显示，点按查看原还款。",RZTypeCaption,RZRegular,MUTED,0);
@@ -119,18 +129,18 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
 @end
 @implementation RZCreditSheet
 - (void)viewDidLoad{
-    [super viewDidLoad];self.title=periodID?@"历史账期":@"账期与还款";
+    [super viewDidLoad];self.title=periodID?@"账期详情":history?@"历史账期":@"账期与还款";
     limit=RZCyclePageSize;
-    if(!periodID)self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"设置" style:0 target:self action:@selector(configure)];
+    if(!periodID&&!history)self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"设置" style:0 target:self action:@selector(configure)];
 }
 - (void)configure{
     if(self.presentedViewController)return;
     __weak RZCreditSheet *weak=self;
     editFunds(self,key,^(NSString *uid){[weak reload];});
 }
-- (void)changeScope:(UISegmentedControl *)control{
-    history=control.selectedSegmentIndex==1;
-    placeScroll(scroll,0);[self reload];appear(scroll,RZSpaceXS);feedback();
+- (void)showHistory{
+    RZCreditSheet *page=[RZCreditSheet new];page->key=key;page->history=YES;
+    pushPage(self,page);feedback();
 }
 - (void)more{
     limit+=RZCyclePageSize;[self reload];
@@ -138,9 +148,8 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
 - (void)previous:(UIButton *)sender{
     if(self.presentedViewController||sender.tag<0||sender.tag>=periods.count)return;
     RZCreditSheet *page=[RZCreditSheet new];page->key=key;page->periodID=periods[sender.tag][@"id"];
-    showSheet(self,page);feedback();
+    pushPage(self,page);feedback();
 }
-- (void)backToCurrent{history=NO;placeScroll(scroll,0);[self reload];}
 - (void)repay{
     if(!periodID&&!self.presentedViewController)openCycleRepayment(self,key,bill);
 }
@@ -160,8 +169,8 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
         return;
     }
     if(sender.tag==1&&shown[@"applied"]){
-        RZAppliedList *page=[RZAppliedList new];page->cycle=shown;
-        showSheet(self,page);return;
+        RZAppliedList *page=[RZAppliedList new];page->key=key;page->periodID=periodID;
+        pushPage(self,page);return;
     }
     openList(self,rows,title);
 }
@@ -169,7 +178,7 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
     double w=width-2*RZInset;
     if(!periods.count){
         UIView *panel=block(scroll,box(RZInset,y,w,RZEmptyHeight),PAPER,RZRadiusCard);
-        emptyState(panel,panel.bounds,@"calendar",@"还没有已出账的账期",@"出账后可按期核对流水和还款。",@"查看本期",self,@selector(backToCurrent));
+        emptyState(panel,panel.bounds,@"calendar",@"还没有已出账的账期",@"出账后可按期核对流水和还款。",@"查看本期",self,@selector(close));
         return y+H(panel);
     }
     NSInteger count=(NSInteger)lo(limit,periods.count);
@@ -211,12 +220,8 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
         if(!shown){
             emptyState(scroll,box(RZInset,y,w,RZEmptyHeight),@"calendar",@"该账期已变化",nil,@"返回",self,@selector(close));return;
         }
-    }else if(automatic){
-        UISegmentedControl *mode=segments(@[@"当前账期",@"历史账期"],@"账期范围");
-        mode.frame=box(RZInset,y,w,36);mode.selectedSegmentIndex=history?1:0;
-        [mode addTarget:self action:@selector(changeScope:) forControlEvents:changedEvent];[scroll addSubview:mode];
-        y+=36+RZSpaceM;
-        if(history){[self finish:[self historyRows:y]];return;}
+    }else if(history){
+        [self finish:[self historyRows:y]];return;
     }
     NSString *date=automatic?creditDateRange(shown):@"手动账期";
     NSString *since=text(accountInfo(key)[@"statement"][@"automaticSince"]);
@@ -254,6 +259,11 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
         if(i)separator(actions,RZSpaceL,i*RZFormRow);
     }
     y+=H(actions)+RZSpaceS;
+    if(automatic&&!periodID){
+        UIButton *historyLink=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"历史账期",F(@"%lu 期",periods.count),
+                                       RZSpaceL,self,@selector(showHistory),0);
+        surfaceStyle(historyLink,RZRadiusCard);y+=RZFormRow+RZSpaceS;
+    }
     NSString *guide=N(shown[@"manual"])?@"这笔手动账单已保留。此前关联的还款只在这里抵扣一次。":automatic?@"账期按流水计算，不分摊初始余额和余额校准。实际应还请与发卡方账单核对。":
         @"仅显示手动核对后关联到本期的还款。未出账金额可在设置中开启自动账期后查看。";
     UILabel *note=label(scroll,box(RZPageInset,y,width-2*RZPageInset,64),guide,RZTypeCaption,RZRegular,MUTED,0);
@@ -271,7 +281,7 @@ static void creditSummary(UIView *card,NSString *key,NSDictionary *bill,BOOL aut
 - (void)showCycles{
     if(!owner||owner.presentedViewController)return;
     RZCreditSheet *page=[RZCreditSheet new];page->key=key;
-    showSheet(owner,page);[HapticsManager send:RZLight];
+    pushPage(owner,page);[HapticsManager send:RZLight];
 }
 - (void)configure{if(owner&&!owner.presentedViewController)editFunds(owner,key,nil);}
 @end

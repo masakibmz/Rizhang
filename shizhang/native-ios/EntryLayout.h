@@ -1,4 +1,5 @@
 #pragma once
+#include "DesignTokens.h"
 // All dimensions are UIKit points. The navigation bar and bottom safe area
 // have already been deducted from the available height.
 typedef struct {
@@ -6,7 +7,7 @@ typedef struct {
 } RZEntryLayout;
 static RZEntryLayout entryLayout(double width,double available){
     RZEntryLayout s={0};
-    s.pad=lo(18,hi(12,round(width*.04)));
+    s.pad=RZInset;
     s.w=width-2*s.pad;
     s.head=lo(70,hi(46,round(available*.081)));
     s.meta=lo(44,hi(36,round(available*.057)));

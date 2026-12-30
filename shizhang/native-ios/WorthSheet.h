@@ -262,5 +262,5 @@
 static void openWorthTrend(UIViewController *owner,NSString *key){
     if(owner.presentedViewController)return;
     RZWorthSheet *sheet=[RZWorthSheet new];sheet->account=key;
-    showSheet(owner,sheet);
+    pushPage(owner,sheet);
 }

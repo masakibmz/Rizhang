@@ -100,11 +100,11 @@ static UILabel *printPass(UIView *face,UIView *identity,UIView *heading,NSDictio
     empty(gallery);check=nil;
     double w=W(gallery),gap=10;
     long columns=w<350?2:3;
-    double cell=(w-38-gap*(columns-1))/columns,h=cell/1.605;
+    double cell=(w-2*RZInset-gap*(columns-1))/columns,h=cell/1.605;
     long total=personal?photos.count:designs.count;
     double selectedY=0;
     for(long i=0;i<total;i++){
-        double x=19+i%columns*(cell+gap),y=8+i/columns*(h+gap);
+        double x=RZInset+i%columns*(cell+gap),y=8+i/columns*(h+gap);
         id item=personal?photos[i]:designs[i][@"id"];
         NSString *title=F(@"%@，第 %ld 张",personal?@"我的照片":designs[i][@"group"],i+1);
         UIButton *chip=tap(gallery,box(x,y,cell,h),title,self,@selector(selectCover:),i);
@@ -114,7 +114,7 @@ static UILabel *printPass(UIView *face,UIView *identity,UIView *heading,NSDictio
         }else picture(chip,chip.bounds,[UIImage imageNamed:designs[i][@"thumb"]],RZRadiusControl).contentMode=2;
         if([selection isEqual:item]){[self mark:chip];selectedY=y;}
     }
-    if(!total)button(gallery,box(19,20,w-38,50),@"从相册选择卡面",ORANGE,16,self,@selector(upload),0);
+    if(!total)button(gallery,box(RZInset,20,w-2*RZInset,50),@"从相册选择卡面",ORANGE,16,self,@selector(upload),0);
     gallery.contentSize=(CGSize){w,hi(H(gallery),18+(total+columns-1)/columns*(h+gap))};
     placeScroll(gallery,hi(0,selectedY-(H(gallery)-h)*.5));
 }
@@ -132,17 +132,17 @@ static UILabel *printPass(UIView *face,UIView *identity,UIView *heading,NSDictio
 }
 - (void)draw{
     scroll.scrollEnabled=NO;
-    double w=width-38,h=w/1.605,y=top+12;
-    preview=block(scroll,box(19,y,w,h),CLEAR,RZRadiusCard);
+    double w=width-2*RZInset,h=w/1.605,y=top+12;
+    preview=block(scroll,box(RZInset,y,w,h),CLEAR,RZRadiusCard);
     elevatedStyle(preview,RZRadiusCard,RZCardShadow);[self refreshCover];
     y+=h+10;
-    button(scroll,box(19,y,76,44),@"默认图案",MUTED,15,self,@selector(defaultCover),0);
-    UIButton *upload=tap(scroll,box(width-133,y,114,44),@"从相册选择",self,@selector(upload),0);
+    button(scroll,box(RZInset,y,76,44),@"默认图案",MUTED,15,self,@selector(defaultCover),0);
+    UIButton *upload=tap(scroll,box(width-RZInset-114,y,114,44),@"从相册选择",self,@selector(upload),0);
     glyph(upload,box(0,0,23,44),@"photo.badge.plus",17,ORANGE);
     label(upload,box(26,0,88,44),@"从相册选择",15,.26,ORANGE,2);
     y+=49;
     source=segments(@[F(@"鸣潮  %lu",designs.count),@"我的照片"],@"卡面来源");
-    source.frame=box(19,y,w,34);source.selectedSegmentIndex=personal?1:0;
+    source.frame=box(RZInset,y,w,34);source.selectedSegmentIndex=personal?1:0;
     [source addTarget:self action:@selector(changeSource) forControlEvents:changedEvent];[scroll addSubview:source];
     y+=43;
     gallery=[[RZButtonScroll alloc]initWithFrame:box(0,y,width,hi(1,height-bottom-y))];

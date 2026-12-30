@@ -221,5 +221,5 @@ static void openCategoryTrend(UIViewController *owner,NSString *parent,NSString 
     RZCategoryTrend *page=[RZCategoryTrend new];
     page->parent=parent;page->sub=sub;page->income=income;page->query=query;
     page->year=period.length>=4?prefix(period,4):nil;
-    showSheet(owner,page);
+    pushPage(owner,page);
 }

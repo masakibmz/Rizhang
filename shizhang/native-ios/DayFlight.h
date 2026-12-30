@@ -1,5 +1,5 @@
 #pragma once
-// The two tabs lend their live lists to the animation. Rows keep their
+// The two bill views lend their live lists to the animation. Rows keep their
 // original views and their scroll offsets, including on a cancelled pinch.
 @interface RZFlyingIcon:NSObject {
  @public UIView *icon,*parent;
@@ -110,8 +110,8 @@ static RZDayFlight *dayFlight;
 @end
 
 static void prepareLedgerEndpoint(NSInteger from,NSString *date){
-    LedgerHome *day=screens[0],*month=screens[1];
-    LedgerHome *source=screens[from],*target=screens[1-from];
+    LedgerHome *day=billPages[0],*month=billPages[1];
+    LedgerHome *source=billPages[from],*target=billPages[1-from];
     // Prepare the other endpoint using the same safe area before UIKit
     // mounts it. This also handles the very first switch after launch.
     UIView *targetView=target.view;
@@ -142,7 +142,7 @@ static void beginDayFlight(NSInteger from,NSString *date,BOOL pinch){
     }
     if(dayFlight)[dayFlight endFlight];
     if(!easeOn())return;
-    LedgerHome *day=screens[0],*month=screens[1],*source=screens[from];
+    LedgerHome *day=billPages[0],*month=billPages[1],*source=billPages[from];
     if(!source->page.list||!source->page.list.window)return;
     prepareLedgerEndpoint(from,date);
     if(!month->page.cells[date]||!day->page.list)return;
@@ -151,29 +151,44 @@ static void beginDayFlight(NSInteger from,NSString *date,BOOL pinch){
     dayFlight->targetDate=date;dayFlight->pinching=pinch;dayFlight->pinchStart=from;
     [dayFlight installDay:day month:month];
 }
-static void ledgerTabWillChange(NSInteger to){
-    NSInteger from=Tabs.selectedIndex;
-    if(to==from)return;
-    if(from<2)[(LedgerHome *)screens[from] finishPaging];
-    if(from>1||to>1){[dayFlight endFlight];return;}
-    if(dayFlight&&dayFlight->destination==to)return;
-    if(!dayFlight)beginDayFlight(from,Day,NO);
-    [dayFlight settle:to];
+// Replace only the bills root. The two live view controllers retain their
+// reel and list positions without adding a day/month step to the back stack.
+static void displayBillMode(BOOL month){
+    UINavigationController *nav=tabControllers[RZDayTab];
+    LedgerHome *target=billPages[month];
+    if(nav.topViewController==target)return;
+    if(!month&&target->filter!=-1){target->filter=-1;[target reload];}
+    [nav setViewControllers:@[target] animated:NO];
 }
-static void openLedgerDay(NSString *date){
-    if(!date.length)return;
-    beginDayFlight(1,date,NO);
-    Day=date;[(LedgerHome *)screens[0] view];
-    LedgerHome *home=screens[0];
-    if(home->filter!=-1){home->filter=-1;[home reload];}
-    [dayFlight settle:0];Tabs.selectedIndex=0;feedback();
+static void returnToDay(void){
+    endLedgerTransition();
+    displayBillMode(NO);
+    Tabs.selectedIndex=RZDayTab;
 }
+static void switchBillMode(BOOL from,NSString *date){
+    if(!date.length||selectedNavigation().topViewController!=billPages[from])return;
+    beginDayFlight(from,date,NO);
+    Day=date;
+    [dayFlight settle:!from];displayBillMode(!from);feedback();
+}
+static void toggleLedgerCalendar(void){
+    switchBillMode(selectedNavigation().topViewController==billPages[1],Day);
+}
+static void openLedgerDay(NSString *date){switchBillMode(YES,date);}
 static NSString *pinchDate;
+static void endLedgerTransition(void){
+    if(Tabs.selectedIndex==RZDayTab){
+        LedgerHome *home=[selectedNavigation().viewControllers firstObject];
+        [home finishPaging];[home cancelReel];
+    }
+    [dayFlight endFlight];pinchDate=nil;
+}
 static void pinchLedger(UIPinchGestureRecognizer *g,BOOL month){
+    if(selectedNavigation().topViewController!=billPages[month])return;
     if(g.state==1){
         pinchDate=Day;
         if(month){
-           LedgerHome *calendar=screens[1];CGPoint pt=[g locationInView:calendar->page.calendarGrid];
+           LedgerHome *calendar=billPages[1];CGPoint pt=[g locationInView:calendar->page.calendarGrid];
            double nearest=1e12;
            for(NSString *date in calendar->page.cells){
                UIButton *cell=calendar->page.cells[date];
@@ -183,14 +198,15 @@ static void pinchLedger(UIPinchGestureRecognizer *g,BOOL month){
         }
         beginDayFlight(month,pinchDate,YES);
     }
+    if(!pinchDate)return;
     double start=dayFlight&&dayFlight->pinching?dayFlight->pinchStart:month;
     double q=unitRZ(start+(1-g.scale)*(month?1.95:2.2));
     if(dayFlight&&dayFlight->pinching)[dayFlight paint:q];
     if(g.state<3)return;
     BOOL change=g.state==3&&fabs(q-month)>.35;
     long target=change?!month:month;
-    if(change){Day=pinchDate?:Day;feedback();}
+    if(change){Day=pinchDate;feedback();}
     [dayFlight settle:target];
-    if(change)Tabs.selectedIndex=target;
+    if(change)displayBillMode(target);
     pinchDate=nil;
 }

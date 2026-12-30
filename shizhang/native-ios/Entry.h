@@ -21,23 +21,21 @@ static void dismissToRoot(void){
     [Tabs dismissViewControllerAnimated:easeOn() completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];refreshPage();}];
     refreshPage();
 }
-// The row may be in a UIKit sheet or the custom record transition. Dismiss
-// everything above the nearest list so its query and scroll view stay alive.
+// UIKit routes full-screen presentations to the tab controller. A list
+// pushed inside a reminder sheet instead owns its own presentation chain.
 static LedgerScreen *presentedLedgerList(void);
 static BOOL revealRepeatedRow(LedgerScreen *list,NSDictionary *record);
-static void finishEntry(LedgerScreen *list,void (^completion)(void)){
-    UIViewController *host=list?list.navigationController:Tabs;
-    refreshPage();
-    [host dismissViewControllerAnimated:easeOn() completion:^{
+static void finishEntry(LedgerScreen *list,NSString *savedID,void (^completion)(void)){
+    UIViewController *host=entryPresentationHost(list);
+    long epoch=BookEpoch;
+    dismissOverlays(host,^{
+        if(epoch!=BookEpoch)return;
+        if(!list&&savedID){lastSavedRecord=savedID;returnToDay();}
         [Tabs setNeedsStatusBarAppearanceUpdate];
+        refreshPage();
         [list reload];
         if(completion)completion();
-    }];
-}
-static BOOL resultPageVisible(LedgerScreen *page){
-    UIViewController *top=Tabs;
-    while(top.presentedViewController)top=top.presentedViewController;
-    return page?top==page.navigationController&&top.view.window&&page.navigationController.topViewController==page:top==Tabs;
+    });
 }
 // Keep the exact pre-save ledger for a single, short-lived undo. Subsequent
 // transactions or settings writes invalidate it instead of losing new work.
@@ -45,6 +43,7 @@ static BOOL resultPageVisible(LedgerScreen *page){
  @public NSDictionary *before,*after;
     NSString *previousDay;
     BOOL removal;
+    BOOL scoped;
     __weak LedgerScreen *context;
     double deadline;
 }
@@ -61,7 +60,7 @@ static void showResult(NSString *message);
 - (void)undo{
     if(saveConfirmation!=self||!before)return;
     LedgerScreen *page=context;
-    if(CACurrentMediaTime()>deadline||after!=Book||!self.window||!resultPageVisible(page)){
+    if((scoped&&!page)||CACurrentMediaTime()>deadline||after!=Book||!self.window||!resultPageVisible(page)){
         [self expire];showResult(@"未撤销，账本已变化或操作已超时");return;
     }
     if(!undoSavedEntry(before,after)){notice(page?:Tabs,@"未能撤销",ReadError?:@"原记录仍已保存。");return;}
@@ -95,7 +94,7 @@ static void presentResult(NSString *title,NSDictionary *prior,NSDictionary *save
     if(!prior){
         UIViewController *top=Tabs;
         while(top.presentedViewController)top=top.presentedViewController;
-        host=top.view;
+        host=top==Tabs&&selectedNavigation().viewControllers.count>1?visibleNavigationPage().view:top.view;
         if(saveConfirmation&&saveConfirmation->before&&saveConfirmation->after==Book&&saveConfirmation.superview==host)return;
     }
     [saveConfirmation expire];
@@ -105,9 +104,9 @@ static void presentResult(NSString *title,NSDictionary *prior,NSDictionary *save
         if(bottom<H(host)*.55||bottom>=H(host))bottom=H(host)-host.safeAreaInsets.bottom-60;
     }
     BOOL details=row&&saveFeedbackEnabled();
-    double w=lo(436,W(host)-32),h=details?64:52;
+    double w=lo(436,W(host)-2*RZInset),h=details?64:52;
     RZSaveBanner *pill=[[RZSaveBanner alloc]initWithFrame:box((W(host)-w)*.5,bottom-h-10,w,h)];
-    saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;pill->context=page;
+    saveConfirmation=pill;pill->before=prior;pill->after=saved;pill->previousDay=day;pill->context=page;pill->scoped=page!=nil;
     pill->removal=prior&&![arrayOrEmpty(prior[@"removedAccounts"]) isEqual:arrayOrEmpty(saved[@"removedAccounts"])];
     double lifetime=prior?5:1.85;pill->deadline=CACurrentMediaTime()+lifetime;
     pill.backgroundColor=PAPER;roundView(pill,18);
@@ -211,7 +210,7 @@ static NSString *lastEntryUnit(void){
     NSMutableDictionary *item;
     RZEntryAmount *calculator;
     __weak UIButton *actionKey;
-    BOOL editing,accountPicked,repeating;
+    BOOL editing,accountPicked,repeating,shortcut;
     NSString *captureSource,*initialAction;
     NSString *originalTime;
     NSDictionary *repaySuggestion;
@@ -254,7 +253,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
         [(Entry *)owner applyCapture:draft source:source];return;
     }
     // Only the standalone voice shortcut needs to create an editor.
-    Entry *entry=[Entry new];entry->item=[draft mutableCopy];entry->captureSource=source;
+    Entry *entry=[Entry new];entry->item=[draft mutableCopy];entry->captureSource=source;entry->shortcut=owner==Tabs;
     showSheet(owner,entry);
 }
 #import "VoiceRecorder.h"
@@ -389,6 +388,8 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     RZEntryScroll state=entryScroll(height,bottom,top+layout.end,meta.frame.origin.y+H(meta),
                                     keyboard,note.firstResponder,keyboardLifted);
     keyboardLifted=state.lifted;
+    BOOL overflow=state.content>height+.5&&!keyboardLifted;
+    if(scroll.bounces!=overflow)scroll.bounces=scroll.alwaysBounceVertical=overflow;
     if(scroll.contentSize.height!=state.content)scroll.contentSize=(CGSize){width,state.content};
     if(state.place)placeScroll(scroll,state.offset);
 }
@@ -897,11 +898,11 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     // A round trip through the segments must not mark an import as edited,
     // reorder records with equal timestamps or initialize a recipient balance.
     BOOL photosOnly=previous&&[prepared isEqual:previous];
-    LedgerScreen *list=presentedLedgerList();
+    LedgerScreen *list=shortcut?nil:presentedLedgerList();
     if(photosOnly&&[photoItems isEqual:arrayOrEmpty(previous[@"receiptPhotos"])]){
         committed=YES;
-        if(!list){Day=prefix(previous[@"date"],10);lastSavedRecord=previous[@"id"];Tabs.selectedIndex=0;}
-        finishEntry(list,nil);return;
+        if(!list)Day=prefix(previous[@"date"],10);
+        finishEntry(list,previous[@"id"],nil);return;
     }
     NSDictionary *priorBook=Book;
     for(NSDictionary *err in entryShortfalls(previous,prepared)){
@@ -939,8 +940,7 @@ static void showCapturedEntry(UIViewController *owner,NSDictionary *draft,NSStri
     // day tab can always focus the new id without changing the old filter.
     if(repeating&&list&&!revealRepeatedRow(list,saving))list=nil;
     if(list)Day=undoDay;
-    else{lastSavedRecord=item[@"id"];Tabs.selectedIndex=0;}
-    finishEntry(list,^{
+    finishEntry(list,saving[@"id"],^{
         presentResult(message,priorBook,savedBook,undoDay,list,selections.count?@"撤销记账和取回":@"撤销上笔",saving);
     });
 }
@@ -1020,18 +1020,18 @@ static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^fini
 - (void)draw{
     double y=top+RZSpaceXL;
     mark=tile(scroll,(width-56)/2,y,56,categoryOf(record));
-    nameLabel=label(scroll,box(16,y+67,width-32,26),displayRowLabel(record),18,.4,INK,1);
+    nameLabel=label(scroll,box(RZInset,y+67,width-2*RZInset,26),displayRowLabel(record),18,.4,INK,1);
     priceLabel=amountLabel(scroll,box(RZSpaceL,y+95,width-2*RZSpaceL,48),money(CENTS(record)),RZTypeHero,RZHeavy,rowColor(record),1);
     double fieldY=y+165;
     metaPanel=block(scroll,box(0,fieldY,width,1),CLEAR,0);y=0;
     NSDictionary *meta=record[@"extra"];
     long totalRefund=refundedAmount(record);
     BOOL canRefund=EQ(record[@"type"],@"支出")&&CENTS(record)>totalRefund;
-    double actionW=canRefund?(width-44)*.5:width-34;
-    UIButton *again=button(metaPanel,box(17,y,actionW,46),@"再记一笔",ORANGE,16,self,@selector(repeatEntry),0);
+    double actionW=canRefund?(width-2*RZInset-RZSpaceM)*.5:width-2*RZInset;
+    UIButton *again=button(metaPanel,box(RZInset,y,actionW,46),@"再记一笔",ORANGE,16,self,@selector(repeatEntry),0);
     again.backgroundColor=selectionTint();roundView(again,RZRadiusItem);
     if(canRefund){
-        UIButton *refund=button(metaPanel,box(width-17-actionW,y,actionW,46),@"记录退款",ORANGE,16,self,@selector(refund),0);
+        UIButton *refund=button(metaPanel,box(width-RZInset-actionW,y,actionW,46),@"记录退款",ORANGE,16,self,@selector(refund),0);
         refund.backgroundColor=selectionTint();roundView(refund,RZRadiusItem);
     }
     y+=58;
@@ -1039,7 +1039,7 @@ static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^fini
     if(EQ(record[@"type"],@"支出")){
         BOOL pending=pendingReimbursement(record);
         NSString *title=pending?@"已标记待报销 · 取消标记":@"标记为待报销";
-        UIButton *control=button(metaPanel,box(17,y,width-34,46),title,pending?ORANGE:INK,15,self,@selector(toggleClaim),0);
+        UIButton *control=button(metaPanel,box(RZInset,y,width-2*RZInset,46),title,pending?ORANGE:INK,15,self,@selector(toggleClaim),0);
         selectionStyle(control,pending,PAPER,RZRadiusItem);y+=58;
     }
     [values addObject:@[@"时间",record[@"date"]]];
@@ -1071,35 +1071,35 @@ static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^fini
     if(EQ(record[@"origin"],@"qianji")){
         [values addObject:@[@"来源",record[@"edited"]?@"钱迹 · 本机已编辑":@"钱迹导入"]];
     }else [values addObject:@[@"来源",record[@"sent"]?F(@"%@ · 已回导",appDisplayName()):appDisplayName()]];
-    UIView *card=block(metaPanel,box(17,y,width-34,1),PAPER,RZRadiusCard);
+    UIView *card=block(metaPanel,box(RZInset,y,width-2*RZInset,1),PAPER,RZRadiusCard);
     double yy=0;
     for(NSArray *pair in values){
         if(yy)separator(card,15,yy);
         NSString *v=pair[1];
-        double valueW=width-152;
+        double valueW=W(card)-101-RZSpaceL;
         UILabel *detail=label(card,box(101,yy+5,valueW,38),v,15,.19,INK,2);
         detail.numberOfLines=0;detail.adjustsFontSizeToFitWidth=NO;detail.lineBreakMode=0;
         double h=hi(48,20+[detail sizeThatFits:(CGSize){valueW,1.e7}].height);
         label(card,box(16,yy,84,h),pair[0],15,.1,MUTED,0);
         detail.frame=box(101,yy+5,valueW,h-10);yy+=h;
     }
-    card.frame=box(17,y,width-34,yy);y+=yy+15;
+    card.frame=box(RZInset,y,width-2*RZInset,yy);y+=yy+15;
     NSArray *photos=arrayOrEmpty(record[@"receiptPhotos"]);
     if(photos.count){
-        double side=floor((width-54)/3);
+        double side=(width-2*RZInset-2*RZSpaceM)/3;
         for(long i=0;i<photos.count;i++){
-            photoThumb(metaPanel,box(17+i%3*(side+10),y+i/3*(side+10),side,side),photos[i],self,@selector(inspectPhoto:),i);
+            photoThumb(metaPanel,box(RZInset+i%3*(side+RZSpaceM),y+i/3*(side+RZSpaceM),side,side),photos[i],self,@selector(inspectPhoto:),i);
         }
-        y+=((photos.count+2)/3)*(side+10)+5;
+        y+=((photos.count+2)/3)*(side+RZSpaceM)+5;
     }
     NSDictionary *original=catalog()[@"byId"][record[@"ref"]];
     NSArray *links=original?@[original]:catalog()[@"refunded"][record[@"id"]];
     for(NSDictionary *r in links){
         NSString *caption=F(@"%@   %@   %@",original?@"查看原支出":@"关联退款",prefix(r[@"date"],10),money(CENTS(r)));
-        UIButton *link=chevronButton(metaPanel,box(17,y,width-34,51),caption,@"chevron.right",INK,15,self,@selector(linked:),0);
+        UIButton *link=chevronButton(metaPanel,box(RZInset,y,width-2*RZInset,51),caption,@"chevron.right",INK,15,self,@selector(linked:),0);
         link.accessibilityLabel=r[@"id"];surfaceStyle(link,RZRadiusItem);y+=61;
     }
-    UIButton *b=button(metaPanel,box(17,y,width-34,52),@"删除账单",semantic(RZNegative),17,self,@selector(askDelete),0);surfaceStyle(b,RZRadiusItem);
+    UIButton *b=button(metaPanel,box(RZInset,y,width-2*RZInset,52),@"删除账单",semantic(RZNegative),17,self,@selector(askDelete),0);surfaceStyle(b,RZRadiusItem);
     metaPanel.frame=box(0,fieldY,width,y+60);
     [self finish:fieldY+y+60];
 }
@@ -1166,7 +1166,7 @@ static void stageTrashRecord(NSDictionary *base,NSDictionary *record,void (^fini
             NSDictionary *saved=Book;
             self->claimChanged=NO;impact();
             LedgerScreen *list=presentedLedgerList();
-            finishEntry(list,^{
+            finishEntry(list,nil,^{
                 if(saved==Book)showSaveConfirmation(@"账单已移入回收站",prior,saved,day,list,@"撤销删除");
                 else showResult(@"账单已移入回收站");
             });

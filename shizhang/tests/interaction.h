@@ -188,11 +188,11 @@ static void seedInteractions(void){
 @implementation LedgerHome (InteractionReview)
 - (void)reviewMonth{
     if(!Demo)return;
-    ledgerTabWillChange(1);Tabs.selectedIndex=1;
+    [self toggleCalendar];
 }
 - (void)reviewReturn{
     if(!Demo)return;
-    LedgerHome *m=screens[1];
+    LedgerHome *m=billPages[1];
     [(UIButton *)m->page.cells[Day] sendActionsForControlEvents:tapEvent];
 }
 - (void)reviewDays{

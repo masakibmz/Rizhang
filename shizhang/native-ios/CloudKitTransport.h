@@ -18,9 +18,9 @@ static NSString *cloudStatus;
 static __weak LedgerScreen *cloudPanel;
 static BOOL cloudCanPublish(void){
     if(!cloudForeground||saveConfirmation||writingArchive||archiveReading)return NO;
-    UIViewController *shown=Tabs.presentedViewController;
-    while(shown.presentedViewController)shown=shown.presentedViewController;
-    return !shown||(cloudPanel&&shown==cloudPanel.navigationController);
+    if(Tabs.presentedViewController)return NO;
+    UINavigationController *nav=selectedNavigation();
+    return nav.viewControllers.count<=1||nav.topViewController==cloudPanel;
 }
 static void cloudNotice(NSString *status){
     cloudStatus=status;

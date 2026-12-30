@@ -21,8 +21,8 @@ static RZNetHeader walletNetHeader(double width,RZWalletOverview layout,double t
 }
 // Match the savings row margins. More accounts add rows, never shrink cards.
 static RZWalletGrid walletGrid(double width,double first){
-    double gap=width>=390?12:10,w=(width-38-gap)*.5;
-    return (RZWalletGrid){19,first,w,w/1.605,gap};
+    double gap=width>=390?RZSpaceM:10,w=(width-2*RZInset-gap)*.5;
+    return (RZWalletGrid){RZInset,first,w,w/1.605,gap};
 }
 static CGPoint walletSlot(RZWalletGrid g,long index){
     return (CGPoint){g.x+g.w*.5+(index%2)*(g.w+g.gap),g.y+g.h*.5+(index/2)*(g.h+g.gap)};
@@ -87,17 +87,17 @@ typedef struct {
 typedef struct {double grip;} RZWalletPull;
 typedef struct {double dx,center,scale,pitch,yaw,roll,alpha,depth,face,lift;} RZStackPose;
 static RZWalletStack walletStack(double top,double h,double height,double bottom,long count){
-    double width=h*1.605+38,end=height-bottom-16,room=hi(0,end-top);
+    double width=h*1.605+2*RZInset,end=height-bottom-16,room=hi(0,end-top);
     double minH=width*.74/1.605;
     // Keep the original front card size. Use the spare space above and
     // below the deck for the additional named row before tightening gaps.
     long peers=count<=1?0:count>2&&room-minH>=129?2:1;
-    double span=peers?lo(width*.858,hi(width*.74,(room-20-55*peers)*1.605)):width-38;
+    double span=peers?lo(width*.858,hi(width*.74,(room-20-55*peers)*1.605)):width-2*RZInset;
     double cardHeight=span/1.605;
     double band=peers?hi(42,lo(width*.166,(room-cardHeight-20)/peers)):0;
     double inset=hi(9,lo(peers==2?24:42,(room-cardHeight-peers*band)*.32));
     double tilt=1,heading=30,logo=32;
-    double scale=span/(width-38);
+    double scale=span/(width-2*RZInset);
     double minimum=.043*cardHeight*.5+23*scale;
     if(count>=4&&room-cardHeight>=3*minimum+4){
         peers=3;
@@ -264,7 +264,7 @@ static int walletLandingFrame(RZWalletGlide g,double targetTime,double position)
 }
 static RZStackPose walletMiniPose(RZWalletGrid g,long index,double width){
     CGPoint slot=walletSlot(g,index);
-    return (RZStackPose){slot.x-width*.5,slot.y,g.w/(width-38),0,0,0,1,0,0,0};
+    return (RZStackPose){slot.x-width*.5,slot.y,g.w/(width-2*RZInset),0,0,0,1,0,0,0};
 }
 static double walletRange(double x,double a,double b){return walletEase((x-a)/(b-a));}
 static double walletMix(double a,double b,double t){return a+(b-a)*t;}
@@ -297,7 +297,7 @@ static RZStackPose walletPressed(RZStackPose p,double seconds){
 // motion depend on the direction to the new card, not an ordinal delay.
 static RZStackPose walletGridImpact(RZStackPose p,RZWalletGrid g,double seconds){
     if(seconds<0||seconds>=.405)return p;
-    double sx=p.dx-(g.x+g.w*.5-(g.w*2+g.gap+38)*.5),sy=p.center-(g.y+g.h*.5);
+    double sx=p.dx-(g.x+g.w*.5-(g.w*2+g.gap+2*RZInset)*.5),sy=p.center-(g.y+g.h*.5);
     double col=sx/(g.w+g.gap),row=sy/(g.h+g.gap);
     double t=seconds-lo(.064,hi(0,(__builtin_sqrt(col*col+row*row)-1)*.030))+.008;
     if(t<=0||t>=.34)return p;

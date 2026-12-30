@@ -10,7 +10,7 @@ static RZViewport rzViewport(double height,double top,int belowStatusBar){
 }
 static int layoutChanged(double before,double after){return fabs(after-before)>.5;}
 static double formContentHeight(double end,double height,double bottom){
-    return hi(height,end+bottom+16);
+    return hi(height,end+bottom+RZSpaceL);
 }
 
 // The tab bar floats over the same surface as the day and calendar lists.
@@ -55,16 +55,16 @@ static double accountWithNoteWidth(double room,double account,double note){
 // Preserve the gutter even when a large amount has to shrink to fit.
 typedef struct {double count,captionX,valueX,valueWidth;} RZSearchColumns;
 static RZSearchColumns searchColumns(double width,double measuredAmount){
-    double available=width-44,caption=44,gap=6;
+    double available=width-2*RZInset,caption=44,gap=6;
     double value=lo(hi(64,measuredAmount+2),available*.67-caption-gap-RZSpaceS);
-    double x=width-22-value;
-    return (RZSearchColumns){x-22-gap-caption-RZSpaceS,x-gap-caption,x,value};
+    double x=width-RZInset-value;
+    return (RZSearchColumns){x-RZInset-gap-caption-RZSpaceS,x-gap-caption,x,value};
 }
 // Both halves scale around their own centers. Spend only the newly freed
 // space on horizontal travel so the text gap survives every reel position.
 typedef struct {double start,name,amountX,amount,nameShift,amountShift;} RZReceiptColumns;
 static RZReceiptColumns receiptColumns(double width){
-    double w=width-34,x=hi(128,w*.46),start=66;
+    double w=width-2*RZInset,x=hi(128,w*.46),start=66;
     double name=x-start-RZSpaceS,amount=w-x-RZPageInset,shift=RZSpaceM;
     return (RZReceiptColumns){start,name,x,amount,shift,lo(width*.135,.125*name+.27*amount-shift)};
 }
@@ -84,14 +84,17 @@ static RZHeaderLayout pageHeaderLayout(double width,double scrollY,double top,in
     double week=day&&room-today>=170?36:0;
     return (RZHeaderLayout){scrollY+top,room-week-today,week,today,actions};
 }
-typedef struct {double margin,next,chartX,chartWidth,scopeX,scopeWidth;} RZMonthTools;
+typedef struct {double margin,next,chartX,chartWidth,scopeX,scopeWidth;int chartInHeader;} RZMonthTools;
 static RZMonthTools monthTools(double w){
-    double margin=lo(RZPageInset,hi(2,(w-316)*.5));
-    double gap=lo(10,hi(4,(w-2*margin-7*RZAction)*.25));
-    double segment=lo(110,(w-2*margin-3*RZAction-2*gap)*.5);
+    // Seven 44pt targets need two rows on the smallest phones. Use the
+    // free trailing space beside the date, keeping the graph at the same Y.
+    double margin=RZPageInset,room=w-2*margin;
+    int compact=room<7*RZAction+2*RZSpaceXS;
+    double gap=lo(10,hi(RZSpaceXS,(room-7*RZAction)*.25));
+    double segment=compact?2*RZAction:lo(110,(room-3*RZAction-2*gap)*.5);
     double chartX=w-margin-segment;
-    double scopeX=(margin+3*RZAction+chartX-segment)*.5;
-    return (RZMonthTools){margin,margin+2*RZAction,chartX,segment,scopeX,segment};
+    double scopeX=compact?chartX:(margin+3*RZAction+chartX-segment)*.5;
+    return (RZMonthTools){margin,margin+2*RZAction,chartX,segment,scopeX,segment,compact};
 }
 typedef struct {double title,x,amount;} RZDetailHeading;
 static RZDetailHeading reportHeading(double w,double title,double amount){
@@ -103,7 +106,7 @@ static double reportToolsY(double offset){return RZReportHeading+offset;}
 enum { RZCalendarBoth,RZCalendarOut,RZCalendarIn };
 typedef struct {double margin,nav,heading,detail,chooser;} RZCalendarTools;
 static RZCalendarTools calendarTools(double w){
-    double margin=lo(RZPageInset,hi(12,(w-296)*.5)),nav=w-margin-3*RZAction;
+    double margin=RZPageInset,nav=w-margin-3*RZAction;
     double chooser=w>=375?66:60;
     double detail=nav-margin-chooser-RZSpaceS-RZSpaceM;
     return (RZCalendarTools){margin,nav,detail>=116?82:42,detail,chooser};

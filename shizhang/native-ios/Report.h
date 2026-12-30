@@ -42,8 +42,7 @@
     [super applyPickedDate:value];
 }
 - (void)viewDidLoad{
-    [super viewDidLoad];
-    scroll.bounces=YES;
+    [super viewDidLoad];self.title=@"统计";
     scroll.delegate=self;
 }
 - (void)layoutPageForWidthChange:(BOOL)newWidth{
@@ -72,13 +71,13 @@
     scope.frame=box(layout.scopeX,4,layout.scopeWidth,36);scope.selectedSegmentIndex=annual?1:0;
     [scope addTarget:self action:@selector(changeScope:) forControlEvents:changedEvent];[tools addSubview:scope];
     chartChoice=segments(@[symbol(@"chart.pie",16),symbol(@"chart.bar",16)],@"图表类型");
-    chartChoice.frame=box(layout.chartX,4,layout.chartWidth,36);chartChoice.selectedSegmentIndex=bars?1:0;
+    chartChoice.frame=box(layout.chartX,layout.chartInHeader?RZTopCenter-18:4,layout.chartWidth,36);chartChoice.selectedSegmentIndex=bars?1:0;
     chartChoice.accessibilityLabel=@"切换饼图与柱状图";
-    [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[tools addSubview:chartChoice];
-    rule=block(tools,box(20,RZReportTools-.5,width-40,.5),hairlineColor(),0);
+    [chartChoice addTarget:self action:@selector(chart) forControlEvents:changedEvent];[(layout.chartInHeader?(UIView *)pageHeader:tools) addSubview:chartChoice];
+    rule=block(tools,box(RZPageInset,RZReportTools-.5,width-2*RZPageInset,.5),hairlineColor(),0);
     double y=RZReportHeading+RZReportTools;
     double h=lo(300,width*.71);
-    graph=[[RZGraph alloc]initWithFrame:box(20,y,width-40,h)];graph.opaque=NO;graph.backgroundColor=CLEAR;
+    graph=[[RZGraph alloc]initWithFrame:box(RZPageInset,y,width-2*RZPageInset,h)];graph.opaque=NO;graph.backgroundColor=CLEAR;
     graph.tag=RZHorizontalSurface;graph->annual=annual;[scroll addSubview:graph];
     [graph switchGraph:bars];
     graph->clear=tap(graph,box(W(graph)-42,h-50,40,40),@"清除选择",self,@selector(reset),0);
@@ -324,7 +323,7 @@
        UIView *base=block(details,box(6,y,width-12,RZRecordRow),CLEAR,0);
        [self row:rs[j] inView:base offset:0 split:j>0];y+=RZRecordRow;
      }
-     if(rs.count>12){button(details,box(18,y,width-36,48),F(@"全部 %lu 笔",rs.count),ORANGE,15,self,@selector(full),0);y+=48;}
+     if(rs.count>12){button(details,box(RZInset,y,width-2*RZInset,48),F(@"全部 %lu 笔",rs.count),ORANGE,15,self,@selector(full),0);y+=48;}
    }else{
      sectionTitle(details,RZPageInset,4,width-2*RZPageInset-146,income?@"收入分类":@"支出分类");
      button(details,box(width-RZPageInset-140,4,88,RZAction),@"收支趋势",ORANGE,RZTypeValue,self,@selector(trends),0);
@@ -336,7 +335,7 @@
      long j=0;double total=N(window[graph->active][@"total"]);
      for(NSString *c in ranking){
        long value=N(grouped[c][@"v"]);double frac=hi(0,value)/hi(1,total);
-       UIButton *b=tap(details,box(18,y,width-36,68),reportTitle(c,income),self,@selector(pick:),j);
+       UIButton *b=tap(details,box(RZInset,y,width-2*RZInset,68),reportTitle(c,income),self,@selector(pick:),j);
        UIColor *color=rgb(dialInk(c));
        tile(b,3,14,39,c);
        label(b,box(55,9,width-212,25),F(@"%@   %.1f%%",reportTitle(c,income),frac*100),15,.3,INK,0);

@@ -102,6 +102,10 @@ for selector in (b'RZPressButton',b'setHighlighted:',b'holdDelete:',b'clearAmoun
                  b'applyCapture:source:',b'presentationControllerDidDismiss:',b'picker:didFinishPicking:',
                  b'beginLoadingAfterDismissal:',b'clearRepaymentSuggestion',b'drawCurrencyBar'):
     assert selector+b'\0' in binary, 'Missing native control '+selector.decode()
+for selector in (b'pushViewController:animated:', b'popViewControllerAnimated:', b'setHidesBottomBarWhenPushed:',
+                 b'navigationController:willShowViewController:animated:', b'setNavigationBarHidden:animated:',
+                 b'setViewControllers:animated:', b'toggleCalendar', b'showHistory', b'setAlwaysBounceVertical:'):
+    assert selector+b'\0' in binary, 'Missing navigation binding '+selector.decode()
 # Lock the SDK-free declarations to the selectors actually emitted by Clang.
 for required in (b'_OBJC_CLASS_$_VNRecognizeTextRequest', b'_OBJC_CLASS_$_VNImageRequestHandler',
                  b'_OBJC_CLASS_$_SFSpeechRecognizer', b'_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest',
@@ -143,7 +147,7 @@ print('Mach-O header padding:',text_start-pos,'bytes; LC_CODE_SIGNATURE:',length
 print('ARM64 iOS executable',len(binary),linked)
 info=dict(CFBundleName=brand['appName'],CFBundleDisplayName=brand['appName'],CFBundleIdentifier=brand['appId'],
     CFBundleDevelopmentRegion='zh_CN',CFBundleExecutable='Shizhang',CFBundleInfoDictionaryVersion='6.0',
-    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.51',CFBundleVersion='68',
+    CFBundlePackageType='APPL',CFBundleShortVersionString='0.5.52',CFBundleVersion='69',
     NSMicrophoneUsageDescription='仅在您按住说话时采集语音，用于预填记账草稿。',
     NSSpeechRecognitionUsageDescription='将语音转为可核对的记账草稿。优先在本机识别，联网识别需您另行选择。',
     CFBundleURLTypes=[dict(CFBundleURLName=brand['appId'],CFBundleURLSchemes=['shizhang'])],

@@ -161,6 +161,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)collapse;
 @end
 @implementation LedgerWallet
+- (void)viewDidLoad{[super viewDidLoad];self.title=@"钱包";}
 - (BOOL)scrollBelowStatusBar{return YES;}
 - (void)scrollViewDidScroll:(UIScrollView *)v{
     if(v!=scroll||!expanded||opened||turnStage||!overviewBar)return;
@@ -286,16 +287,14 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [edgeClock invalidate];edgeClock=nil;held=nil;settling=NO;
     [self showHeader:RZWalletTab title:@"钱包"];names=visibleWalletAccounts();passes=[NSMutableArray new];
     // Keep privacy outside the summary's large trend target entirely.
-    RZPressButton *eye=tap(pageHeader,box(pageActionsX(width)-RZActionStep,RZTopCenter-RZAction*.5,RZAction,RZAction),
-                             Hidden?@"显示金额":@"隐藏金额",self,@selector(hide),0);
-    eye.pressStyle=RZPressKey;
-    glyph(eye,eye.bounds,Hidden?@"eye.slash":@"eye",19,INK);
+    glassButton(pageHeader,box(width-RZPageInset-RZAction,RZTopCenter-RZAction*.5,RZAction,RZAction),
+        Hidden?@"eye.slash":@"eye",Hidden?@"显示金额":@"隐藏金额",self,@selector(hide),NO);
     if(opened&&![names containsObject:opened])opened=nil;
     BOOL insert=added&&[names containsObject:added];
     if(insert){focused=added;opened=nil;scrollY=0;}
     if(names.count<2)expanded=NO;
     added=nil;
-    double w=width-38;
+    double w=width-2*RZInset;
     cardH=w/1.605;
     RZWalletOverview layout=walletOverview(top+RZPageTop,height,bottom);
     firstY=layout.first;
@@ -306,7 +305,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     // A solid stationary header covers the scrolling rows. Keep it in the
     // same plane so a lifted card and the detail transition can pass above it.
     overviewBar=block(nil,box(0,0,width,firstY),pageTint(),0);
-    worth=block(overviewBar,box(19,top+RZPageTop,w,firstY-top-RZPageTop),CLEAR,0);
+    worth=block(overviewBar,box(RZInset,top+RZPageTop,w,firstY-top-RZPageTop),CLEAR,0);
     [self overview:layout];
     double actionX=pageActionsX(width)-worth.frame.origin.x;
     UIButton *manage=tap(worth,box(0,layout.actions,actionX-RZSpaceXS,RZAction),@"我的账户，管理显示、排序和默认账户",self,@selector(manageCards),0);
@@ -321,7 +320,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [scroll addSubview:pile];pile.clipsToBounds=NO;
     [pile addSubview:overviewBar];scroll.delegate=self;
     for(long i=0;i<names.count;i++){
-       RZPass *b=[[RZPass alloc]initWithFrame:box(19,firstY,w,cardH)];
+       RZPass *b=[[RZPass alloc]initWithFrame:box(RZInset,firstY,w,cardH)];
        b.key=names[i];b.tag=i;[b addTarget:self action:@selector(tapped:) forControlEvents:tapEvent];
        [pile addSubview:b];[passes addObject:b];
        b.alpha=0;
@@ -332,9 +331,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     UIPanGestureRecognizer *drag=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(slide:)];
     drag.maximumNumberOfTouches=1;drag.delegate=self;[pile addGestureRecognizer:drag];
     [scroll.panGestureRecognizer requireGestureRecognizerToFail:drag];
-    footer=button(scroll,box(19,0,w,46),@"收起卡片",ORANGE,15,self,@selector(toggleDeck),0);
+    footer=button(scroll,box(RZInset,0,w,46),@"收起卡片",ORANGE,15,self,@selector(toggleDeck),0);
     if(!names.count){
-        UIView *emptyCard=block(scroll,box(19,firstY,w,hi(96,lo(172,stack.end-firstY))),plain(),RZRadiusCard);
+        UIView *emptyCard=block(scroll,box(RZInset,firstY,w,hi(96,lo(172,stack.end-firstY))),plain(),RZRadiusCard);
         BOOL hidden=accounts().count>0;
         emptyState(emptyCard,emptyCard.bounds,hidden?@"eye.slash":@"wallet.bifold",hidden?@"所有卡片已隐藏":@"还没有账户",
             hidden?@"可在账户管理中重新显示卡片":@"添加常用的现金、银行卡或支付账户",
@@ -364,7 +363,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(!incoming)return;
     double t=walletClamp(elapsed/walletInsertSeconds),dt=elapsed-walletContactSeconds;
     RZStackPose target=expanded?walletMiniPose(grid,front,width):walletPose(stack,front,front,1);
-    RZStackPose p=walletArrival(insertSource,target,(width-18)/(width-38),height*(expanded?.405:.434),elapsed,expanded);
+    RZStackPose p=walletArrival(insertSource,target,(width-18)/(width-2*RZInset),height*(expanded?.405:.434),elapsed,expanded);
     editorLayer.alpha=1-walletRange(t,.08,.52);
     if(t>=.53&&editorLayer){[editorLayer removeFromSuperview];editorLayer=nil;}
     [self renderPass:incoming pose:p mini:expanded&&t>=.5?1:0 back:cos(p.yaw)<0];
@@ -423,7 +422,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         w->oldGridOffset=w->scroll.contentOffset.y;
         CGPoint point=[preview convertPoint:(CGPoint){W(preview)*.5,H(preview)*.5} toView:w.view];
         double bar=w->scroll.frame.origin.y;
-        w->insertSource=(RZStackPose){point.x-w->width*.5,point.y-bar,W(preview)/(w->width-38),0,0,0,1,0,1,0};
+        w->insertSource=(RZStackPose){point.x-w->width*.5,point.y-bar,W(preview)/(w->width-2*RZInset),0,0,0,1,0,1,0};
         UIView *thumb=[preview snapshotViewAfterScreenUpdates:YES];preview.hidden=YES;
         UIView *image=[sheet snapshotViewAfterScreenUpdates:YES];preview.hidden=NO;
         CGPoint base=[w.view convertPoint:(CGPoint){0,bar} toView:AppWindow];
@@ -486,9 +485,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     empty(panel);panel.hidden=NO;
     NSUInteger count=rowsForAccount(opened).count;
     NSArray *rs=[self related:(NSUInteger)lo(15,count)];
-    double w=width-38;
+    double w=width-2*RZInset;
     BOOL deposit=savingsType(accountKind(opened)),credit=creditType(accountKind(opened));
-    UIView *actions=block(panel,box(19,0,w,50),CLEAR,0);
+    UIView *actions=block(panel,box(RZInset,0,w,50),CLEAR,0);
     double outer=lo(112,(w-78)*.5);
     UIButton *back=tap(actions,box(0,0,outer,46),@"返回全部账户",self,@selector(collapse),0);
     glyph(back,box(0,0,17,46),@"chevron.left",14,ORANGE);
@@ -505,7 +504,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(credit)y=creditPanel(self,panel,opened,y,width);
     if(deposit||savedAt(opened)>0){
         BOOL goal=deposit;
-        UIView *allocation=block(panel,box(19,y,w,78),plain(),RZRadiusCard);
+        UIView *allocation=block(panel,box(RZInset,y,w,78),plain(),RZRadiusCard);
         block(allocation,box(w*.5,15,.5,48),hairlineColor(),0);
         double col=W(allocation)*.5;
         for(int j=0;j<2;j++){
@@ -522,7 +521,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         }
         y+=86;
         if(goal){
-            button(panel,box(18,y,width-36,44),@"取回存款",ORANGE,16,self,@selector(savings:),1);y+=48;
+            button(panel,box(RZInset,y,w,44),@"取回存款",ORANGE,16,self,@selector(savings:),1);y+=48;
         }
     }
     UIView *tools=block(panel,box(RZInset,y,width-2*RZInset,3*RZFormRow),PAPER,RZRadiusCard);
@@ -535,9 +534,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     valueRow(tools,box(0,2*RZFormRow,W(tools),RZFormRow),@"卡片设置",scope,RZSpaceL,self,@selector(cardSettings),0);
     y+=H(tools)+RZSpaceM;
     UIView *recent=block(panel,box(0,y,width,RZSectionHeight+(rs.count?RZRecordRow*rs.count+9:RZEmptyHeight)),plain(),RZSectionRadius);
-    sectionTitle(recent,RZPageInset,5,lo(160,width-148-RZPageInset-RZSpaceS),@"最近流水");
+    sectionTitle(recent,RZPageInset,5,lo(160,width-RZPageInset-128-RZPageInset-RZSpaceS),@"最近流水");
     if(rs.count){
-        UIButton *all=tap(recent,box(width-148,5,128,44),F(@"查看全部 %lu 笔流水",count),self,@selector(showAll),0);
+        UIButton *all=tap(recent,box(width-RZPageInset-128,5,128,44),F(@"查看全部 %lu 笔流水",count),self,@selector(showAll),0);
         label(all,box(0,0,108,44),F(@"全部 %lu 笔",count),14,.22,ORANGE,2);
         disclosure(all,box(112,0,16,44));
         for(long i=0;i<rs.count;i++){
@@ -727,10 +726,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double targetOffset=on||folded?0:scrollY;
     hasFooter=deck&&end+bottom+16>height;
     [self finish:on?top+82+cardH+H(panel):end+(hasFooter?54:0)];
-    scroll.scrollEnabled=on||!folded;
+    scroll.scrollEnabled=scroll.bounces=scroll.alwaysBounceVertical=on||!folded;
     placeScroll(scroll,targetOffset);
     double shiftY=scroll.contentOffset.y-oldY;
-    footer.frame=box(19,end+5,width-38,46);
+    footer.frame=box(RZInset,end+5,width-2*RZInset,46);
     [fold setImage:symbol(deck?@"rectangle.stack":@"square.grid.2x2",18) forState:0];
     fold.accessibilityLabel=deck?@"收起为叠卡":F(@"展开全部 %lu 个账户",names.count);
     if(!on&&!deck)[self orderStack];
@@ -908,7 +907,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             pendingSeat=deckClock?(long)deckGlide.to:grabbed;
             if(deckClock)touchStart=[g locationInView:pile];
             [self stopDeck];deckMoving=YES;
-            if(fabs(deckStart-grabbed)<.002)pull.grip=(touchStart.x-width*.5)/((width-38)*.5);
+            if(fabs(deckStart-grabbed)<.002)pull.grip=(touchStart.x-width*.5)/((width-2*RZInset)*.5);
         }
         if(!deckMoving)return;
         CGPoint p=[g locationInView:pile];
@@ -968,7 +967,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double lift=walletEase((CACurrentMediaTime()-liftTime)/MotionSpec.tap);
     if(dragFolded&&held->revealed<1)
         [self expose:held depth:walletRank(stack,held.tag,front) portion:lift];
-    double scale=(dragFolded?stack.span:grid.w)/(width-38);
+    double scale=(dragFolded?stack.span:grid.w)/(width-2*RZInset);
     if(easeOn())scale=gripScale+(scale*(dragFolded?1.018:1.045)-gripScale)*lift;
     CATransform3D pose=walletMatrix(cardH,scale,pitch,yaw,roll);
     CGPoint offset=walletProject(pose,anchor);
@@ -1092,12 +1091,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     if(dragFolded){
         RZStackPose pose=b->pose;
         pitch=pose.pitch;yaw=pose.yaw;roll=pose.roll;gripScale=pose.scale;
-    }else{pitch=0;gripScale=grid.w/(width-38);}
+    }else{pitch=0;gripScale=grid.w/(width-2*RZInset);}
     [saveConfirmation expire];
     trashWidth=width-28;overTrash=visitedTrash=NO;
     double r=walletDropRadius;
     trashCenter=(CGPoint){width*.5,height-hi(10,AppWindow.safeAreaInsets.bottom)-r-7};
-    double targetScale=(dragFolded?stack.span:grid.w)/(width-38)*(easeOn()?(dragFolded?1.018:1.045):1);
+    double targetScale=(dragFolded?stack.span:grid.w)/(width-2*RZInset)*(easeOn()?(dragFolded?1.018:1.045):1);
     liftClearance=hi(0,point.y-anchor.y*targetScale+cardH*targetScale*.5-(trashCenter.y-r-21));
     CGPoint at=[self.view convertPoint:(CGPoint){trashCenter.x,scroll.frame.origin.y+trashCenter.y} toView:AppWindow];
     trash=block(AppWindow,box(at.x-trashWidth*.5,at.y-r,trashWidth,2*r),rgb(0xffdfe3),r);

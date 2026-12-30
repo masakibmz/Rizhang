@@ -19,14 +19,7 @@ static NSMutableDictionary *serverRecords,*testPreferences;
 - (void)setObject:(id)value forKey:(NSString *)key{testPreferences[key]=value;}
 - (void)removeObjectForKey:(NSString *)key{[testPreferences removeObjectForKey:key];}
 @end
-@interface RZFakeView:NSObject
-@property(strong) id window;
-@property(strong) RZFakeView *presentedViewController,*navigationController,*view;
-@end
-@implementation RZFakeView
-- (void)reload{}
-@end
-static RZFakeView *Tabs;
+#import "NavigationChecks.h"
 static BOOL writingArchive,archiveReading,saveConfirmation;
 static NSInteger backupSetting(NSString *key){return testEnabled;}
 static void setBackupSetting(NSString *key,NSInteger v){if(EQ(key,@"rz.cloud.enabled"))testEnabled=v;}
@@ -172,11 +165,9 @@ typedef NSString CKRecordZoneID;
 #define NSKeyedUnarchiver RZTestCoder
 #define NSBundle RZFakeSettings
 #define NSUserDefaults RZFakeSettings
-#define UIViewController RZFakeView
-#define LedgerScreen RZFakeView
+#define LedgerScreen UIViewController
 #import "../native-ios/CloudKitTransport.h"
 #undef LedgerScreen
-#undef UIViewController
 #undef NSUserDefaults
 #undef NSBundle
 #undef NSKeyedUnarchiver
@@ -185,6 +176,14 @@ typedef NSString CKRecordZoneID;
 static int checkCloudTransport(void){
     TEST(Demo);
     cancelCloudJobs();Demo=NO;cloudForeground=YES;testEnabled=1;testUser=@"mock-user";
+    Tabs=[UIViewController new];
+    UINavigationController *nav=[UINavigationController new];Tabs.selectedViewController=nav;
+    [nav pushViewController:[UIViewController new] animated:NO];
+    TEST(cloudCanPublish());
+    pushPage(nav.topViewController,[UIViewController new]);TEST(!cloudCanPublish());
+    cloudPanel=nav.topViewController;TEST(cloudCanPublish());
+    Tabs.presentedViewController=[RZPageSheet new];TEST(!cloudCanPublish());
+    Tabs=nil;cloudPanel=nil;
     testPreferences=[NSMutableDictionary new];serverRecords=[NSMutableDictionary new];
     LedgerDirectory=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES] URLByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
     NSFileManager *fs=[NSFileManager defaultManager];

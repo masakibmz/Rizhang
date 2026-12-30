@@ -174,9 +174,9 @@ static NSString *savingsCaption(long amount,long target){
     [self reload];feedback();
 }
 - (void)draw{
-    double w=width-36,y=top+12;
+    double w=width-2*RZInset,y=top+RZSpaceM;
     long total=savingsTotal(parts);
-    UIButton *summary=tap(scroll,box(18,y,w,106),@"选择存款账户",self,@selector(pickTarget),0);
+    UIButton *summary=tap(scroll,box(RZInset,y,w,106),@"选择存款账户",self,@selector(pickTarget),0);
     surfaceStyle(summary,RZRadiusCard);
     if(sourceAccount)summary.userInteractionEnabled=NO;
     if(goalID){
@@ -193,11 +193,11 @@ static NSString *savingsCaption(long amount,long target){
     y+=118;
     if(!goalID&&!sourceAccount){
         UISegmentedControl *mode=segments(@[withdrawal?@"释放留存":@"留在原账户",withdrawal?@"已实际转回":@"已实际转出"],@"存取方式");
-        mode.frame=box(18,y,w,36);mode.selectedSegmentIndex=physical;
+        mode.frame=box(RZInset,y,w,36);mode.selectedSegmentIndex=physical;
         [mode addTarget:self action:@selector(method:) forControlEvents:changedEvent];[scroll addSubview:mode];y+=43;
     }
     NSString *help=physical?@"适用于已经实际划转的资金。日账只记账，不会发起银行转账。":withdrawal?@"释放各账户的留存，增加可支配余额，实际余额不变。":@"资金仍在原账户。已存部分从可支配余额中扣除，只在存款里统计一次。";
-    UILabel *tip=label(scroll,box(22,y,w-8,41),help,13,.06,MUTED,0);tip.numberOfLines=2;y+=51;
+    UILabel *tip=label(scroll,box(RZInset,y,w,41),help,13,.06,MUTED,0);tip.numberOfLines=2;y+=51;
     NSMutableArray *list=[NSMutableArray new];
     for(NSString *a in (goalID?goalSources(goalID,withdrawal):savingsOptions(NO))){
         if(sourceAccount&&!EQ(sourceAccount,a))continue;
@@ -206,14 +206,14 @@ static NSString *savingsCaption(long amount,long target){
     }
     sources=list;
     BOOL fill=withdrawal&&!physical&&sources.count;
-    label(scroll,box(20,y,fill?68:w*.51,36),fill?@"取回账户":withdrawal?@"取回到哪些账户":@"从哪些账户存入",16,.43,INK,0);
+    label(scroll,box(RZInset,y,fill?68:w-132-RZSpaceS,36),fill?@"取回账户":withdrawal?@"取回到哪些账户":@"从哪些账户存入",16,.43,INK,0);
     if(fill){
-        UIButton *all=button(scroll,box(88,y-4,78,44),@"全部取回",ORANGE,14,self,@selector(fillAll),0);
+        UIButton *all=button(scroll,box(RZInset+68,y-4,78,44),@"全部取回",ORANGE,14,self,@selector(fillAll),0);
         all.accessibilityLabel=@"填入所有账户的可取回金额";
     }
-    chevronButton(scroll,box(width-150,y-4,132,44),prefix(date,10),@"chevron.right",ORANGE,14,self,@selector(changeDate),0);y+=41;
+    chevronButton(scroll,box(width-RZInset-132,y-4,132,44),prefix(date,10),@"chevron.right",ORANGE,14,self,@selector(changeDate),0);y+=41;
     if(sources.count){
-        UIView *card=block(scroll,box(18,y,w,sources.count*67),PAPER,RZRadiusCard);
+        UIView *card=block(scroll,box(RZInset,y,w,sources.count*67),PAPER,RZRadiusCard);
         for(long i=0;i<sources.count;i++){
             NSString *key=sources[i];
             UIButton *row=tap(card,box(0,i*67,w,67),F(@"%@，填写金额",accountDisplay(key)),self,@selector(editPart:),i);
@@ -228,11 +228,11 @@ static NSString *savingsCaption(long amount,long target){
         }
         y+=H(card)+16;
     }else{
-        UILabel *emptyLabel=label(scroll,box(22,y,w-8,75),withdrawal?@"当前没有可取回的留存。已删除的原账户可在设置中恢复。":@"请先新建日常账户并填写余额。",14,.15,MUTED,1);
+        UILabel *emptyLabel=label(scroll,box(RZInset,y,w,75),withdrawal?@"当前没有可取回的留存。已删除的原账户可在设置中恢复。":@"请先新建日常账户并填写余额。",14,.15,MUTED,1);
         emptyLabel.numberOfLines=0;y+=86;
     }
     NSString *cta=parts.count?(goalID?F(@"确认%@ · %lu 个账户",withdrawal?@"取回":@"存入",parts.count):F(@"记录 %lu 笔转账",parts.count)):@"请选择账户并填写金额";
-    UIButton *ok=button(scroll,box(18,y,w,52),cta,parts.count?onAccent():MUTED,17,self,@selector(save),0);
+    UIButton *ok=button(scroll,box(RZInset,y,w,52),cta,parts.count?onAccent():MUTED,17,self,@selector(save),0);
     [ok addTarget:[HapticsManager class] action:@selector(prepareSave) forControlEvents:1<<0];
     ok.backgroundColor=parts.count?ORANGE:PAPER;roundView(ok,RZRadiusItem);
     ok.enabled=saveButton.enabled=parts.count>0&&!done;

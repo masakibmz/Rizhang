@@ -4,7 +4,7 @@ enum {
     RZTypeMicro=11, RZTypeSmall=12, RZTypeCaption=13, RZTypeNote=14, RZTypeValue=15,
     RZTypeBody=16, RZTypeLead=17, RZTypeSection=19, RZTypeAmount=21, RZTypeTitle=25,
     RZTypeHero=36, RZTypeEntry=42,
-    RZSpaceXS=4, RZSpaceS=8, RZSpaceM=12, RZSpaceL=16, RZInset=18, RZPageInset=20, RZSpaceXL=24,
+    RZSpaceXS=4, RZSpaceS=8, RZSpaceM=12, RZSpaceL=16, RZInset=16, RZPageInset=16, RZSpaceXL=24,
     RZRadiusBadge=7, RZRadiusIcon=10, RZRadiusControl=14, RZRadiusItem=17,
     RZRadiusCard=22, RZRadiusSheet=28,
     RZAction=44, RZFormRow=58, RZRecordRow=69, RZDisclosure=13, RZBadgeHeight=18,

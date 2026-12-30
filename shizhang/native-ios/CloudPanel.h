@@ -142,5 +142,5 @@
 @end
 static void openCloudPanel(UIViewController *owner){
     if(ReadError||Demo){notice(owner,@"当前无法同步",ReadError);return;}
-    showSheet(owner,[RZCloudSheet new]);
+    pushPage(owner,[RZCloudSheet new]);
 }

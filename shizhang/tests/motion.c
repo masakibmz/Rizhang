@@ -112,10 +112,11 @@ static void checkTokens(void){
             VERIFY_MOTION(fabs(t.priceX+t.price-(width-RZLineTextInset))<.001);
             if(t.note)VERIFY_MOTION(t.note>=56&&128+t.name+2*RZSpaceS+t.note<=t.priceX+.001);
             else VERIFY_MOTION(t.detail==width-RZLineTextInset-128);
-            double stub=width-34-65-114-RZSpaceS;
+            double stub=width-2*RZInset-65-114-RZSpaceS;
             double account=accountWithNoteWidth(stub,name,200);
             VERIFY_MOTION(account>0&&account<=name&&stub-account>=52);
         }
+        VERIFY_MOTION(fabs(receipt.amountX+receipt.amount-(width-2*RZInset-RZPageInset))<.001);
         VERIFY_MOTION(receipt.amount>=130&&receipt.name>=54);
         for(int i=0;i<=100;i++){
             double t=i/100.;
@@ -302,7 +303,12 @@ static void checkTransferPath(void){
 }
 static void checkEntry(void){
     for(int width=320;width<=440;width++){
-        double w=entryLayout(width,640).w;
+        RZEntryLayout layout=entryLayout(width,640);
+        double w=layout.w;
+        VERIFY_MOTION(RZInset==16&&RZPageInset==16&&layout.pad==RZInset&&w+2*layout.pad==width);
+        VERIFY_MOTION(RZInset+68+78+RZSpaceS<=width-RZInset-132);
+        VERIFY_MOTION(w-2*RZAction-RZSpaceS-56>=120);
+        VERIFY_MOTION(fabs(walletStack(250,w/1.605,690,80,3).width-width)<.001);
         for(int capture=0;capture<=1;capture++)for(int foreign=0;foreign<=1;foreign++){
             RZCaptureBar bar=captureBarLayout(w,foreign,capture);
             VERIFY_MOTION(bar.selector>=44&&bar.rateX==bar.selector+2*bar.tool);
@@ -313,12 +319,12 @@ static void checkEntry(void){
             }else VERIFY_MOTION(!bar.rateWidth&&(!capture||bar.rateX==w));
         }
         for(int available=358;available<=RZPartSheetHeight;available++){
-            RZKeyFrame ok=partKeyFrame(width-36,available,11),last=partKeyFrame(width-36,available,14);
+            RZKeyFrame ok=partKeyFrame(width-2*RZInset,available,11),last=partKeyFrame(width-2*RZInset,available,14);
             VERIFY_MOTION(ok.h>=2*44+RZPartGap&&fabs(ok.y+ok.h-last.y-last.h)<.001);
             VERIFY_MOTION(ok.y+ok.h<=available&&last.x+last.w+RZPartGap<=ok.x+.001);
             for(int i=0;i<15;i++){
-                RZKeyFrame f=partKeyFrame(width-36,available,i);
-                VERIFY_MOTION(f.w>=44&&f.h>=44&&f.y>=RZPartKeysY&&f.x+f.w<=width-36+.001);
+                RZKeyFrame f=partKeyFrame(width-2*RZInset,available,i);
+                VERIFY_MOTION(f.w>=44&&f.h>=44&&f.y>=RZPartKeysY&&f.x+f.w<=width-2*RZInset+.001);
             }
         }
         for(int flag=0;flag<=108;flag+=12)for(int tags=0;tags<=500;tags+=20){
@@ -379,7 +385,7 @@ static void checkEntry(void){
             }
             RZEntryLayout s=entryLayout(widths[i],height);
             VERIFY_MOTION(s.end<=height+.001&&s.keysY>s.head+s.grid+2*s.meta);
-            VERIFY_MOTION(s.keyH>=42&&s.keyH+s.keyGap>=46&&s.w>=290);
+            VERIFY_MOTION(s.keyH>=42&&s.keyH+s.keyGap>=46&&s.w==widths[i]-2*RZInset);
             if(height>=690)VERIFY_MOTION(s.grid>=height*.5);
             for(int n=0;n<75;n++){
                 RZCategoryGrid g=entryGrid(s,n);
@@ -642,16 +648,16 @@ static void checkFoldedWallet(void){
     for(int k=0;k<7;k++){
         double w=phones[k][0],h=phones[k][1]-phones[k][2],b=phones[k][3];
         RZWalletOverview layout=walletOverview(RZPageTop,h,b);
-        double eye=pageActionsX(w)-RZActionStep;
-        VERIFY_MOTION(eye>=RZPageInset+60+RZSpaceS&&eye+RZAction+RZSpaceS<=pageActionsX(w));
+        double eye=w-RZPageInset-RZAction;
+        VERIFY_MOTION(eye>=RZPageInset+60+RZSpaceS&&eye+RZAction==w-RZPageInset);
         VERIFY_MOTION(RZTopCenter+RZAction*.5<RZPageTop);
         for(int title=26;title<320;title+=9){
-            RZNetHeader row=walletNetHeader(w-38,layout,title);
+            RZNetHeader row=walletNetHeader(w-2*RZInset,layout,title);
             VERIFY_MOTION(row.stashW>=78&&row.stashX>=row.pad+66+RZSpaceL);
-            VERIFY_MOTION(row.stashX+row.stashW<=w-38-row.pad+.001);
+            VERIFY_MOTION(row.stashX+row.stashW<=w-2*RZInset-row.pad+.001);
             VERIFY_MOTION(row.netY>=row.center+14&&row.netH>=32&&row.netY+row.netH<layout.divider);
         }
-        double card=(w-38)/1.605,top=layout.first;
+        double card=(w-2*RZInset)/1.605,top=layout.first;
         VERIFY_MOTION(layout.divider>=67&&layout.summary-layout.divider>=72);
         VERIFY_MOTION(layout.actions>=layout.summary&&layout.actions+44<=top-RZPageTop);
         for(long n=0;n<=35;n++){
@@ -926,10 +932,13 @@ static void checkReportScrolling(void){
     for(long w=320;w<=440;w++){
         RZMonthTools t=monthTools(w);
         VERIFY_MOTION(t.scopeWidth>=88&&t.chartWidth>=88);
-        VERIFY_MOTION(t.scopeX>=t.next+RZAction+4&&t.chartX>=t.scopeX+t.scopeWidth+4);
+        VERIFY_MOTION(t.margin==16&&t.scopeX>=t.next+RZAction+4);
+        if(t.chartInHeader){
+            VERIFY_MOTION(t.scopeX+t.scopeWidth==w-RZInset&&t.chartX>=pageActionsX(w));
+        }else VERIFY_MOTION(t.chartX>=t.scopeX+t.scopeWidth+4);
         VERIFY_MOTION(t.chartX+t.chartWidth==w-t.margin);
         RZCalendarTools tools=calendarTools(w);
-        VERIFY_MOTION(tools.detail>=44&&tools.chooser>=60);
+        VERIFY_MOTION(tools.margin==16&&tools.detail>=44&&tools.chooser>=60);
         VERIFY_MOTION(tools.detail-tools.heading>=30);
         VERIFY_MOTION(tools.margin+tools.detail+RZSpaceS+tools.chooser+RZSpaceM<=tools.nav);
         VERIFY_MOTION(tools.nav+3*RZAction==w-tools.margin);
@@ -941,22 +950,22 @@ static void checkReportScrolling(void){
         }
         for(int cases=0;cases<4;cases++){
             double h=lo(300,w*.71)-94,low=cases&1?-700:0,high=cases&2?3650:0;
-            RZBarScale y=reportScale(w-40,h,12,low,high);
+            RZBarScale y=reportScale(w-2*RZInset,h,12,low,high);
             VERIFY_MOTION(y.zero>=0&&y.zero<=h+.0001);
             for(int m=0;m<12;m++){
                 double value=m%2?low:high,x=y.pitch*(m+.5);
                 RZBarFrame bar=reportBarFrame(y,value);
-                VERIFY_MOTION(x-y.width*.5>=0&&x+y.width*.5<=w-40&&y.width>0);
+                VERIFY_MOTION(x-y.width*.5>=0&&x+y.width*.5<=w-2*RZInset&&y.width>0);
                 VERIFY_MOTION(bar.height>0&&bar.y>=0&&bar.y+bar.height<=h+.0001);
                 if(value>0)VERIFY_MOTION(fabs(bar.y+bar.height-y.zero)<1e-7);
                 if(value<0)VERIFY_MOTION(fabs(bar.y-y.zero)<1e-7);
-                VERIFY_MOTION(reportColumn(w-40,x,12)==m);
+                VERIFY_MOTION(reportColumn(w-2*RZInset,x,12)==m);
             }
         }
     }
     puts("PASS: monthly and annual toolbar targets, calendar menu, long totals, all 12 months and negative bars at 121 widths.");
     for(long w=320;w<=440;w++)for(long weeks=4;weeks<=6;weeks++)for(int both=0;both<2;both++){
-        double cell=(w-38)/7.-3;
+        double cell=(w-2*RZInset)/7.-3;
         for(int h=160;h<=540;h++){
             RZCalendarRows r=calendarRows(h,cell,weeks,both,1);
             RZCalendarRows simple=calendarRows(h,cell,weeks,both,0);
@@ -1016,11 +1025,11 @@ static void checkSearchAndSmallSlices(void){
     for(int width=320;width<=440;width++){
         for(int text=12;text<=270;text++){
             RZSearchColumns c=searchColumns(width,text);
-            VERIFY_MOTION(c.count>=90&&22+c.count+RZSpaceS<=c.captionX+.001);
+            VERIFY_MOTION(c.count>=90&&RZInset+c.count+RZSpaceS<=c.captionX+.001);
             VERIFY_MOTION(c.captionX+44<c.valueX&&c.valueWidth>=64);
-            VERIFY_MOTION(fabs(c.valueX+c.valueWidth-(width-22))<.001);
+            VERIFY_MOTION(fabs(c.valueX+c.valueWidth-(width-RZInset))<.001);
         }
-        RZRibbon ring=rzProject(width-40,lo(300,width*.71),0,0,30,160,0);
+        RZRibbon ring=rzProject(width-2*RZInset,lo(300,width*.71),0,0,30,160,0);
         VERIFY_MOTION(!rzSeamScale(ring,.00001)&&!rzSeamScale(ring,.002));
         VERIFY_MOTION(rzSeamScale(ring,.1)==1);
         double previous=0;
@@ -1079,7 +1088,7 @@ static void checkChartTiming(void){
     puts("PASS: chart round trips and interruptions at 60/90/120 Hz, empty months.");
 }
 static void checkChartGeometry(double width,int count){
-    double w=width-40,h=lo(300,width*.71),scale=h/280;
+    double w=width-2*RZInset,h=lo(300,width*.71),scale=h/280;
     RZBarScale axis=reportScale(w,h-RZPlotTop-RZPlotBottom,count,-1,3000);
     double bw=axis.width;
     for(int c=0;c<count;c++)for(int tall=0;tall<4;tall++){
@@ -1144,8 +1153,8 @@ int main(void){
             RZWalletGrid g=walletGrid(width,top+walletOverview(RZPageTop,height-top,bottom).first);
             VERIFY_MOTION(g.h>=84 && g.w>130);
             VERIFY_MOTION(fabs(g.w/g.h-1.605)<.00001);
-            VERIFY_MOTION(fabs(walletSlot(g,0).x-g.w*.5-19)<.001);
-            VERIFY_MOTION(fabs(walletSlot(g,1).x+g.w*.5-width+19)<.001);
+            VERIFY_MOTION(fabs(walletSlot(g,0).x-g.w*.5-RZInset)<.001);
+            VERIFY_MOTION(fabs(walletSlot(g,1).x+g.w*.5-width+RZInset)<.001);
             double end=walletSlot(g,n-1).y+g.h*.5;
             double offset=walletGridOffset(g,n-1,height,bottom);
             VERIFY_MOTION(end-offset<=height-bottom-15.99);
@@ -1165,7 +1174,7 @@ int main(void){
             VERIFY_MOTION(!walletPinsHeader(g,g.y+g.h-1,0));
             for(int i=0;i<n;i++)for(int j=0;j<n;j++){
                 CGPoint a=walletSlot(g,i),b=walletSlot(g,j);
-                VERIFY_MOTION(a.x-g.w*.5>=18&&a.x+g.w*.5<width-18);
+                VERIFY_MOTION(a.x-g.w*.5>=RZInset-.001&&a.x+g.w*.5<=width-RZInset+.001);
                 VERIFY_MOTION(i==j||fabs(a.x-b.x)>=g.w+g.gap-.00001||fabs(a.y-b.y)>=g.h+g.gap-.00001);
                 VERIFY_MOTION(walletDestination(g,n,i,b)==j);
                 long used[31]={0};

@@ -19,9 +19,8 @@
 }
 - (BOOL)available{
     LedgerScreen *p=self.page;
-    return p&&p.view.window&&[p canSwipeBack]&&!p.presentedViewController&&
-        !p.navigationController.presentedViewController&&!p.navigationController.modalInPresentation&&
-        (!p.navigationController||p.navigationController.topViewController==p);
+    return p&&sheetRoot(p)&&p.view.window&&[p canSwipeBack]&&!p.presentedViewController&&
+        !p.navigationController.presentedViewController&&!p.navigationController.modalInPresentation;
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch{
     if(![self available])return NO;

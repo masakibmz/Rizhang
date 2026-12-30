@@ -24,25 +24,25 @@ static BOOL checkExchange(void){
     NSArray *items=@[@"从钱迹导入或同步",@"导出新增账单",@"导出全部账单",@"备份完整账本",@"恢复到空账本",@"本机自动备份"];
     NSArray *notes=@[@"选择原始 XLSX 或 UTF-8 CSV，先核对再写入",@"仅本机新增且未标记回导的账单",@"含历史账单，回导时注意重复",backupSetting(RZExportTimeKey)?F(@"上次导出 %@",backupTimeText(backupSetting(RZExportTimeKey))):@"可带到新手机的完整 JSON 文件",
         @"支持日账新旧版本的完整 JSON 备份",latestBackupCaption()];
-    double y=top+16;
+    double y=top+RZSpaceL;
     for(NSNumber *action in @[@0,@1,@2,@5,@3,@4]){
         NSInteger i=N(action);
-        UIView *v=block(scroll,box(17,y,width-34,75),PAPER,RZRadiusCard);
+        UIView *v=block(scroll,box(RZInset,y,width-2*RZInset,75),PAPER,RZRadiusCard);
         glyph(v,box(14,15,34,45),(@[@"arrow.down.doc",@"square.and.arrow.up",@"doc.on.doc",@"archivebox",@"arrow.clockwise",@"clock.arrow.circlepath"])[i],21,i<3?GREEN:ORANGE);
-        label(v,box(58,11,width-127,25),i==5?F(@"本机自动备份 · %@",backupPolicyText()):items[i],RZTypeBody,RZSemibold,INK,0);
-        label(v,box(58,38,width-127,23),notes[i],RZTypeCaption,RZRegular,i==5&&backupFailureMessage()?semantic(RZNegative):MUTED,0);
+        label(v,box(58,11,W(v)-93,25),i==5?F(@"本机自动备份 · %@",backupPolicyText()):items[i],RZTypeBody,RZSemibold,INK,0);
+        label(v,box(58,38,W(v)-93,23),notes[i],RZTypeCaption,RZRegular,i==5&&backupFailureMessage()?semantic(RZNegative):MUTED,0);
         disclosure(v,box(W(v)-33,22,26,30));
         tap(v,v.bounds,F(@"%@，%@",items[i],notes[i]),self,@selector(action:),i);
         y+=i==2?99:85;
     }
-    label(scroll,box(20,y,width-40,25),@"回导请在钱迹选「模板导入」，时间保留至分钟。",13,.05,MUTED,0);
+    label(scroll,box(RZInset,y,width-2*RZInset,25),@"回导请在钱迹选「模板导入」，时间保留至分钟。",13,.05,MUTED,0);
     y=noteLine(scroll,y+25,width,@"CSV 使用人民币折算额。原币、锁定汇率、照片、回收站和校准历史请使用完整备份。请妥善保管明文文件。",NO)+RZSpaceS;
     NSArray *history=Book[@"history"];
     if(history.count){
         y=captionLine(scroll,y,width,@"导入记录");
         for(NSUInteger i=0;i<history.count;i++){
             NSDictionary *h=history[history.count-i-1];
-            UIView *card=block(scroll,box(17,y,width-34,100),PAPER,RZRadiusItem);
+            UIView *card=block(scroll,box(RZInset,y,width-2*RZInset,100),PAPER,RZRadiusItem);
             label(card,box(15,10,W(card)-30,23),h[@"name"],15,.31,INK,0);
             label(card,box(15,37,W(card)-30,22),F(@"新增 %ld 笔 · 更新 %ld 笔 · 相同 %ld 笔",N(h[@"count"]),N(h[@"updates"]),N(h[@"matched"])),14,.15,INK,0);
             label(card,box(15,64,W(card)-30,21),h[@"date"],13,.07,MUTED,0);
@@ -160,6 +160,6 @@ static BOOL checkExchange(void){
 }
 @end
 static void openImport(UIViewController *vc){
-    FileExchange *exchange=[FileExchange new];exchange->importOnOpen=YES;showSheet(vc,exchange);
+    FileExchange *exchange=[FileExchange new];exchange->importOnOpen=YES;pushPage(vc,exchange);
 }
-static void openTransfer(UIViewController *vc){showSheet(vc,[FileExchange new]);}
+static void openTransfer(UIViewController *vc){pushPage(vc,[FileExchange new]);}

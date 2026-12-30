@@ -57,7 +57,7 @@
     table.keyboardDismissMode=1;boundScroll(table);
     surfaceStyle(table,RZRadiusCard);table.clipsToBounds=YES;
     table.dataSource=self;[self.view addSubview:table];scroll.hidden=YES;
-    keyboardLimit=anchorSearchTable(table,self.view,14,94,10);
+    keyboardLimit=anchorSearchTable(table,self.view,RZInset,94,10);
     if(returnHandler)[table.panGestureRecognizer requireGestureRecognizerToFail:returnHandler->pan];
     filtered=records;
     searchQueue=[NSOperationQueue new];searchQueue.maxConcurrentOperationCount=1;
@@ -78,14 +78,14 @@
     totalTitle.hidden=totalValue.hidden=!show;
     if(!show){
         totalTitle.text=totalValue.text=nil;
-        countLabel.frame=box(22,top+59,width-44,26);return;
+        countLabel.frame=box(RZInset,top+59,width-2*RZInset,26);return;
     }
     BOOL income=!claims&&!summary.hasExpense&&summary.flow.in>0;
     totalTitle.text=claims?@"合计":income?@"总收入":@"总支出";
     totalValue.text=money(claims?summary.pending:income?summary.flow.in:summary.flow.out);
     totalValue.textColor=claims||Hidden?INK:receiptTint(income);
     RZSearchColumns c=searchColumns(width,[totalValue sizeThatFits:(CGSize){1200,26}].width);
-    countLabel.frame=box(22,top+59,c.count,26);
+    countLabel.frame=box(RZInset,top+59,c.count,26);
     totalTitle.frame=box(c.captionX,top+59,44,26);
     totalValue.frame=box(c.valueX,top+59,c.valueWidth,26);
 }
@@ -93,7 +93,7 @@
     [placeholder removeFromSuperview];placeholder=nil;
     if(!searching&&!filtered.count){
         BOOL query=searchBox.text.length>0;
-        placeholder=block(self.view,box(14,top+94,width-28,searchEmptyHeight(table)),CLEAR,0);
+        placeholder=block(self.view,box(RZInset,top+94,width-2*RZInset,searchEmptyHeight(table)),CLEAR,0);
         emptyState(placeholder,placeholder.bounds,query?@"magnifyingglass":@"doc.text",query?@"没有找到匹配的账单":@"这里还没有账单",
             query?@"试试更短的关键词，或改用日期、账户搜索":@"记账时可以选择日期与账户",query?@"清除搜索":@"记一笔",
             self,query?@selector(clearSearch):@selector(startEntry));
@@ -141,7 +141,10 @@
 - (void)openRow:(RowButton *)sender{
     // The old cells remain scrollable during a query. Do not launch a
     // transition from one the new result may recycle beneath the sheet.
-    if(!searching)[super openRow:sender];
+    if(!searching){
+        [searchBox resignFirstResponder];
+        [super openRow:sender];
+    }
 }
 - (void)positionResults:(double)offset{
     [table layoutIfNeeded];
@@ -197,14 +200,10 @@
 - (void)searchBarSearchButtonClicked:(UISearchBar *)s{[s resignFirstResponder];}
 @end
 static LedgerScreen *presentedLedgerList(void){
-    LedgerScreen *list=nil;
-    for(UIViewController *vc=Tabs.presentedViewController;vc;vc=vc.presentedViewController){
-        UIViewController *content=[vc isKindOfClass:[UINavigationController class]]?((UINavigationController *)vc).topViewController:vc;
-        if([content isKindOfClass:[LedgerList class]])list=(LedgerScreen *)content;
-    }
-    return list;
+    return (LedgerScreen *)activeRecordList([LedgerList class],[RZAppliedList class]);
 }
 static BOOL revealRepeatedRow(LedgerScreen *list,NSDictionary *record){
+    if(![list isKindOfClass:[LedgerList class]])return NO;
     LedgerList *page=(LedgerList *)list;
     if(page->scopeIDs||(page->includeRow&&!page->includeRow(record)))return NO;
     if(page->trendParent&&!categoryListRows(@[record],page->trendParent,page->trendChild,page->trendIncome,page->trendPeriod).count)return NO;
@@ -217,7 +216,7 @@ static BOOL revealRepeatedRow(LedgerScreen *list,NSDictionary *record){
     page->focusID=record[@"id"];return YES;
 }
 static void openFilteredList(UIViewController *vc,NSArray *list,NSString *title,BOOL (^include)(NSDictionary *)){
-    LedgerList *l=[LedgerList new];l->records=list;l->includeRow=[include copy];l.title=title;showSheet(vc,l);
+    LedgerList *l=[LedgerList new];l->records=list;l->includeRow=[include copy];l.title=title;pushPage(vc,l);
 }
 static void openList(UIViewController *vc,NSArray *list,NSString *title){
     openFilteredList(vc,list,title,nil);
@@ -227,10 +226,10 @@ static void openCategoryList(UIViewController *vc,NSArray *rows,NSString *title,
     LedgerList *page=[LedgerList new];page->records=rows;page.title=title;
     page->fromTrend=[vc isKindOfClass:[RZCategoryTrend class]];
     page->trendParent=parent;page->trendChild=sub;page->trendIncome=income;page->trendPeriod=period;
-    showSheet(vc,page);
+    pushPage(vc,page);
 }
 static void searchLedger(UIViewController *vc){
-    LedgerList *l=[LedgerList new];l->records=ROWS;l.title=@"搜索账单";l->searchOnOpen=YES;showSheet(vc,l);
+    LedgerList *l=[LedgerList new];l->records=ROWS;l.title=@"搜索账单";l->searchOnOpen=YES;pushPage(vc,l);
 }
 @interface DayPicker:LedgerScreen{UIDatePicker *picker;}
 @property(weak) LedgerScreen *source;
@@ -240,7 +239,7 @@ static void searchLedger(UIViewController *vc){
     [super viewDidLoad];self.title=@"选择日期";self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"完成" style:2 target:self action:@selector(done)];
     picker=[UIDatePicker new];picker.datePickerMode=1;picker.preferredDatePickerStyle=3;picker.locale=[NSLocale localeWithLocaleIdentifier:@"zh_CN"];picker.date=toDate([self.source pickerDate])?:[NSDate date];
 }
-- (void)draw{picker.frame=box(12,top+12,width-24,396);[scroll addSubview:picker];button(scroll,box(20,top+415,width-40,52),@"回到今天",ORANGE,RZTypeBody,self,@selector(todayAction),0);[self finish:top+467];}
+- (void)draw{picker.frame=box(12,top+RZSpaceM,width-24,396);[scroll addSubview:picker];button(scroll,box(RZInset,top+415,width-2*RZInset,52),@"回到今天",ORANGE,RZTypeBody,self,@selector(todayAction),0);[self finish:top+467];}
 - (void)done{[self.source applyPickedDate:dateOf(picker.date)];dismissToRoot();}
 - (void)todayAction{[self.source applyPickedDate:today()];dismissToRoot();}
 @end
@@ -259,6 +258,62 @@ static void budgetPrompt(UIViewController *vc){
 #import "BookSwitcher.h"
 static void openCloudPanel(UIViewController *owner);
 static char volumeObservation;
+@interface RZWidgetStatus:LedgerScreen @end
+@implementation RZWidgetStatus
+- (void)viewDidLoad{[super viewDidLoad];self.title=@"小组件";}
+- (void)draw{
+    double w=width-2*RZInset,y=top+RZSpaceL;
+    UIView *card=block(scroll,box(RZInset,y,w,RZFormRow),PAPER,RZRadiusCard);
+    glyph(card,box(RZSpaceM,0,36,RZFormRow),@"square.grid.2x2",RZTypeAmount,ORANGE);
+    label(card,box(56,0,w-56-RZSpaceL,RZFormRow),widgetInstallStatus(),RZTypeLead,RZSemibold,INK,0);
+    y+=RZFormRow+RZSpaceL;
+    UILabel *help=label(scroll,box(RZInset,y,w,1),widgetInstructions(),RZTypeValue,RZRegular,MUTED,0);
+    help.numberOfLines=0;help.adjustsFontSizeToFitWidth=NO;
+    double h=[help sizeThatFits:(CGSize){w,4096}].height;
+    help.frame=box(RZInset,y,w,h);[self finish:y+h];
+}
+@end
+
+@interface RZRemovedAccounts:RZChooser @end
+@implementation RZRemovedAccounts
+- (void)viewDidLoad{
+    account=YES;names=removedAccounts();chosen=@"";
+    [super viewDidLoad];self.title=@"已删除账户";
+}
+- (void)refreshAccounts{
+    names=removedAccounts();refreshPage();
+    if(!names.count){[self close];return;}
+    [self searchBar:search textDidChange:search.text];
+}
+- (void)use:(UIButton *)sender{
+    NSString *key=sender.accessibilityLabel;
+    if(![removedAccounts() containsObject:key]){[self refreshAccounts];return;}
+    [search resignFirstResponder];
+    NSString *name=accountDisplay(key),*next=restoredTitle(key);
+    NSString *note=EQ(name,next)?F(@"历史账单 %lu 笔",rowsForAccount(key).count):
+        F(@"已有同名账户，恢复后将命名为「%@」。",next);
+    UIAlertController *menu=[UIAlertController alertControllerWithTitle:name message:note preferredStyle:0];
+    NSDictionary *selected=Book;
+    [menu addAction:[UIAlertAction actionWithTitle:@"恢复账户" style:0 handler:^(UIAlertAction *action){
+        if(selected==Book&&setAccountRemoved(key,NO)){[self refreshAccounts];feedback();showResult(@"账户已恢复");}
+        else notice(self,@"未能恢复",ReadError?:@"账户已变化，请重新选择。");
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *action){
+        UIAlertController *ask=[UIAlertController alertControllerWithTitle:F(@"永久删除「%@」？",name)
+            message:@"该账户、余额、卡面和关联的自动存钱计划将无法恢复。历史账单会保留，同名账户不受影响。" preferredStyle:1];
+        [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+        [ask addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *yes){
+            if(selected==Book&&purgeRemovedAccount(key)){
+                [self refreshAccounts];feedback();showResult(@"账户已永久删除");
+            }else notice(self,@"未能永久删除",ReadError?:@"请核对账户和留存金额，再重新选择。");
+        }]];
+        [self presentViewController:ask animated:easeOn() completion:nil];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
+    [self presentViewController:menu animated:easeOn() completion:nil];
+}
+@end
+
 @interface LedgerSettings:LedgerScreen {
     BOOL colorsExpanded,showCues,observingVolume,draggingVolume,hasPreview;
     RZCue selectedCue;
@@ -366,8 +421,8 @@ static char volumeObservation;
     if(!draggingVolume&&!slider.tracking&&value!=soundPercent())[self saveVolume:slider];
 }
 - (double)soundPanel:(double)y{
-    double w=width-36,h=showCues?296:181;
-    UIView *card=block(scroll,box(18,y,w,h),PAPER,RZRadiusCard);
+    double w=width-2*RZInset,h=showCues?296:181;
+    UIView *card=block(scroll,box(RZInset,y,w,h),PAPER,RZRadiusCard);
     label(card,box(16,0,w-182,56),@"操作音效",16,.19,INK,0);
     UIButton *listen=button(card,box(w-158,6,80,44),showCues?@"收起试听":@"试听",ORANGE,15,self,@selector(toggleSamples),0);
     if(!showCues)[listen addTarget:self action:@selector(warmSample) forControlEvents:1<<0];
@@ -403,14 +458,14 @@ static char volumeObservation;
     return y+h+19;
 }
 - (void)draw{
-    double y=top+14,w=width-36;
-    UIImageView *logo=[[UIImageView alloc]initWithFrame:box(22,y,54,54)];
+    double y=top+RZSpaceL,w=width-2*RZInset;
+    UIImageView *logo=[[UIImageView alloc]initWithFrame:box(RZInset,y,54,54)];
     logo.image=[UIImage imageNamed:@"AppIcon60x60"];
     logo.layer.cornerCurve=@"continuous";
     roundView(logo,12.5);logo.layer.masksToBounds=YES;
     [scroll addSubview:logo];
-    label(scroll,box(88,y+1,width-109,28),appDisplayName(),22,.52,INK,0);
-    label(scroll,box(88,y+28,width-109,22),F(@"%@  ·  %lu 笔记录",Demo?@"演示账本":bookTitle(),ROWS.count),14,.08,MUTED,0);
+    label(scroll,box(RZInset+66,y+1,w-66,28),appDisplayName(),22,.52,INK,0);
+    label(scroll,box(RZInset+66,y+28,w-66,22),F(@"%@  ·  %lu 笔记录",Demo?@"演示账本":bookTitle(),ROWS.count),14,.08,MUTED,0);
     y+=77;
     if(!Demo){
         UIButton *books=valueRow(scroll,box(RZInset,y,w,RZFormRow),@"切换账本",bookTitle(),59,self,@selector(books),0);
@@ -427,7 +482,7 @@ static char volumeObservation;
         y+=RZFormRow+RZSpaceM;
     }
     if(ROWS.count){
-        UIView *summary=block(scroll,box(18,y,w,82),PAPER,RZRadiusCard);
+        UIView *summary=block(scroll,box(RZInset,y,w,82),PAPER,RZRadiusCard);
         label(summary,box(16,11,w-50,25),F(@"账本概览 · %ld 天有记录",N(catalog()[@"days"])),17,.42,INK,0);
         label(summary,box(16,41,w-45,23),F(@"%lu 个分类   %lu 个二级分类   %lu 个账户",[(NSDictionary *)catalog()[@"categories"] count],[(NSDictionary *)catalog()[@"children"] count],[(NSDictionary *)catalog()[@"names"] count]),14,.06,MUTED,0);
         disclosure(summary,box(w-36,23,24,32));
@@ -465,7 +520,7 @@ static char volumeObservation;
     }
     if(reduced)label(style,box(RZSpaceL,2*RZFormRow-4,w-2*RZSpaceL,23),@"系统已开启减弱动态效果，标准将按精简显示。",RZTypeCaption,RZRegular,MUTED,0);
     y+=H(style)+RZSpaceM;
-    UIButton *colors=tap(scroll,box(18,y,w,54),@"主题色与收支配色",self,@selector(toggleColors),0);
+    UIButton *colors=tap(scroll,box(RZInset,y,w,54),@"主题色与收支配色",self,@selector(toggleColors),0);
     surfaceStyle(colors,RZRadiusItem);
     label(colors,box(16,0,w-90,54),@"主题色与收支配色",16,.2,INK,0);
     block(colors,box(w-65,18,18,18),ORANGE,9).userInteractionEnabled=NO;
@@ -473,7 +528,7 @@ static char volumeObservation;
     y+=68;
     if(colorsExpanded){
         label(scroll,box(23,y,w,25),@"主题色",16,.39,INK,0);y+=31;
-        UIView *swatches=block(scroll,box(18,y,w,59),PAPER,RZRadiusCard);
+        UIView *swatches=block(scroll,box(RZInset,y,w,59),PAPER,RZRadiusCard);
         double size=lo(30,(w-16)/10);
         for(long i=0;i<=8;i++){
            UIButton *b=button(swatches,box(8+(i+.5)*(w-16)/9-size/2,(59-size)/2,size,size),N(Book[@"tint"])==i?@"✓":i==8?@"+":@"",WHITE,16,self,@selector(tint:),i);
@@ -488,7 +543,7 @@ static char volumeObservation;
         label(scroll,box(23,y,w,26),@"收支颜色",16,.39,INK,0);y+=33;
         for(long i=0;i<2;i++){
            BOOL selected=i==N(Book[@"greenOut"]);double cw=(w-9)/2;
-           UIButton *b=tap(scroll,box(18+i*(cw+9),y,cw,72),i?@"支出绿，收入红":@"支出红，收入绿",self,@selector(swap:),i);
+           UIButton *b=tap(scroll,box(RZInset+i*(cw+9),y,cw,72),i?@"支出绿，收入红":@"支出红，收入绿",self,@selector(swap:),i);
            selectionStyle(b,selected,PAPER,RZRadiusItem);
            if(selected)selectionMark(b,box(cw-38,21,26,30));
            label(b,box(13,9,cw-54,25),@"支出  −100",14,.35,receiptTint(selected?NO:YES),0);
@@ -498,7 +553,7 @@ static char volumeObservation;
     }
     NSArray *options=@[@"常用分类优先",@"隐藏金额",@"记账成功反馈",@"金额按键轻振",@"启动时打开记一笔"];
     BOOL switchValues[]={!N(Book[@"fixedOrder"]),Hidden,saveFeedbackEnabled(),!N(Book[@"muteKeys"]),entryOnLaunch()};
-    UIView *toggles=block(scroll,box(18,y,w,54*options.count+14),PAPER,RZRadiusCard);
+    UIView *toggles=block(scroll,box(RZInset,y,w,54*options.count+14),PAPER,RZRadiusCard);
     for(int i=0;i<options.count;i++){
        double ty=54*i+(i>=3?14:0);
        if(i)separator(toggles,16,ty);
@@ -510,9 +565,9 @@ static char volumeObservation;
        [sw addTarget:self action:i==4?@selector(launchChanged:):@selector(toggle:) forControlEvents:changedEvent];[toggles addSubview:sw];
     }
     y=[self soundPanel:y+H(toggles)+14];
-    label(scroll,box(24,y,width-48,26),@"默认保存在本机。换机或卸载前请先完整备份。",13,.09,MUTED,0);
+    label(scroll,box(RZInset,y,w,26),@"默认保存在本机。换机或卸载前请先完整备份。",13,.09,MUTED,0);
     NSString *version=[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    label(scroll,box(20,y+53,width-40,24),F(@"%@  ·  %@",appDisplayName(),version),13,.14,MUTED,1);[self finish:y+95];
+    label(scroll,box(RZInset,y+53,width-2*RZInset,24),F(@"%@  ·  %@",appDisplayName(),version),13,.14,MUTED,1);[self finish:y+95];
 }
 - (void)update:(NSDictionary *)patch{
     if(!commit(patch)){notice(self,@"没有保存",ReadError);return;}
@@ -550,39 +605,16 @@ static char volumeObservation;
 }
 - (void)showWidgets{
     refreshWidgetSnapshot();
-    notice(self,@"桌面与锁屏小组件",widgetInstructions());
+    pushPage(self,[RZWidgetStatus new]);
 }
 - (void)showCloud{openCloudPanel(self);}
 - (void)books{
     if(!BookIndex){notice(self,@"账本暂不可用",ReadError);return;}
-    showSheet(self,[RZBookSwitcher new]);
+    pushPage(self,[RZBookSwitcher new]);
 }
 - (void)profile{openProfile(self);}
 - (void)recoverAccounts{
-    choices(self,@"已删除账户",removedAccounts(),@"",YES,^(NSString *key){
-        NSString *name=accountDisplay(key),*next=restoredTitle(key);
-        NSString *note=EQ(name,next)?F(@"历史账单 %lu 笔",rowsForAccount(key).count):
-            F(@"已有同名账户，恢复后将命名为「%@」。",next);
-        UIAlertController *menu=[UIAlertController alertControllerWithTitle:name message:note preferredStyle:0];
-        NSDictionary *selected=Book;
-        [menu addAction:[UIAlertAction actionWithTitle:@"恢复账户" style:0 handler:^(UIAlertAction *action){
-            if(selected==Book&&setAccountRemoved(key,NO)){[self reload];refreshPage();feedback();showResult(@"账户已恢复");}
-            else notice(self,@"未能恢复",ReadError?:@"账户已变化，请重新选择。");
-        }]];
-        [menu addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *action){
-            UIAlertController *ask=[UIAlertController alertControllerWithTitle:F(@"永久删除「%@」？",name)
-                message:@"该账户、余额、卡面和关联的自动存钱计划将无法恢复。历史账单会保留，同名账户不受影响。" preferredStyle:1];
-            [ask addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-            [ask addAction:[UIAlertAction actionWithTitle:@"永久删除" style:2 handler:^(UIAlertAction *yes){
-                if(selected==Book&&purgeRemovedAccount(key)){
-                    [self reload];refreshPage();feedback();showResult(@"账户已永久删除");
-                }else notice(self,@"未能永久删除",ReadError?:@"请核对账户和留存金额，再重新选择。");
-            }]];
-            [self presentViewController:ask animated:easeOn() completion:nil];
-        }]];
-        [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:1 handler:nil]];
-        [self presentViewController:menu animated:easeOn() completion:nil];
-    });
+    pushPage(self,[RZRemovedAccounts new]);
 }
 - (void)motionChanged:(UISegmentedControl *)s{
     saveMotion(s.selectedSegmentIndex);
@@ -602,4 +634,3 @@ static char volumeObservation;
     });
 }
 @end
-static void openSettings(UIViewController *vc){showSheet(vc,[LedgerSettings new]);}

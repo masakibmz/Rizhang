@@ -16,12 +16,12 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
 @end
 @implementation SourceDifferences
 - (void)draw{
-    double w=width-36,y=top+12;
+    double w=width-2*RZInset,y=top+RZSpaceM;
     y=noteLine(scroll,y,width,@"上下两行分别为本机和文件内容。同步前请确认要保留的版本。",NO);
     NSUInteger displayed=0;
     for(NSDictionary *r in differences){
         if(displayed++>=100){y=noteLine(scroll,y,width,@"变更较多，仅显示前 100 条。可以分时段导出以便逐一检查。",YES);break;}
-        UIView *v=block(scroll,box(18,y,w,159),PAPER,RZRadiusCard);
+        UIView *v=block(scroll,box(RZInset,y,w,159),PAPER,RZRadiusCard);
         label(v,box(15,8,w-30,23),F(@"ID   %@",r[@"id"]),13,.14,MUTED,0);
         for(int i=0;i<2;i++){
             NSDictionary *a=i?r:plan[@"old"][r[@"id"]];double topY=31+60*i;
@@ -50,7 +50,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
 - (void)draw{
     NSDictionary *selected=linkReturns?planLinkingConfirmedReturns(plan):plan;
     NSArray *newRows=selected[@"rows"],*updates=plan[@"updates"],*conflicts=plan[@"conflicts"];
-    BOOL ok=canSync(plan);double w=width-36;
+    BOOL ok=canSync(plan);double w=width-2*RZInset;
     NSInteger skipped=N(plan[@"trashSkipped"]),related=N(plan[@"relatedSkipped"]);
     if(skipped&&!N(plan[@"total"])){
         UIView *card=block(scroll,box(RZInset,top+RZSpaceM,w,RZEmptyHeight),PAPER,RZRadiusCard);
@@ -58,7 +58,7 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         [self finish:top+RZSpaceM+H(card)];return;
     }
     double y=bookSummary(scroll,top+RZSpaceM,width,stats,plan[@"incoming"]);
-    UIView *counts=block(scroll,box(18,y,w,80),PAPER,RZRadiusCard);
+    UIView *counts=block(scroll,box(RZInset,y,w,80),PAPER,RZRadiusCard);
     NSArray *names=@[@"新增",@"相同",@"有变更",@"本机已改"];
     NSArray *values=@[@(newRows.count),plan[@"repeat"],@(updates.count),@(conflicts.count)];
     for(int j=0;j<4;j++){
@@ -88,17 +88,17 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         y=noteLine(scroll,y,width,F(@"有 %ld 笔由旧版导入。会补齐原始字段，金额和笔数不变。",N(plan[@"hydrate"])),NO);
     if(ok&&(updates.count||conflicts.count)){
         if(updates.count){
-            chevronButton(scroll,box(18,y,w,44),F(@"查看 %lu 笔钱迹变更",updates.count),@"chevron.right",ORANGE,15,self,@selector(diff:),0);
+            chevronButton(scroll,box(RZInset,y,w,44),F(@"查看 %lu 笔钱迹变更",updates.count),@"chevron.right",ORANGE,15,self,@selector(diff:),0);
             y+=47;
             UISegmentedControl *seg=segments(@[@"只补新增",@"同步钱迹变更"],@"同步方式");
-            seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=changed?1:0;
+            seg.frame=box(RZInset,y,w,36);seg.selectedSegmentIndex=changed?1:0;
             [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=43;
         }
         if(conflicts.count){
-            chevronButton(scroll,box(18,y,w,44),F(@"查看 %lu 笔本机冲突",conflicts.count),@"chevron.right",ORANGE,15,self,@selector(diff:),1);
+            chevronButton(scroll,box(RZInset,y,w,44),F(@"查看 %lu 笔本机冲突",conflicts.count),@"chevron.right",ORANGE,15,self,@selector(diff:),1);
             y+=47;
             UISegmentedControl *seg=segments(@[@"保留本机修改",@"用文件覆盖"],@"同步方式");
-            seg.tag=1;seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=overwrite?1:0;
+            seg.tag=1;seg.frame=box(RZInset,y,w,36);seg.selectedSegmentIndex=overwrite?1:0;
             [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=43;
         }
         y=noteLine(scroll,y,width,@"仅匹配同一原始 ID。不在文件中的账单和本机新增账单会继续保留。",NO);
@@ -106,9 +106,9 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
     if(ok&&[plan[@"candidates"] count]){
         NSUInteger n=[plan[@"candidates"] count];
         y=noteLine(scroll,y,width,F(@"%lu 笔和已标记回导的本机账单完全匹配。有关联时会沿用钱迹 ID，避免金额重复累计。",n),NO);
-        chevronButton(scroll,box(18,y,w,44),@"核对可能回导的账单",@"chevron.right",ORANGE,15,self,@selector(diff:),2);y+=47;
+        chevronButton(scroll,box(RZInset,y,w,44),@"核对可能回导的账单",@"chevron.right",ORANGE,15,self,@selector(diff:),2);y+=47;
         UISegmentedControl *seg=segments(@[@"视为不同账单",@"关联已回导账单"],@"同步方式");
-        seg.tag=2;seg.frame=box(18,y,w,36);seg.selectedSegmentIndex=linkReturns?1:0;
+        seg.tag=2;seg.frame=box(RZInset,y,w,36);seg.selectedSegmentIndex=linkReturns?1:0;
         [seg addTarget:self action:@selector(choice:) forControlEvents:changedEvent];[scroll addSubview:seg];y+=45;
     }
     NSInteger num=updateCount(plan,changed,overwrite);
@@ -116,13 +116,13 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
         NSString *title=num?F(@"新增 %lu 笔，更新 %ld 笔",newRows.count,num):
           newRows.count?F(@"确认导入 %lu 笔",newRows.count):N(plan[@"hydrate"])?@"补齐原始字段":@"完成核对，不作更改";
         if(linkReturns)title=F(@"确认同步，关联 %lu 笔回导",[(NSArray *)plan[@"candidates"] count]);
-        UIButton *save=button(scroll,box(18,y+4,w,52),title,onAccent(),RZTypeLead,self,@selector(confirm),0);
+        UIButton *save=button(scroll,box(RZInset,y+4,w,52),title,onAccent(),RZTypeLead,self,@selector(confirm),0);
         save.backgroundColor=ORANGE;roundView(save,RZRadiusItem);y+=72;
         y=noteLine(scroll,y,width,[plan[@"identified"] boolValue]?@"按原始 ID 核对，同一秒发生的不同消费会分别保留。":@"同一文件重复导入不增加相同账单。",NO);
     }
     y=captionLine(scroll,y,width,skipped?@"本次核对内容":@"文件内容");
     y=typePanel(scroll,y,width,stats,nil,0);
-    UIView *meta=block(scroll,box(18,y,w,230),PAPER,RZRadiusCard);
+    UIView *meta=block(scroll,box(RZInset,y,w,230),PAPER,RZRadiusCard);
     infoLine(meta,0,@"原表字段",F(@"%lu 列",[(NSArray *)plan[@"header"] count]),NO);
     infoLine(meta,46,@"一级 / 二级分类",F(@"%lu / %lu",[(NSDictionary *)stats[@"categories"] count],[(NSDictionary *)stats[@"children"] count]),NO);
     infoLine(meta,92,@"账户 / 未指定",F(@"%lu 个 / %ld 笔",[(NSDictionary *)stats[@"names"] count],N(stats[@"noAccount"])),NO);
@@ -168,14 +168,14 @@ static void runUI(void (^job)(void)){[[NSOperationQueue mainQueue] addOperationW
                 notice(self,@"同步未完成",ReadError?:@"账单校验或本机写入失败，原账本未替换。");return;
             }
             NSString *marked=matchPersonalClaims(YES);
-            Day=today();Tabs.selectedIndex=0;impact();refreshPage();
+            Day=today();impact();
             NSDictionary *summary=[Book[@"history"] lastObject];
             NSString *message=F(@"新增 %ld 笔，更新 %ld 笔，相同 %ld 笔，保留本机 %ld 笔。\n当前账本共 %lu 笔，已写入并回读核对。",N(summary[@"count"]),N(summary[@"updates"]),N(summary[@"matched"]),N(summary[@"preserved"]),ROWS.count);
             if(N(summary[@"paired"]))message=F(@"%@\n已关联回导记录 %ld 笔。",message,N(summary[@"paired"]));
             if(N(self->plan[@"trashSkipped"]))message=F(@"%@\n已跳过回收站相关记录 %ld 笔。",message,N(self->plan[@"trashSkipped"]));
             if(marked)message=F(@"%@\n%@",message,marked);
             [Tabs dismissViewControllerAnimated:easeOn() completion:^{
-                refreshPage();
+                returnToDay();refreshPage();
                 UIAlertController *a=[UIAlertController alertControllerWithTitle:@"同步完成" message:message preferredStyle:1];
                 [a addAction:[UIAlertAction actionWithTitle:@"查看账本概览" style:0 handler:^(UIAlertAction *x){openProfile(Tabs);}]];
                 [a addAction:[UIAlertAction actionWithTitle:@"完成" style:1 handler:nil]];
