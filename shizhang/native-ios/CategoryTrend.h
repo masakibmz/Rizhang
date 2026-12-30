@@ -180,7 +180,7 @@ static void openCategoryList(UIViewController *owner,NSArray *rows,NSString *tit
     double room=hi(90,height-bottom-y-RZSpaceM);
     table.rowHeight=hi(RZAction,lo(58,floor(room/12)));
     table.frame=box(RZInset,y,w,lo(room,periods.count*table.rowHeight));
-    table.hidden=NO;[table reloadData];
+    surfaceStyle(table,RZRadiusCard);table.hidden=NO;[table reloadData];
     [self finish:y];
 }
 - (NSInteger)tableView:(UITableView *)view numberOfRowsInSection:(NSInteger)section{return periods.count;}

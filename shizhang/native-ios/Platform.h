@@ -367,6 +367,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @property(getter=isOpaque) BOOL opaque;
 @property CGFloat alpha;
 @property NSInteger overrideUserInterfaceStyle;
+@property NSInteger tintAdjustmentMode;
 @property NSUInteger autoresizingMask;
 @property(readonly) UIView *superview;
 @property(strong) UIView *maskView;
@@ -733,6 +734,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 @end
 @protocol UIViewControllerTransitionCoordinator <UIViewControllerTransitionCoordinatorContext>
 - (BOOL)animateAlongsideTransition:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))animations completion:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))completion;
+- (BOOL)animateAlongsideTransitionInView:(UIView *)view animation:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))animation completion:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))completion;
 @end
 @interface UIViewController (Lifecycle)
 @property(readonly) id<UIViewControllerTransitionCoordinator> transitionCoordinator;
@@ -784,6 +786,7 @@ extern NSString *const NSFontAttributeName,*const NSForegroundColorAttributeName
 @interface UINavigationController:UIViewController
 @property(weak) id<UINavigationControllerDelegate> delegate;
 @property(copy) NSArray *viewControllers;
+@property(readonly,getter=isNavigationBarHidden) BOOL navigationBarHidden;
 - (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated;
 - (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated;
 @property(readonly) UINavigationBar *navigationBar;

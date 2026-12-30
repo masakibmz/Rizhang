@@ -44,12 +44,12 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 - (void)viewDidLoad{
     [super viewDidLoad];
     idleDepth=backPage.layer.sublayerTransform;
-    self.view.backgroundColor=CLEAR;self.view.tintColor=ORANGE;
+    self.view.backgroundColor=CLEAR;self.view.tintColor=ORANGE;self.view.tintAdjustmentMode=1;
     dimmer=block(self.view,self.view.bounds,semantic(RZScrim),0);dimmer.alpha=0;
     detail.flightOwner=self;
     nav=[[UINavigationController alloc]initWithRootViewController:detail];
     [self addChildViewController:nav];
-    styleNavigation(nav);nav.view.alpha=0;
+    styleNavigation(nav);nav.view.alpha=0;nav.view.tintAdjustmentMode=1;
     roundView(nav.view,RZRadiusSheet);nav.view.layer.maskedCorners=3;nav.view.clipsToBounds=YES;
     [self.view addSubview:nav.view];[nav didMoveToParentViewController:self];
     UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc]initWithTarget:self action:@selector(returnPan:)];
@@ -173,8 +173,11 @@ static UILabel *recordCopy(UIView *host,UILabel *l){
 }
 - (void)viewDidDisappear:(BOOL)animated{
     [super viewDidDisappear:animated];
-    if(clock||moving[0]){
-        [clock invalidate];clock=nil;[self paint:1];if(moving[0])[self reveal];nav.view.userInteractionEnabled=YES;
+    if(clock||moving[0]||interactive||returning){
+        [clock invalidate];clock=nil;
+        [self paint:exiting||goal<.5?0:1];
+        if(moving[0])[self reveal];
+        nav.view.userInteractionEnabled=YES;
     }
     returning=interactive=NO;
     backPage.layer.sublayerTransform=idleDepth;

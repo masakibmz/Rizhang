@@ -53,7 +53,7 @@ enum { RZTrashRowHeight=92,RZTrashRestoreWidth=62 };
     double space=hi(RZTrashRowHeight,height-bottom-y-RZSpaceL);
     table.frame=box(RZInset,y,w,lo(space,records.count*RZTrashRowHeight));
     double offset=table.contentOffset.y;
-    [table reloadData];placeScroll(table,offset);
+    surfaceStyle(table,RZRadiusCard);[table reloadData];placeScroll(table,offset);
 }
 - (NSInteger)tableView:(UITableView *)view numberOfRowsInSection:(NSInteger)section{return records.count;}
 - (UITableViewCell *)tableView:(UITableView *)view cellForRowAtIndexPath:(NSIndexPath *)path{

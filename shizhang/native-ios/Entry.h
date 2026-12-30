@@ -18,8 +18,8 @@ static void inputText(UIViewController *vc,NSString *title,NSString *old,BOOL nu
     [vc presentViewController:a animated:easeOn() completion:nil];
 }
 static void dismissToRoot(void){
-    [Tabs dismissViewControllerAnimated:easeOn() completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];refreshPage();}];
     refreshPage();
+    [Tabs dismissViewControllerAnimated:easeOn() completion:^{[Tabs setNeedsStatusBarAppearanceUpdate];}];
 }
 // UIKit routes full-screen presentations to the tab controller. A list
 // pushed inside a reminder sheet instead owns its own presentation chain.
@@ -28,12 +28,12 @@ static BOOL revealRepeatedRow(LedgerScreen *list,NSDictionary *record);
 static void finishEntry(LedgerScreen *list,NSString *savedID,void (^completion)(void)){
     UIViewController *host=entryPresentationHost(list);
     long epoch=BookEpoch;
+    if(!list&&savedID){lastSavedRecord=savedID;returnToDay();}
+    refreshPage();
+    [list reload];
     dismissOverlays(host,^{
         if(epoch!=BookEpoch)return;
-        if(!list&&savedID){lastSavedRecord=savedID;returnToDay();}
         [Tabs setNeedsStatusBarAppearanceUpdate];
-        refreshPage();
-        [list reload];
         if(completion)completion();
     });
 }
@@ -110,7 +110,7 @@ static void presentResult(NSString *title,NSDictionary *prior,NSDictionary *save
     pill->removal=prior&&![arrayOrEmpty(prior[@"removedAccounts"]) isEqual:arrayOrEmpty(saved[@"removedAccounts"])];
     double lifetime=prior?5:1.85;pill->deadline=CACurrentMediaTime()+lifetime;
     pill.backgroundColor=PAPER;roundView(pill,18);
-    roundedShadow(pill,18,RZOverlayShadow.blur,RZOverlayShadow.dy,RZOverlayShadow.day);
+    roundedShadow(pill,18,RZOverlayShadow.blur,RZOverlayShadow.dy,isNight()?RZOverlayShadow.night:RZOverlayShadow.day);
     [host addSubview:pill];
     double right=prior?76:16;
     if(details){

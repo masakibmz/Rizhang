@@ -75,6 +75,7 @@ static void chooseBank(UIViewController *,NSString *,Choice);
  NSMutableDictionary *bill;
  NSNumber *creditLimit;
  BOOL autoBilling;
+ __weak UISwitch *reminderSwitch;
 }
 @end
 @implementation RZAccount
@@ -283,7 +284,9 @@ static void chooseBank(UIViewController *,NSString *,Choice);
     requesting=YES;sw.userInteractionEnabled=NO;
     [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:6 completionHandler:^(BOOL granted,NSError *error){
         [[NSOperationQueue mainQueue] addOperationWithBlock:^{
-            self->requesting=NO;self->bill[@"notify"]=@(granted);sw.on=granted;sw.userInteractionEnabled=YES;
+            self->requesting=NO;self->bill[@"notify"]=@(granted);
+            UISwitch *live=self->reminderSwitch?:sw;
+            live.on=granted;live.userInteractionEnabled=YES;
             if(!granted&&self.view.window)notice(self,@"未开启通知",@"可在系统设置中允许日账通知。钱包仍会显示到期提示。");
         }];
     }];
@@ -310,6 +313,7 @@ static void chooseBank(UIViewController *,NSString *,Choice);
     label(group,box(left,last,w-100,row),@"到期提醒",RZTypeBody,RZMedium,INK,0);
     UISwitch *sw=[UISwitch new];sw.frame=box(w-left-51,last+(row-31)*.5,51,31);sw.onTintColor=ORANGE;
     sw.accessibilityLabel=@"到期提醒";sw.on=N(bill[@"notify"])!=0;sw.userInteractionEnabled=!requesting;
+    reminderSwitch=sw;
     [sw addTarget:self action:@selector(reminder:) forControlEvents:changedEvent];[group addSubview:sw];
     NSString *guide=autoBilling?@"账单日当天计入本期，还款日取出账后的首次约定日期。短月按月末计算。初始余额和校准不计入账期。":
         @"按发卡方账单填写本期剩余应还和还款日期，后续还款会自动抵扣。每期需重新核对。";
@@ -648,7 +652,7 @@ static void wrapTrendCaption(UILabel *caption){
     [self searchBar:search textDidChange:@""];
 }
 - (void)draw{
-    [self closeActions];search.frame=box(8,top,width-16,54);
+    [self closeActions];surfaceStyle(table,RZRadiusCard);search.frame=box(8,top,width-16,54);
     if(tileMode){
         subGrid=detailGrid(width-2*RZSpaceL);table.rowHeight=subGrid.row;table.estimatedRowHeight=0;
         if(trendChoices){

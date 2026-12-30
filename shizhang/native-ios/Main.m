@@ -91,6 +91,7 @@ static void didChangeBook(void){
         if(oldTabs!=Tabs)return;
         // Inactive screens may still own a wallet detail, a search result,
         // an animated report or a day filter. Release the whole old UI.
+        AppWindow.overrideUserInterfaceStyle=EQ(Book[@"theme"],@"dark")?2:EQ(Book[@"theme"],@"light")?1:0;
         Tabs=makeTabs();AppWindow.rootViewController=Tabs;
         switchingBook=NO;applyMode();refreshPage();resetBookActivity();queueCloudSync(NO);
         if(!loaded||claimNotice)notice(Tabs,@"请核对账本",claimNotice?:@"请在钱包核对初始账户。");
@@ -99,7 +100,9 @@ static void didChangeBook(void){
 static UIColor *barTint(void){return ORANGE;}
 @implementation LedgerTabs
 - (void)viewDidLoad{
-    [super viewDidLoad];self.view.tintColor=barTint();self.tabBar.tintColor=barTint();
+    [super viewDidLoad];
+    self.view.tintColor=barTint();self.tabBar.tintColor=barTint();
+    self.view.tintAdjustmentMode=1;self.tabBar.tintAdjustmentMode=1;
 }
 - (void)traitCollectionDidChange:(UITraitCollection *)old{
     [super traitCollectionDidChange:old];
@@ -110,7 +113,7 @@ static UIColor *barTint(void){return ORANGE;}
                 [page isKindOfClass:[LedgerReport class]];
     if(saveConfirmation&&nav==selectedNavigation()&&saveConfirmation.superview==Tabs.view&&page.hidesBottomBarWhenPushed)
         [saveConfirmation expire];
-    [nav setNavigationBarHidden:custom animated:animated];
+    if(nav.navigationBarHidden!=custom)[nav setNavigationBarHidden:custom animated:animated];
     styleNavigation(nav);
 }
 - (void)add{endLedgerTransition();[HapticsManager send:RZLight];if(!self.presentedViewController)openEntry(self,nil);}
@@ -326,7 +329,7 @@ static __weak LedgerSceneDelegate *activeScene;
     cloudForeground=YES;refreshWidgetSnapshot();[self openPendingLink];queueCloudSync(NO);
     activity++;backupForeground=YES;checkedDay=nil;[self runPlans:@(activity)];setCueForeground(YES);
 }
-- (void)sceneWillResignActive:(id)scene{cloudForeground=NO;[activeVoice cancelCapture];activity++;backupForeground=NO;setCueForeground(NO);}
+- (void)sceneWillResignActive:(id)scene{cancelSideReturn();cloudForeground=NO;[activeVoice cancelCapture];activity++;backupForeground=NO;setCueForeground(NO);}
 - (void)scene:(id)scene willConnectToSession:(id)session options:(id)options{
     activeScene=self;ledgerPublished=didPublishLedger;
     ledgerDidSwitch=didChangeBook;ledgerCanSwitch=canChangeBook;

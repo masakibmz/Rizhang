@@ -106,7 +106,7 @@
         hint.text=hidden?F(@"%lu 个账户，其中 %lu 张卡片已隐藏",all.count,hidden):@"点选账户调整显示、统计范围和顺序";
         hint.frame=box(RZPageInset,y,width-2*RZPageInset,30);y+=36;
         table.frame=box(RZInset,y,w,lo(all.count*RZRecordRow,hi(RZRecordRow,height-y-bottom-RZSpaceL)));
-        [table reloadData];placeScroll(table,listOffset);return;
+        surfaceStyle(table,RZRadiusCard);[table reloadData];placeScroll(table,listOffset);return;
     }
     tile(scroll,RZInset,y+4,36,badgeName(key));
     label(scroll,box(RZInset+RZAction,y,w-RZAction,RZAction),accountDisplay(key),RZTypeSection,RZBold,INK,0);

@@ -2,13 +2,16 @@
 // Exercise the app's navigation decisions with in-memory controller stacks.
 // Gesture handling and appearance transitions still belong to UIKit.
 @class UINavigationController;
-@protocol UIViewControllerTransitionCoordinatorContext @end
-@interface RZTransitionStub:NSObject
+@protocol UIViewControllerTransitionCoordinatorContext
+@property(readonly,getter=isCancelled) BOOL cancelled;
+@end
+@interface RZTransitionStub:NSObject<UIViewControllerTransitionCoordinatorContext>
+@property(getter=isCancelled) BOOL cancelled;
 - (BOOL)animateAlongsideTransition:(id)animation completion:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))done;
 @end
 @implementation RZTransitionStub
 - (BOOL)animateAlongsideTransition:(id)animation completion:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))done{
-    done(nil);return YES;
+    done(self);return YES;
 }
 @end
 @interface UIViewController:NSObject
@@ -83,9 +86,12 @@ static int checkNavigation(void){
     TEST(finished==2&&resultPageVisible(payments)&&Tabs.presentedViewController==reminder);
     reminder.beingDismissed=YES;reminder.transitionCoordinator=[RZTransitionStub new];
     dismissOverlays(Tabs,^{finished++;});
-    Tabs.presentedViewController=nil;
+    RZTransitionStub *cancelled=[RZTransitionStub new];cancelled.cancelled=YES;
+    reminder.beingDismissed=YES;reminder.transitionCoordinator=cancelled;
     dismissOverlays(Tabs,^{finished++;});
-    TEST(finished==4);
+    TEST(!Tabs.presentedViewController);
+    dismissOverlays(Tabs,^{finished++;});
+    TEST(finished==5);
     Tabs.selectedViewController=[UIViewController new];TEST(!selectedNavigation());
     Tabs=nil;
     puts("Navigation mock PASS: nested push, stale source, visible undo scope, modal editor, reminder stack and book reset completion");

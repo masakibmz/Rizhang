@@ -12,7 +12,7 @@
     NSInteger origin,destination;
     NSString *targetDate;
     double progress,pinchStart;
-    BOOL pinching;
+    BOOL pinching,committed;
  @private
     LedgerHome *daily,*calendar;
     UIScrollView *lines,*grid;
@@ -20,7 +20,7 @@
     CGPoint anchor;
     NSMutableArray *icons;
     CADisplayLink *clock;
-    double began,duration,initial;
+    double began,duration,initial,savedCalendarOffset;
 }
 - (void)endFlight;
 - (void)grab;
@@ -46,13 +46,16 @@ static RZDayFlight *dayFlight;
 - (void)installDay:(LedgerHome *)day month:(LedgerHome *)month{
     daily=day;calendar=month;lines=day->page.list;grid=month->page.list;
     dayFrame=lines.frame;monthFrame=grid.frame;
-    self.backgroundColor=plain();self.clipsToBounds=YES;self.userInteractionEnabled=NO;
-    [Tabs.view addSubview:self];
+    self.backgroundColor=plain();roundView(self,RZSectionRadius);self.layer.maskedCorners=3;
+    self.clipsToBounds=YES;self.userInteractionEnabled=NO;
+    if(Tabs.tabBar.superview==Tabs.view)[Tabs.view insertSubview:self belowSubview:Tabs.tabBar];
+    else [Tabs.view addSubview:self];
     [self addSubview:grid];[self addSubview:lines];
     grid.frame=self.bounds;lines.frame=self.bounds;
     UIButton *cell=month->page.cells[targetDate];
     double cy=cell.center.y;
     UIScrollView *dates=month->page.calendarGrid;
+    savedCalendarOffset=dates.contentOffset.y;
     if(cy<dates.contentOffset.y+H(cell)*.5)placeScroll(dates,cy-H(cell)*.5-2);
     else if(cy>dates.contentOffset.y+H(dates)-H(cell)*.5)placeScroll(dates,cy+H(cell)*.5+2-H(dates));
     anchor=[cell convertPoint:(CGPoint){W(cell)*.5,month->page.calendarIconY} toView:self];
@@ -84,7 +87,10 @@ static RZDayFlight *dayFlight;
     }
     lines.transform=grid.transform=transform(0,1,0,0);lines.alpha=grid.alpha=1;
     if(daily->page.list==lines){lines.frame=dayFrame;[daily->page addSubview:lines];}
-    if(calendar->page.list==grid){grid.frame=monthFrame;[calendar->page addSubview:grid];}
+    if(calendar->page.list==grid){
+        grid.frame=monthFrame;[calendar->page addSubview:grid];
+        if(!committed&&calendar->page.calendarGrid)placeScroll(calendar->page.calendarGrid,savedCalendarOffset);
+    }
     [self removeFromSuperview];
     if(dayFlight==self)dayFlight=nil;
 }
@@ -169,6 +175,7 @@ static void switchBillMode(BOOL from,NSString *date){
     if(!date.length||selectedNavigation().topViewController!=billPages[from])return;
     beginDayFlight(from,date,NO);
     Day=date;
+    if(dayFlight)dayFlight->committed=YES;
     [dayFlight settle:!from];displayBillMode(!from);feedback();
 }
 static void toggleLedgerCalendar(void){
@@ -177,6 +184,7 @@ static void toggleLedgerCalendar(void){
 static void openLedgerDay(NSString *date){switchBillMode(YES,date);}
 static NSString *pinchDate;
 static void endLedgerTransition(void){
+    cancelSideReturn();
     if(Tabs.selectedIndex==RZDayTab){
         LedgerHome *home=[selectedNavigation().viewControllers firstObject];
         [home finishPaging];[home cancelReel];
@@ -205,7 +213,7 @@ static void pinchLedger(UIPinchGestureRecognizer *g,BOOL month){
     if(g.state<3)return;
     BOOL change=g.state==3&&fabs(q-month)>.35;
     long target=change?!month:month;
-    if(change){Day=pinchDate;feedback();}
+    if(change){Day=pinchDate;if(dayFlight)dayFlight->committed=YES;feedback();}
     [dayFlight settle:target];
     if(change)displayBillMode(target);
     pinchDate=nil;

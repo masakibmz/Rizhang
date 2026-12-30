@@ -93,9 +93,9 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSMutableArray *passes;
     UIView *overviewBar,*worth,*panel;
     UIButton *fold,*footer,*addAccount;
-    NSString *opened,*added,*focused,*walletDate;
+    NSString *opened,*added,*focused,*walletDate,*openedOffsetKey;
     BOOL expanded,settling,hasFooter;
-    double firstY,cardH,scrollY;
+    double firstY,cardH,scrollY,openedScrollY;
     RZWalletGrid grid;
     RZCardPlane *pile;
     RZPass *held;
@@ -164,7 +164,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)viewDidLoad{[super viewDidLoad];self.title=@"钱包";}
 - (BOOL)scrollBelowStatusBar{return YES;}
 - (void)scrollViewDidScroll:(UIScrollView *)v{
-    if(v!=scroll||!expanded||opened||turnStage||!overviewBar)return;
+    if(v!=scroll||turnStage)return;
+    if(opened){
+        if(v.dragging||v.decelerating){openedOffsetKey=opened;openedScrollY=v.contentOffset.y;}
+        return;
+    }
+    if(!expanded||!overviewBar)return;
     double y=walletHeaderOffset(grid,v.contentOffset.y,height,bottom);
     overviewBar.center=(CGPoint){width*.5,firstY*.5+y};
     if(v.dragging||v.decelerating)scrollY=v.contentOffset.y;
@@ -391,7 +396,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [insertClock invalidate];insertClock=nil;
     if(incoming&&[passes containsObject:incoming]){
         [insertPreview removeFromSuperview];[pile addSubview:incoming];
-        [self position:incoming compact:expanded inspecting:NO];
+        for(RZPass *b in passes)[self position:b compact:expanded inspecting:NO];
         if(expanded)[pile bringSubviewToFront:overviewBar];else [self orderStack];
     }
     [insertStage removeFromSuperview];insertStage=editorLayer=insertPreview=nil;
@@ -435,7 +440,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
         w->editorLayer=block(w->insertStage,box(0,-bar,w->width,H(w.view)),alpha(semantic(RZScrim),.23),0);
         if(image){
             CGPoint at=[sheet convertPoint:(CGPoint){0,0} toView:w->editorLayer];
-            image.frame=box(at.x,at.y,W(sheet),H(sheet));[w->editorLayer addSubview:image];
+            wrapSnapshot(w->editorLayer,box(at.x,at.y,W(sheet),H(sheet)),image,inheritedCornerRadius(sheet,RZRadiusSheet),3,NO);
         }
         w->insertPreview=thumb?:block(nil,preview.bounds,CLEAR,0);
     };
@@ -728,7 +733,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double end=deck?walletSlot(grid,last).y+grid.h*.5:stack.end;
     double oldY=scroll.contentOffset.y;
     double oldHeaderY=overviewBar.center.y-oldY;
-    double targetOffset=on||folded?0:scrollY;
+    double targetOffset=on?(EQ(opened,openedOffsetKey)?openedScrollY:0):folded?0:scrollY;
     hasFooter=deck&&end+bottom+16>height;
     [self finish:on?top+82+cardH+H(panel):end+(hasFooter?54:0)];
     scroll.scrollEnabled=scroll.bounces=scroll.alwaysBounceVertical=on||!folded;
@@ -815,7 +820,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     panel.userInteractionEnabled=YES;
     [self discardTurn];
     [self arrange:NO];
-    if(on&&detailOffset>0)placeScroll(scroll,detailOffset);
+    if(on&&detailOffset>0){openedOffsetKey=opened;openedScrollY=detailOffset;placeScroll(scroll,detailOffset);}
 }
 - (void)stepTurn:(CADisplayLink *)link{
     if(link!=turnClock)return;
@@ -843,7 +848,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 - (void)prepareTurn:(RZPass *)card opening:(BOOL)opening{
     [self stopDeck];
     if(opening){
-        scrollY=scroll.contentOffset.y;detailOffset=0;
+        scrollY=scroll.contentOffset.y;detailOffset=0;openedOffsetKey=nil;openedScrollY=0;
         opened=card.key;[self drawInfo];
     }else{
         // Reconstruct the source behind the still-opaque detail, including
@@ -1023,14 +1028,14 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
             long initial=dragFolded?walletRank(stack,held.tag,front):held.tag;
             if(destination!=initial){destination=initial;[self previewOrder];}
         }
-        UIColor *red=rgb(0x94223b);
-        trashTitle.textColor=trashDetail.textColor=trashIcon.tintColor=hover?WHITE:rgb(0x902138);
+        UIColor *red=rgb(0x94223b),*idleBg=dark?rgb(0x3a1820):rgb(0xffdfe3),*idleInk=dark?rgb(0xff9aa8):rgb(0x902138);
         trashIcon.image=symbol(hover?@"trash.fill":@"trash",18);
-        rzAnimate(easeOn()?MotionSpec.fade:0,0,^{
+        [UIView transitionWithView:trash duration:easeOn()?MotionSpec.fade:0 options:(5<<20)|RZInterruptible animations:^{
+            self->trashTitle.textColor=self->trashDetail.textColor=self->trashIcon.tintColor=hover?WHITE:idleInk;
             self->trashBadge.transform=transform(0,hover?1.10:1,0,0);
-            self->trashBadge.backgroundColor=hover?alpha(WHITE,.2):alpha(red,.11);
-            self->trash.backgroundColor=hover?red:rgb(0xffdfe3);
-        },nil);
+            self->trashBadge.backgroundColor=hover?alpha(WHITE,.2):alpha(idleInk,.14);
+            self->trash.backgroundColor=hover?red:idleBg;
+        } completion:nil];
     }
 }
 - (void)moveHeld{
@@ -1107,12 +1112,12 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     double targetScale=(dragFolded?stack.span:grid.w)/(width-2*RZInset)*(easeOn()?(dragFolded?1.018:1.045):1);
     liftClearance=hi(0,point.y-anchor.y*targetScale+cardH*targetScale*.5-(trashCenter.y-r-21));
     CGPoint at=[self.view convertPoint:(CGPoint){trashCenter.x,scroll.frame.origin.y+trashCenter.y} toView:AppWindow];
-    trash=block(AppWindow,box(at.x-trashWidth*.5,at.y-r,trashWidth,2*r),rgb(0xffdfe3),r);
+    UIColor *idleBg=dark?rgb(0x3a1820):rgb(0xffdfe3),*red=dark?rgb(0xff9aa8):rgb(0x902138);
+    trash=block(AppWindow,box(at.x-trashWidth*.5,at.y-r,trashWidth,2*r),idleBg,r);
     trash.userInteractionEnabled=NO;roundedShadow(trash,r,14,4,.2);
-    UIColor *red=rgb(0x902138);
     trash.layer.borderColor=alpha(red,.4).CGColor;trash.layer.borderWidth=1;
     double left=(trashWidth-182)*.5;
-    trashBadge=block(trash,box(left,r-18,36,36),alpha(red,.10),18);
+    trashBadge=block(trash,box(left,r-18,36,36),alpha(red,.14),18);
     trashIcon=glyph(trashBadge,trashBadge.bounds,@"trash",19,red);
     trashTitle=label(trash,box(left+44,r-23,148,25),@"拖到这里移出钱包",16,RZSemibold,red,1);
     trashDetail=label(trash,box(left+44,r+1,148,21),@"卡片边缘碰到即可",13,RZRegular,red,1);

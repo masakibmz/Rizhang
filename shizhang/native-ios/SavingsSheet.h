@@ -24,7 +24,7 @@ static NSString *savingsCaption(long amount,long target){
     }
 }
 - (void)tick:(CADisplayLink *)clock{
-    if(!value.window){[clock invalidate];return;}
+    if(!value.window){[self paint:final];[clock invalidate];return;}
     double t=clock.targetTimestamp-began;
     if(t>=.48||Hidden||!easeOn()||!saveFeedbackEnabled()){
         [self paint:final];

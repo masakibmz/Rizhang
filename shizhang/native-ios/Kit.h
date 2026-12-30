@@ -109,11 +109,17 @@ static UIImageView *glyph(UIView *host,CGRect frame,NSString *name,double size,U
     double restingAlpha;
 }
 @property RZPressStyle pressStyle;
+@property BOOL nativePress;
 @property(weak) UIView *pressSurface;
 @end
 @implementation RZPressButton
+- (void)setEnabled:(BOOL)enabled{
+    [super setEnabled:enabled];
+    if(!enabled&&pressed)[self setHighlighted:NO];
+}
 - (void)setHighlighted:(BOOL)highlighted{
     [super setHighlighted:highlighted];
+    if(self.nativePress)return;
     BOOL down=highlighted&&self.enabled;
     if(pressed==down)return;
     pressed=down;
@@ -247,6 +253,7 @@ static UIView *glassActions(UIView *host,double x,int count){
 static UIButton *glassButton(UIView *host,CGRect frame,NSString *icon,NSString *title,id target,SEL sel,BOOL prominent){
     RZPressButton *b=tap(host,frame,title,target,sel,0);b.pressStyle=RZPressKey;
     BOOL glass=[UIButtonConfiguration respondsToSelector:@selector(glassButtonConfiguration)];
+    if(glass)b.nativePress=YES;
     UIButtonConfiguration *cfg=glass?(prominent?[UIButtonConfiguration prominentGlassButtonConfiguration]:[UIButtonConfiguration glassButtonConfiguration]):[UIButtonConfiguration filledButtonConfiguration];
     if(prominent||!glass)cfg.baseBackgroundColor=prominent?ORANGE:PAPER;
     cfg.baseForegroundColor=prominent?onAccent():INK;
@@ -367,12 +374,23 @@ static UIImage *addTabIcon(void){
     return [symbol(@"plus.circle.fill",27) imageWithTintColor:ORANGE renderingMode:1];
 }
 static void updateBarColors(void){
+    static __weak UITabBarController *styledTabs;
+    static long styledTint=-1,styledHue=-1;
+    static BOOL styledNight=NO;
+    long tint=N(Book[@"tint"]),hue=N(Book[@"hue"]);
+    BOOL night=isNight();
+    if(Tabs&&Tabs==styledTabs&&tint==styledTint&&hue==styledHue&&night==styledNight)return;
+    styledTabs=Tabs;styledTint=tint;styledHue=hue;styledNight=night;
     AppWindow.tintColor=ORANGE;Tabs.tabBar.tintColor=ORANGE;Tabs.view.tintColor=ORANGE;
     if([Tabs respondsToSelector:@selector(tabs)]&&Tabs.tabs.count==RZTabCount){
         ((UITab *)Tabs.tabs[RZAddTab]).image=addTabIcon();
     }else if(Tabs.viewControllers.count==RZTabCount){
         ((UIViewController *)Tabs.viewControllers[RZAddTab]).tabBarItem.image=addTabIcon();
     }
+    for(UIViewController *vc in Tabs.viewControllers)
+        if([vc isKindOfClass:[UINavigationController class]])styleNavigation((UINavigationController *)vc);
+    UINavigationController *active=selectedNavigation();
+    if(active)styleNavigation(active);
 }
 static void applyMode(void){
     AppWindow.overrideUserInterfaceStyle=EQ(Book[@"theme"],@"dark")?2:EQ(Book[@"theme"],@"light")?1:0;
@@ -435,6 +453,7 @@ static void selectDay(LedgerScreen *vc);
 @interface RZPageHeader:UIView {
 @public UIView *titleClip;
     RZPageTitle *heading;
+    NSInteger tab;
 }
 - (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner;
 - (void)displayTitle:(NSString *)value;
@@ -443,6 +462,7 @@ static void selectDay(LedgerScreen *vc);
 - (instancetype)initForTab:(NSInteger)index width:(double)width scrollY:(double)scrollY top:(double)top owner:(id)owner{
     self=[super initWithFrame:box(0,scrollY+top,width,RZPageTop)];
     if(!self)return nil;
+    tab=index;
     self.backgroundColor=pageTint();
     heading=[[RZPageTitle alloc]initForTab:index width:width date:Day owner:owner];
     titleClip=block(self,heading.bounds,CLEAR,0);titleClip.clipsToBounds=YES;
@@ -505,6 +525,7 @@ enum { RZHorizontalSurface=739010 };
 }
 - (void)viewDidLoad{
     [super viewDidLoad];self.view.backgroundColor=BG;
+    self.view.tintAdjustmentMode=1;
     scroll=[self scrollBelowStatusBar]?[[RZButtonScroll alloc]initWithFrame:self.view.bounds]:[UIScrollView new];
     boundScroll(scroll);
     [self.view addSubview:scroll];
@@ -551,6 +572,17 @@ enum { RZHorizontalSurface=739010 };
 - (void)claimsChanged{[self reload];}
 - (void)showHeader:(NSInteger)index title:(NSString *)title{
     self.view.backgroundColor=pageTint();
+    if((index==RZDayTab||index==RZCalendarHeader)&&pageHeader&&pageHeader->tab==index&&!layoutChanged(W(pageHeader),width)){
+        pageHeader.frame=box(0,scroll.frame.origin.y+top,width,RZPageTop);
+        pageHeader.backgroundColor=pageTint();
+        empty(pageHeader->titleClip);
+        pageHeader->heading=[[RZPageTitle alloc]initForTab:index width:width date:Day owner:self];
+        pageHeader->titleClip.frame=pageHeader->heading.bounds;
+        [pageHeader->titleClip addSubview:pageHeader->heading];
+        [self.view bringSubviewToFront:pageHeader];
+        if(title)[pageHeader displayTitle:title];
+        return;
+    }
     [pageHeader removeFromSuperview];
     pageHeader=[[RZPageHeader alloc]initForTab:index width:width scrollY:scroll.frame.origin.y top:top owner:self];
     [self.view addSubview:pageHeader];
@@ -565,6 +597,7 @@ enum { RZHorizontalSurface=739010 };
 - (void)draw{}
 - (void)close{
     UINavigationController *nav=self.navigationController;
+    if(nav.transitionCoordinator||self.beingDismissed||nav.beingDismissed)return;
     if(nav.viewControllers.count>1){
         if(nav.topViewController==self)[nav popViewControllerAnimated:easeOn()];
     }else if(sheetRoot(self))[self dismissViewControllerAnimated:easeOn() completion:nil];

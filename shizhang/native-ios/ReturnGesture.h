@@ -59,19 +59,10 @@
         if(close)feedback();
         [reveal end:(RZPageSheet *)p.navigationController close:close speed:speed];reveal=nil;return;
     }
-    if(g.state<=2){
-        if(easeOn()){
-            double u=x/(x+105);
-            v.transform=transform(0,1-u*.035,u*72,0);v.alpha=1-.2*u;
-        }
-        return;
-    }
+    if(g.state<=2)return;
     trackingBack=NO;
     double speed=[g velocityInView:AppWindow].x;
     BOOL back=g.state==3&&[self available]&&speed> -360&&backComplete(x,speed,w);
-    rzAnimate(easeOn()?(back?MotionSpec.tap:MotionSpec.settle):0,0,^{
-        v.transform=transform(0,1,0,0);v.alpha=1;
-    },nil);
     if(back){feedback();[p swipeBack];}
 }
 @end

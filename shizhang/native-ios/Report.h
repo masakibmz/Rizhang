@@ -5,7 +5,7 @@
 @interface LedgerReport:LedgerScreen<UIGestureRecognizerDelegate>{
     NSDictionary *grouped;
     NSArray *ranking,*records,*months,*window;
-    NSString *focus,*period,*monthAnchor,*original;
+    NSString *focus,*period,*monthAnchor,*original,*originalPeriod;
     BOOL income,bars,scrubbed,annual;
     RZGraph *graph;
     UIView *details,*rankPanel,*focusPanel,*retiring;
@@ -241,7 +241,14 @@
 }
 - (void)trackChart:(UIPanGestureRecognizer *)g{
     if(!bars){[self trackRing:g];return;}
+    if(g.state==1)originalPeriod=period;
     if(g.state<=3)[self column:[graph columnAt:[g locationInView:graph]] key:nil];
+    else if(originalPeriod&&!EQ(period,originalPeriod)){
+        period=originalPeriod;
+        if(annual)[graph selectYearMonth:N(piece(period,5,2))-1];
+        else [self updatePeriod];
+    }
+    if(g.state>=3)originalPeriod=nil;
 }
 - (void)point:(UIGestureRecognizer *)g{
     if([graph switching])return;

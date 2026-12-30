@@ -26,8 +26,17 @@ static void dismissOverlays(UIViewController *host,void (^done)(void)){
     UIViewController *overlay=host.presentedViewController;
     // A book can change in the confirmation alert's own dismissal handler.
     // Wait for that transition instead of requesting a second dismissal.
-    if(overlay.beingDismissed&&[overlay.transitionCoordinator animateAlongsideTransition:nil
-        completion:^(id<UIViewControllerTransitionCoordinatorContext> context){if(done)done();}])return;
+    if(overlay.beingDismissed&&overlay.transitionCoordinator){
+        __block BOOL settled=NO;
+        void (^finish)(void)=^{if(!settled){settled=YES;if(done)done();}};
+        [overlay.transitionCoordinator animateAlongsideTransition:nil
+            completion:^(id<UIViewControllerTransitionCoordinatorContext> context){
+                if(context.cancelled&&host.presentedViewController)
+                    [host dismissViewControllerAnimated:easeOn() completion:finish];
+                else finish();
+            }];
+        return;
+    }
     if(overlay&&!overlay.beingDismissed)[host dismissViewControllerAnimated:easeOn() completion:done];
     else if(done)done();
 }

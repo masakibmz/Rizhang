@@ -100,6 +100,7 @@
     }
 }
 - (void)draw{
+    surfaceStyle(table,RZRadiusCard);
     searchBox.frame=box(10,top+4,width-20,53);
     if(sourceRows!=ROWS||(index&&![index matches:Book])){
         [self search:searchBox.text offset:table.contentOffset.y];return;
@@ -531,8 +532,9 @@ static void settingsLink(UIView *card,NSInteger index,NSString *icon,NSString *n
         UIView *swatches=block(scroll,box(RZInset,y,w,59),PAPER,RZRadiusCard);
         double size=lo(30,(w-16)/10);
         for(long i=0;i<=8;i++){
-           UIButton *b=button(swatches,box(8+(i+.5)*(w-16)/9-size/2,(59-size)/2,size,size),N(Book[@"tint"])==i?@"✓":i==8?@"+":@"",WHITE,16,self,@selector(tint:),i);
-           b.backgroundColor=i==8?[UIColor colorWithHue:N(Book[@"hue"])/360. saturation:.65 brightness:.8 alpha:1]:rgb(accents[i]);
+           UIColor *swatch=i==8?[UIColor colorWithHue:lo(360,hi(0,N(Book[@"hue"])))/360. saturation:dark?.32:.81 brightness:dark?1:.43 alpha:1]:rgb((dark?nights:accents)[i]);
+           UIButton *b=button(swatches,box(8+(i+.5)*(w-16)/9-size/2,(59-size)/2,size,size),N(Book[@"tint"])==i?@"✓":i==8?@"+":@"",onAccent(),16,self,@selector(tint:),i);
+           b.backgroundColor=swatch;
            roundView(b,size/2);b.accessibilityLabel=(@[@"海蓝",@"紫罗兰",@"玫瑰",@"朱红",@"琥珀",@"松绿",@"湖青",@"石墨",@"自定义"])[i];
         }
         y+=70;
@@ -576,7 +578,7 @@ static void settingsLink(UIView *card,NSInteger index,NSString *icon,NSString *n
 - (void)update:(NSDictionary *)patch{
     if(!commit(patch)){notice(self,@"没有保存",ReadError);return;}
     applyMode();self.navigationController.view.tintColor=ORANGE;
-    [self reload];refreshPage();feedback();showResult(@"设置已保存");
+    refreshPage();feedback();showResult(@"设置已保存");
 }
 - (void)toggleColors{
     colorsExpanded=!colorsExpanded;[self reload];appear(scroll,colorsExpanded?RZSpaceXS:-RZSpaceXS);feedback();
@@ -603,7 +605,7 @@ static void settingsLink(UIView *card,NSInteger index,NSString *icon,NSString *n
         if(!setAmountsHidden(b.on)){
             b.on=Hidden;notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;
         }
-        [self reload];refreshPage();feedback();
+        refreshPage();feedback();
     }
     else [self update:@{@"fixedOrder":@(!b.on)}];
 }
@@ -633,7 +635,7 @@ static void settingsLink(UIView *card,NSInteger index,NSString *icon,NSString *n
     if(b.tag==1){budgetPrompt(self);return;}
     NSMutableArray *opts=[accounts() mutableCopy];[opts insertObject:@"最近使用" atIndex:0];
     choices(self,@"默认账户",opts,text(Book[@"account"]).length?Book[@"account"]:@"最近使用",YES,^(NSString *a){
-        if(setDefaultEntryAccount(EQ(a,@"最近使用")?@"":a)){[self reload];refreshPage();feedback();showResult(@"默认账户已更新");}
+        if(setDefaultEntryAccount(EQ(a,@"最近使用")?@"":a)){refreshPage();feedback();showResult(@"默认账户已更新");}
         else notice(self,@"未保存账户",ReadError?:@"账户已变化，请重新选择。");
     });
 }
