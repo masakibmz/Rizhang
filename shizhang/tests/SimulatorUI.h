@@ -44,6 +44,7 @@ static NSInteger checkSwitches(UIView *parent){
     return found;
 }
 @implementation LedgerWallet (SimulatorUI)
+- (BOOL)turnInProgress{return turnStage!=nil;}
 - (BOOL)checkActions{
     NSString *gridAction=expanded&&!opened?@"收起为叠卡":F(@"展开全部 %lu 个账户",names.count);
     return !turnStage&&checkHeader(self,@[Hidden?@"显示金额":@"隐藏金额",gridAction,@"新建账户"]);
@@ -71,10 +72,23 @@ static NSInteger checkSwitches(UIView *parent){
 @implementation LedgerTabs (SimulatorUI)
 - (void)checkUI:(NSNumber *)index{
     long step=N(index);
-    uiProgress(F(@"Running step %ld",step));
     [AppWindow layoutIfNeeded];
     LedgerScreen *page=tabRoot(self.selectedIndex);
     LedgerWallet *wallet=(LedgerWallet *)tabRoot(RZWalletTab);
+    // On a cold simulator a push can take longer than the nominal animation
+    // duration. UIKit ignores close requests while the transition is active.
+    UIViewController *visible=visibleNavigationPage();
+    BOOL moving=self.transitionCoordinator||visible.transitionCoordinator||
+                visible.navigationController.transitionCoordinator||[wallet turnInProgress]||dayFlight;
+    static int waits;
+    if(moving&&++waits<200){
+        uiProgress(F(@"Waiting for transition at step %ld",step));
+        [self performSelector:@selector(checkUI:) withObject:index afterDelay:.10];
+        return;
+    }
+    UI_CHECK(!moving);
+    waits=0;
+    uiProgress(F(@"Running step %ld",step));
     switch(step){
         case 0:{
             UI_CHECK(Demo&&supportsGlass()&&self.tabs.count==RZTabCount);
@@ -93,11 +107,14 @@ static NSInteger checkSwitches(UIView *parent){
             [headerButton(page->pageHeader,@"搜索") sendActionsForControlEvents:tapEvent];
             break;
         case 3:
-            UI_CHECK([visibleNavigationPage() isKindOfClass:[LedgerList class]]);
-            [(LedgerScreen *)visibleNavigationPage() close];
+            UI_CHECK([visible isKindOfClass:[LedgerList class]]);
+            UI_CHECK(visible.navigationController==selectedNavigation()&&visible.view.window);
+            [(LedgerScreen *)visible close];
             break;
         case 4:
-            UI_CHECK(visibleNavigationPage()==page);
+            UI_CHECK(selectedNavigation().topViewController==page);
+            UI_CHECK(visible==page);
+            UI_CHECK(checkHeader(page,(@[@"查看月历",@"搜索"])));
             self.selectedIndex=RZReportTab;
             break;
         case 5:{

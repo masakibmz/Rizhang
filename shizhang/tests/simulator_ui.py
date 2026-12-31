@@ -41,7 +41,7 @@ def check(app, device, appearance, runtime):
     if device['state'] != 'Shutdown':
         raise RuntimeError('Use a stopped simulator on a dedicated CI runner')
     try:
-        sim('bootstatus', uid, '-b', timeout=240)
+        subprocess.run(['xcrun', 'simctl', 'bootstatus', uid, '-b'], timeout=420, check=True)
         sim('install', uid, app)
         folder = Path(sim('get_app_container', uid, BUNDLE, 'data'))
         result = folder / 'tmp' / 'rz-ui.txt'
@@ -49,7 +49,7 @@ def check(app, device, appearance, runtime):
         env = dict(os.environ, SIMCTL_CHILD_SHIZHANG_REVIEW=appearance + '-ui')
         sim('launch', uid, BUNDLE, env=env)
         progress = ''
-        for _ in range(100):
+        for _ in range(180):
             time.sleep(1)
             if not result.exists():
                 continue
