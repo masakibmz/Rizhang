@@ -32,6 +32,9 @@ def check():
     assert "CFBundleShortVersionString='" + settings['MARKETING_VERSION'] + "'" in build
     assert "CFBundleVersion='" + settings['CURRENT_PROJECT_VERSION'] + "'" in build
     app_info, extension_info = (plist(folder / 'Info.plist') for folder in (host, widget))
+    assert app_info['UIDesignRequiresCompatibility'] is False
+    assert not extension_info.get('UIDesignRequiresCompatibility')
+    assert 'UIDesignRequiresCompatibility=False' in build
     for info in (app_info, extension_info):
         assert info['RZAppGroup'] == '$(RZ_APP_GROUP)'
         assert info['CFBundleShortVersionString'] == '$(MARKETING_VERSION)'

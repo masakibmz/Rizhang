@@ -109,7 +109,6 @@ static UIImageView *glyph(UIView *host,CGRect frame,NSString *name,double size,U
     double restingAlpha;
 }
 @property RZPressStyle pressStyle;
-@property BOOL nativePress;
 @property(weak) UIView *pressSurface;
 @end
 @implementation RZPressButton
@@ -119,7 +118,6 @@ static UIImageView *glyph(UIView *host,CGRect frame,NSString *name,double size,U
 }
 - (void)setHighlighted:(BOOL)highlighted{
     [super setHighlighted:highlighted];
-    if(self.nativePress)return;
     BOOL down=highlighted&&self.enabled;
     if(pressed==down)return;
     pressed=down;
@@ -240,8 +238,12 @@ static void periodNavigator(UIView *host,double x,double y,NSString *reset,id ta
         else{b.titleLabel.font=rzFont(15,RZMedium);[b setTitleColor:ORANGE forState:0];[b setTitle:reset forState:0];}
     }
 }
-static UIView *glassActions(UIView *host,double x,int count){
+static BOOL supportsGlass(void){
+    return [UIButtonConfiguration respondsToSelector:@selector(glassButtonConfiguration)];
+}
+static UIView *glassActions(UIView *host,int count){
     double span=(count-1)*RZActionStep+RZAction;
+    double x=W(host)-RZPageInset-span;
     UIView *region=block(host,box(x,RZTopCenter-RZAction*.5,span,RZAction),CLEAR,0);
     Class cls=NSClassFromString(@"UIGlassContainerEffect");
     if(cls){
@@ -250,15 +252,21 @@ static UIView *glassActions(UIView *host,double x,int count){
     }
     return region;
 }
-static UIButton *glassButton(UIView *host,CGRect frame,NSString *icon,NSString *title,id target,SEL sel,BOOL prominent){
-    RZPressButton *b=tap(host,frame,title,target,sel,0);b.pressStyle=RZPressKey;
-    BOOL glass=[UIButtonConfiguration respondsToSelector:@selector(glassButtonConfiguration)];
-    if(glass)b.nativePress=YES;
-    UIButtonConfiguration *cfg=glass?(prominent?[UIButtonConfiguration prominentGlassButtonConfiguration]:[UIButtonConfiguration glassButtonConfiguration]):[UIButtonConfiguration filledButtonConfiguration];
-    if(prominent||!glass)cfg.baseBackgroundColor=prominent?ORANGE:PAPER;
-    cfg.baseForegroundColor=prominent?onAccent():INK;
-    cfg.image=symbol(icon,prominent?25:18);
-    b.configuration=cfg;
+static UIButton *glassButton(UIView *host,int slot,NSString *icon,NSString *title,id target,SEL sel){
+    BOOL glass=supportsGlass();
+    UIButtonConfiguration *cfg=glass?[UIButtonConfiguration glassButtonConfiguration]:[UIButtonConfiguration filledButtonConfiguration];
+    if(!glass)cfg.baseBackgroundColor=PAPER;
+    cfg.baseForegroundColor=INK;
+    cfg.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
+    cfg.contentInsets=(NSDirectionalEdgeInsets){0};
+    cfg.preferredSymbolConfigurationForImage=[UIImageSymbolConfiguration configurationWithPointSize:18 weight:5];
+    cfg.image=[UIImage systemImageNamed:icon];
+    // Let UIKit drive the glass highlight and touch animation.
+    UIButton *b=[UIButton buttonWithConfiguration:cfg primaryAction:nil];
+    b.frame=box(slot*RZActionStep,0,RZAction,RZAction);
+    b.accessibilityLabel=title;
+    [b addTarget:target action:sel forControlEvents:tapEvent];
+    [host addSubview:b];
     return b;
 }
 static void separator(UIView *v,double x,double y){block(v,box(x,y,W(v)-x-RZSpaceM,.5),hairlineColor(),0).userInteractionEnabled=NO;}
@@ -351,7 +359,7 @@ static void presentSheet(UIViewController *vc,UIViewController *content,double h
     UINavigationController *nav=[[RZPageSheet alloc]initWithRootViewController:content];
     nav.modalPresentationStyle=1;styleNavigation(nav);
     UISheetPresentationController *sheet=nav.sheetPresentationController;
-    sheet.preferredCornerRadius=RZRadiusSheet;
+    if(!supportsGlass())sheet.preferredCornerRadius=RZRadiusSheet;
     if(height==RZHalfSheet){
         sheet.detents=@[[UISheetPresentationControllerDetent mediumDetent],[UISheetPresentationControllerDetent largeDetent]];
         sheet.prefersGrabberVisible=YES;
@@ -371,7 +379,7 @@ static UIBarButtonItem *navButton(NSString *icon,id target,SEL action){
     return b;
 }
 static UIImage *addTabIcon(void){
-    return [symbol(@"plus.circle.fill",27) imageWithTintColor:ORANGE renderingMode:1];
+    return [[UIImage systemImageNamed:@"plus.circle.fill"] imageWithTintColor:ORANGE renderingMode:1];
 }
 static void updateBarColors(void){
     static __weak UITabBarController *styledTabs;
@@ -468,11 +476,11 @@ static void selectDay(LedgerScreen *vc);
     titleClip=block(self,heading.bounds,CLEAR,0);titleClip.clipsToBounds=YES;
     [titleClip addSubview:heading];
     if(index!=RZDayTab&&index!=RZCalendarHeader)return self;
-    UIView *region=glassActions(self,pageActionsX(width),2);
+    UIView *region=glassActions(self,2);
     BOOL calendar=index==RZCalendarHeader;
-    glassButton(region,box(0,0,RZAction,RZAction),calendar?@"list.bullet.rectangle":@"calendar",
-                calendar?@"按日查看":@"查看月历",owner,@selector(toggleCalendar),NO);
-    glassButton(region,box(RZActionStep,0,RZAction,RZAction),@"magnifyingglass",@"搜索",owner,@selector(search),NO);
+    glassButton(region,0,calendar?@"list.bullet.rectangle":@"calendar",
+                calendar?@"按日查看":@"查看月历",owner,@selector(toggleCalendar));
+    glassButton(region,1,@"magnifyingglass",@"搜索",owner,@selector(search));
     return self;
 }
 - (void)displayTitle:(NSString *)value{[heading displayTitle:value];}

@@ -47,11 +47,12 @@ static void goalOption(UIView *host,double y,NSString *caption,NSString *value,i
         choice.frame=box(RZInset,y,w,39);choice.selectedSegmentIndex=cycle;
         [choice addTarget:self action:@selector(frequency:) forControlEvents:changedEvent];[scroll addSubview:choice];y+=54;
         UIView *toggle=block(scroll,box(RZInset,y,w,74),PAPER,RZRadiusCard);
-        label(toggle,box(15,7,w-93,29),@"启用计划",16,.26,INK,0);
+        UISwitch *sw=rowSwitch(toggle,0,H(toggle),@"启用计划",enabled);
+        double room=sw.frame.origin.x-RZInset-RZSpaceS;
+        label(toggle,box(RZInset,7,room,29),@"启用计划",16,.26,INK,0);
         NSString *next=goalFirstTime(first,cycle,stamp([NSDate date]));
-        label(toggle,box(15,36,w-92,24),enabled?(next.length?F(@"下次 %@",prefix(next,16)):@"请选择未来时间"):@"已暂停",13,.12,MUTED,0);
-        UISwitch *sw=[UISwitch new];sw.frame=box(w-65,22,51,31);sw.onTintColor=ORANGE;sw.on=enabled;sw.accessibilityLabel=@"启用计划";
-        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[toggle addSubview:sw];y+=85;
+        label(toggle,box(RZInset,36,room,24),enabled?(next.length?F(@"下次 %@",prefix(next,16)):@"请选择未来时间"):@"已暂停",13,.12,MUTED,0);
+        [sw addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];y+=85;
         NSString *rule=cycle==GoalMonthly?@"每月按起始日执行，短月用月末。":cycle==GoalWeekly?F(@"每%@执行。",weekday(prefix(first,10))):@"";
         UILabel *hint=label(scroll,box(RZInset,y,w,98),F(@"%@只在日账中留存，不会从支付平台扣款。应用关闭时下次打开补记，余额不足则跳过。达到目标金额后自动暂停。",rule),13,.08,MUTED,0);
         hint.numberOfLines=0;y+=109;

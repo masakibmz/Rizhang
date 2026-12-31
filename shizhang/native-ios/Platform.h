@@ -25,6 +25,7 @@ typedef struct CGPoint { double x,y; } CGPoint;
 typedef struct CGSize { double width,height; } CGSize;
 typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;
 typedef struct UIEdgeInsets { double top,left,bottom,right; } UIEdgeInsets;
+typedef struct NSDirectionalEdgeInsets { CGFloat top,leading,bottom,trailing; } NSDirectionalEdgeInsets;
 static inline CGRect box(double x,double y,double w,double h){ return (CGRect){{x,y},{w,h}}; }
 typedef struct objc_class *Class;
 typedef struct {NSUInteger location,length;} NSRange;
@@ -333,6 +334,7 @@ extern NSUInteger CGImageGetHeight(CGImageRef);
 - (UIImage *)imageByPreparingThumbnailOfSize:(CGSize)size;
 @property(readonly) CGSize size;
 + (instancetype)imageNamed:(NSString *)name;
++ (instancetype)systemImageNamed:(NSString *)name;
 + (instancetype)systemImageNamed:(NSString *)name withConfiguration:(UIImageSymbolConfiguration *)cfg;
 @end
 @interface UIGraphicsImageRendererContext:NSObject
@@ -435,6 +437,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 + (instancetype)menuWithTitle:(NSString *)title children:(NSArray *)children;
 @end
 @interface UIButton : UIControl
++ (instancetype)buttonWithConfiguration:(UIButtonConfiguration *)configuration primaryAction:(UIAction *)action;
 @property(strong) UIMenu *menu;
 @property BOOL showsMenuAsPrimaryAction;
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(NSUInteger)events;
@@ -670,6 +673,7 @@ extern NSString *const kCATransitionPush,*const kCATransitionFade,*const kCATran
 - (void)bringSubviewToFront:(UIView *)v;
 - (BOOL)endEditing:(BOOL)force;
 - (void)layoutIfNeeded;
+- (void)sizeToFit;
 - (void)layoutSubviews;
 - (CGSize)sizeThatFits:(CGSize)size;
 - (CGPoint)convertPoint:(CGPoint)point toView:(UIView *)view;
@@ -808,10 +812,14 @@ extern NSString *const NSFontAttributeName,*const NSForegroundColorAttributeName
 - (instancetype)initWithImage:(UIImage *)image style:(NSInteger)style target:(id)target action:(SEL)sel;
 - (instancetype)initWithTitle:(NSString *)title style:(NSInteger)style target:(id)target action:(SEL)sel;
 @end
+enum { UIButtonConfigurationCornerStyleCapsule=4 };
 @interface UIButtonConfiguration:NSObject
 + (instancetype)glassButtonConfiguration;
 + (instancetype)prominentGlassButtonConfiguration;
 + (instancetype)filledButtonConfiguration;
+@property NSInteger cornerStyle;
+@property NSDirectionalEdgeInsets contentInsets;
+@property(strong) UIImageSymbolConfiguration *preferredSymbolConfigurationForImage;
 @property(strong) UIColor *baseForegroundColor;
 @property(strong) UIColor *baseBackgroundColor;
 @property(strong) UIImage *image;

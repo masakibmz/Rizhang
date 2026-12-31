@@ -117,12 +117,13 @@
     for(int i=0;i<3;i++){
         double row=i*RZRecordRow;
         if(i)separator(options,RZSpaceL,row);
-        label(options,box(RZSpaceL,row+10,w-94,26),names[i],RZTypeBody,RZMedium,INK,0);
-        label(options,box(RZSpaceL,row+36,w-94,22),notes[i],RZTypeCaption,RZRegular,MUTED,0);
-        UISwitch *toggle=[UISwitch new];toggle.frame=box(w-67,row+19,51,31);toggle.onTintColor=ORANGE;
-        toggle.accessibilityLabel=F(@"%@，%@",names[i],notes[i]);toggle.tag=i;
-        toggle.on=i==0?!walletHidden(key):i==1?!excludedFromWorth(key):EQ(key,defaultEntryAccount());
-        [toggle addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[options addSubview:toggle];
+        BOOL on=i==0?!walletHidden(key):i==1?!excludedFromWorth(key):EQ(key,defaultEntryAccount());
+        UISwitch *toggle=rowSwitch(options,row,RZRecordRow,F(@"%@，%@",names[i],notes[i]),on);
+        double room=toggle.frame.origin.x-RZSpaceL-RZSpaceS;
+        label(options,box(RZSpaceL,row+10,room,26),names[i],RZTypeBody,RZMedium,INK,0);
+        label(options,box(RZSpaceL,row+36,room,22),notes[i],RZTypeCaption,RZRegular,MUTED,0);
+        toggle.tag=i;
+        [toggle addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];
     }
     y+=H(options)+RZSpaceL;
     if(all.count>1){

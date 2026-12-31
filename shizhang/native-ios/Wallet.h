@@ -92,7 +92,7 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     NSArray *names;
     NSMutableArray *passes;
     UIView *overviewBar,*worth,*panel;
-    UIButton *fold,*footer,*addAccount;
+    UIButton *fold,*footer;
     NSString *opened,*added,*focused,*walletDate,*openedOffsetKey;
     BOOL expanded,settling,hasFooter;
     double firstY,cardH,scrollY,openedScrollY;
@@ -295,13 +295,10 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     [edgeClock invalidate];edgeClock=nil;held=nil;settling=NO;
     [self showHeader:RZWalletTab title:@"钱包"];names=visibleWalletAccounts();passes=[NSMutableArray new];
     BOOL canFold=names.count>=2;
-    UIView *actions=glassActions(pageHeader,pageActionsX(width)-(canFold?RZActionStep:0),canFold?3:2);
-    glassButton(actions,box(0,0,RZAction,RZAction),Hidden?@"eye.slash":@"eye",
-                Hidden?@"显示金额":@"隐藏金额",self,@selector(hide),NO);
-    fold=canFold?glassButton(actions,box(RZActionStep,0,RZAction,RZAction),@"square.grid.2x2",
-                             @"展开全部账户",self,@selector(toggleDeck),NO):nil;
-    addAccount=glassButton(actions,box((canFold?2:1)*RZActionStep,0,RZAction,RZAction),@"plus",
-                           @"新建账户",self,@selector(newAccount),NO);
+    UIView *actions=glassActions(pageHeader,canFold?3:2);
+    glassButton(actions,0,Hidden?@"eye.slash":@"eye",Hidden?@"显示金额":@"隐藏金额",self,@selector(hide));
+    fold=canFold?glassButton(actions,1,@"square.grid.2x2",@"展开全部账户",self,@selector(toggleDeck)):nil;
+    glassButton(actions,canFold?2:1,@"plus",@"新建账户",self,@selector(newAccount));
     if(opened&&![names containsObject:opened])opened=nil;
     BOOL insert=added&&[names containsObject:added];
     if(insert){focused=added;opened=nil;scrollY=0;}
@@ -417,19 +414,20 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
 }
 - (void)hide{
     if(held||settling||turnStage||departing||self.presentedViewController)return;
-    scrollY=scroll.contentOffset.y;
+    if(opened){openedOffsetKey=opened;openedScrollY=scroll.contentOffset.y;}
+    else scrollY=scroll.contentOffset.y;
     if(!setAmountsHidden(!Hidden)){notice(self,@"金额显示设置未保存",ReadError?:@"请检查本机剩余空间。");return;}
     [self reload];showResult(Hidden?@"金额已隐藏":@"金额已显示");
 }
 - (void)newAccount{
-    if(held||settling||opened||turnStage||departing||self.presentedViewController)return;
+    if(held||settling||turnStage||departing||self.presentedViewController)return;
     [saveConfirmation expire];feedback();
     RZAccount *editor=[RZAccount new];__weak LedgerWallet *weak=self;
     editor->prepareArrival=^(UIView *preview,UIView *sheet){
         LedgerWallet *w=weak;if(!w||!w.view.window)return;
         w->generation=Generation;
         w->oldNames=[w->names copy];w->oldFront=w->front;w->oldStack=w->stack;
-        w->oldGridOffset=w->scroll.contentOffset.y;
+        w->oldGridOffset=w->opened?w->scrollY:w->scroll.contentOffset.y;
         CGPoint point=[preview convertPoint:(CGPoint){W(preview)*.5,H(preview)*.5} toView:w.view];
         double bar=w->scroll.frame.origin.y;
         w->insertSource=(RZStackPose){point.x-w->width*.5,point.y-bar,W(preview)/(w->width-2*RZInset),0,0,0,1,0,1,0};
@@ -740,11 +738,13 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     placeScroll(scroll,targetOffset);
     double shiftY=scroll.contentOffset.y-oldY;
     footer.frame=box(RZInset,end+5,width-2*RZInset,46);
-    fold.hidden=addAccount.hidden=on;
-    UIButtonConfiguration *config=fold.configuration;
-    config.image=symbol(deck?@"rectangle.stack":@"square.grid.2x2",18);
-    fold.configuration=config;
-    fold.accessibilityLabel=deck?@"收起为叠卡":F(@"展开全部 %lu 个账户",names.count);
+    if(fold){
+        BOOL stackAction=deck&&!on;
+        UIButtonConfiguration *config=fold.configuration;
+        config.image=[UIImage systemImageNamed:stackAction?@"rectangle.stack":@"square.grid.2x2"];
+        fold.configuration=config;
+        fold.accessibilityLabel=stackAction?@"收起为叠卡":F(@"展开全部 %lu 个账户",names.count);
+    }
     if(!on&&!deck)[self orderStack];
     if(on)panel.hidden=NO;
     double time=animate&&easeOn()?(foldMotion?MotionSpec.period:MotionSpec.expand):0;
@@ -774,7 +774,16 @@ static UILabel *walletFigure(UIView *host,CGRect frame,NSString *value,double si
     }
 }
 - (void)toggleDeck{
-    if(held||settling||opened||turnStage||departing||names.count<2)return;
+    if(held||settling||turnStage||departing||self.presentedViewController||names.count<2)return;
+    if(opened){
+        // The grid action always returns to all cards. The detail's back
+        // button still returns to whichever layout the user came from.
+        if(!expanded){
+            expanded=YES;
+            scrollY=walletGridOffset(grid,[names indexOfObject:opened],height,bottom);
+        }
+        [self collapse];return;
+    }
     expanded=!expanded;
     scrollY=expanded?walletGridOffset(grid,front,height,bottom):0;
     [self arrange:YES];feedback();

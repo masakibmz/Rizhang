@@ -15,11 +15,10 @@
     BOOL available=cloudContainerName().length>0;
     y=captionLine(scroll,y,width,F(@"当前账本 · %@",bookTitle()));
     if(available){
-        UISwitch *toggle=[UISwitch new];toggle.on=cloudEnabled();toggle.onTintColor=ORANGE;
         UIView *card=block(scroll,box(RZInset,y,w,112),PAPER,RZRadiusCard);
-        label(card,box(16,5,w-90,46),@"iCloud 自动同步",RZTypeBody,RZSemibold,INK,0);
-        toggle.frame=box(w-68,12,51,31);toggle.accessibilityLabel=@"启用当前账本的 iCloud 自动同步";
-        [toggle addTarget:self action:@selector(toggleCloud:) forControlEvents:changedEvent];[card addSubview:toggle];
+        UISwitch *toggle=rowSwitch(card,0,56,@"启用当前账本的 iCloud 自动同步",cloudEnabled());
+        label(card,box(RZInset,5,toggle.frame.origin.x-RZInset-RZSpaceS,46),@"iCloud 自动同步",RZTypeBody,RZSemibold,INK,0);
+        [toggle addTarget:self action:@selector(toggleCloud:) forControlEvents:changedEvent];
         separator(card,16,56);
         valueRow(card,box(0,56,w,56),@"立即同步",cloudBusy?@"同步中…":@"CloudKit",16,self,@selector(syncNow),0);
         y+=124;

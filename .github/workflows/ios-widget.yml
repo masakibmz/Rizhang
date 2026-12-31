@@ -11,6 +11,10 @@ on:
           - macos-26
           - macos-15
           - macos-26-intel
+      check_ui:
+        description: Exercise the native UI on an iOS 26+ simulator
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -23,6 +27,18 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Select an Xcode with the current UIKit design
+        run: |
+          for developer in "$(xcode-select -p)" /Applications/Xcode_*.app/Contents/Developer; do
+            sdk=$(DEVELOPER_DIR="$developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null) || continue
+            if [[ ${sdk%%.*} -ge 26 ]]; then
+              echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+              echo "Using $developer (iOS SDK $sdk)"
+              exit 0
+            fi
+          done
+          echo "::error::This runner has no iOS 26+ SDK. Choose a different Mac image."
+          exit 1
       - name: Check project and prepare public assets
         run: |
           xcodebuild -version
@@ -50,3 +66,6 @@ jobs:
           path: ${{ runner.temp }}/rz-widget/
           if-no-files-found: error
           retention-days: 3
+      - name: Check native controls, layout and navigation with synthetic data
+        if: inputs.check_ui
+        run: python3 shizhang/tests/simulator_ui.py

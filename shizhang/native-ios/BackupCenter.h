@@ -180,10 +180,9 @@ static __weak RZBackupSheet *backupPage;
     NSInteger days=automaticDays();
     double y=top+RZSpaceL,w=width-2*RZInset;
     UIView *policy=block(scroll,box(RZInset,y,w,(days?2:1)*RZFormRow),PAPER,RZRadiusCard);
-    label(policy,box(RZSpaceL,0,w-100,RZFormRow),@"定期备份",RZTypeBody,RZMedium,INK,0);
-    UISwitch *toggle=[UISwitch new];toggle.on=days!=0;toggle.onTintColor=ORANGE;
-    toggle.frame=box(w-67,(RZFormRow-31)*.5,51,31);toggle.accessibilityLabel=@"定期备份";
-    [toggle addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];[policy addSubview:toggle];
+    UISwitch *toggle=rowSwitch(policy,0,RZFormRow,@"定期备份",days!=0);
+    label(policy,box(RZSpaceL,0,toggle.frame.origin.x-RZSpaceL-RZSpaceS,RZFormRow),@"定期备份",RZTypeBody,RZMedium,INK,0);
+    [toggle addTarget:self action:@selector(toggle:) forControlEvents:changedEvent];
     if(days){
         separator(policy,RZSpaceL,RZFormRow);
         label(policy,box(RZSpaceL,RZFormRow,65,RZFormRow),@"频率",RZTypeBody,RZMedium,INK,0);

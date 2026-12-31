@@ -310,11 +310,11 @@ static void chooseBank(UIViewController *,NSString *,Choice);
     }
     for(NSInteger i=1;i<count;i++)separator(group,left,i*row);
     double last=(count-1)*row;
-    label(group,box(left,last,w-100,row),@"到期提醒",RZTypeBody,RZMedium,INK,0);
-    UISwitch *sw=[UISwitch new];sw.frame=box(w-left-51,last+(row-31)*.5,51,31);sw.onTintColor=ORANGE;
-    sw.accessibilityLabel=@"到期提醒";sw.on=N(bill[@"notify"])!=0;sw.userInteractionEnabled=!requesting;
+    UISwitch *sw=rowSwitch(group,last,row,@"到期提醒",N(bill[@"notify"])!=0);
+    label(group,box(left,last,sw.frame.origin.x-left-RZSpaceS,row),@"到期提醒",RZTypeBody,RZMedium,INK,0);
+    sw.userInteractionEnabled=!requesting;
     reminderSwitch=sw;
-    [sw addTarget:self action:@selector(reminder:) forControlEvents:changedEvent];[group addSubview:sw];
+    [sw addTarget:self action:@selector(reminder:) forControlEvents:changedEvent];
     NSString *guide=autoBilling?@"账单日当天计入本期，还款日取出账后的首次约定日期。短月按月末计算。初始余额和校准不计入账期。":
         @"按发卡方账单填写本期剩余应还和还款日期，后续还款会自动抵扣。每期需重新核对。";
     if(autoBilling&&original){
@@ -351,9 +351,9 @@ static void chooseBank(UIViewController *,NSString *,Choice);
  if(custom){
     button(card,box(x,51,w-x-12,42),@"恢复默认图案",ORANGE,15,self,@selector(restoreArtwork),0);
  }else{
-    label(card,box(x,53,w-x-76,38),@"自动配色",14,.1,MUTED,0);
-    UISwitch *sw=[UISwitch new];sw.on=!manual;sw.onTintColor=ORANGE;sw.frame=box(w-65,56,51,31);
-    [sw addTarget:self action:@selector(adapt:) forControlEvents:changedEvent];[card addSubview:sw];
+    UISwitch *sw=rowSwitch(card,53,38,@"自动配色",!manual);
+    label(card,box(x,53,sw.frame.origin.x-x-RZSpaceS,38),@"自动配色",14,.1,MUTED,0);
+    [sw addTarget:self action:@selector(adapt:) forControlEvents:changedEvent];
  }
  y+=110;
  if(manual&&!custom){for(long i=0;i<6;i++){

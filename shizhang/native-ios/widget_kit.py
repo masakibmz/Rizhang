@@ -14,6 +14,7 @@ EXTENSION = PLUGIN + 'RizhangWidget'
 PLIST = PLUGIN + 'Info.plist'
 CONTENTS = ('Shizhang', EXTENSION, PLIST)
 MANIFEST = 'widget-build.plist'
+MIN_UI_SDK = 26
 
 
 def require(ok, message):
@@ -41,13 +42,14 @@ def check_binary(binary, extension):
     require(len(binary) > 1024, 'Truncated executable')
     magic, cpu, _, kind, count, commands = struct.unpack_from('<6I', binary)
     require((magic, cpu, kind) == (0xfeedfacf, 0x100000c, 2), 'Expected thin ARM64 Mach-O executable')
-    pos, platform, first = 32, None, None
+    pos, platform, first, sdk = 32, None, None, 0
     frameworks = set()
     for _ in range(count):
         cmd, size = struct.unpack_from('<II', binary, pos)
         require(size >= 8 and pos + size <= len(binary), 'Invalid load command')
         if cmd == 0x32:
-            platform = struct.unpack_from('<I', binary, pos + 8)[0]
+            require(size >= 24 and platform is None, 'Invalid LC_BUILD_VERSION')
+            platform, _, sdk = struct.unpack_from('<III', binary, pos + 8)
         if cmd == 0x19 and binary[pos+8:pos+24].rstrip(b'\0') == b'__TEXT':
             first = struct.unpack_from('<I', binary, pos + 72 + 48)[0]
         if cmd in (0xc, 0x80000018, 0x8000001f):
@@ -55,6 +57,12 @@ def check_binary(binary, extension):
             frameworks.add(path.rsplit('/', 1)[-1])
         pos += size
     require(pos == 32 + commands and platform == 2, 'Device iOS build required, not a simulator')
+    # The local packager replaces its preview executable with Xcode's host.
+    # Check the actual SDK in each binary, independently of the deployment target.
+    version = f'{sdk >> 16}.{(sdk >> 8) & 255}'
+    product = 'Widget' if extension else 'Host'
+    require(sdk >> 16 >= MIN_UI_SDK, f'{product} linked against iOS {version}, need SDK {MIN_UI_SDK}+')
+    print(product, 'linked iOS SDK', version)
     require(first and first >= pos, 'Invalid __TEXT section')
     require('WidgetKit' in frameworks, 'Missing WidgetKit linkage')
     if extension:
@@ -64,6 +72,9 @@ def check_binary(binary, extension):
         for route in (b'entry', b'voice'):
             require(b'shizhang://' + route in binary, 'Missing widget deep link')
     else:
+        require(b'checkUI:\0' not in binary, 'Simulator checks must not ship in the iPhone build')
+        for item in (b'glassButtonConfiguration', b'UIGlassContainerEffect', b'initWithTabs:'):
+            require(item in binary, 'Missing native UI binding ' + item.decode())
         for item in (b'RZWidgetBridge', b'reloadLedgerWidgets', b'LedgerSceneDelegate', b'scene:openURLContexts:',
                      b'VNRecognizeTextRequest', b'SFSpeechRecognizer', b'RZBookSwitcher'):
             require(item in binary, 'Missing host binding ' + item.decode())
@@ -78,6 +89,8 @@ def validate(files, info):
         require(hashlib.sha256(files[name]).hexdigest() == manifest['files'][name], 'Widget artifact checksum mismatch')
     ext = plistlib.loads(files[PLIST])
     app = manifest['host']
+    for plist in (app, info, ext):
+        require(not plist.get('UIDesignRequiresCompatibility'), 'UI compatibility mode enabled')
     for key in ('CFBundleVersion', 'CFBundleShortVersionString', 'MinimumOSVersion'):
         require(info[key] == app[key] == ext[key], 'App/widget mismatch: ' + key)
     bundle = info['CFBundleIdentifier']
@@ -98,7 +111,8 @@ def collect(app, destination):
     require((app / 'RZLibrary.json').is_file() and not (app / 'RZPersonal.json').exists(), 'Expected public resources only')
     files = {'Shizhang': (app / 'RizhangNative').read_bytes(),
              EXTENSION: (app / EXTENSION).read_bytes(), PLIST: (app / PLIST).read_bytes()}
-    keys = ('CFBundleIdentifier', 'CFBundleVersion', 'CFBundleShortVersionString', 'MinimumOSVersion', 'RZAppGroup')
+    keys = ('CFBundleIdentifier', 'CFBundleVersion', 'CFBundleShortVersionString', 'MinimumOSVersion',
+            'RZAppGroup', 'UIDesignRequiresCompatibility')
     files[MANIFEST] = plistlib.dumps(dict(
         inputs=inputs_digest(), commit=os.environ.get('GITHUB_SHA', 'local'),
         host={key: host[key] for key in keys},

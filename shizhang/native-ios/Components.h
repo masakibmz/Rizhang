@@ -90,7 +90,15 @@ static UIView *badgeSurface(UIView *host,CGRect frame,UIColor *ink){
 static UISegmentedControl *segments(NSArray *items,NSString *title){
     UISegmentedControl *control=[[UISegmentedControl alloc]initWithItems:items];
     control.accessibilityLabel=title;
-    control.selectedSegmentTintColor=semantic(RZFloating);
+    return control;
+}
+// UIKit sizes switches differently across system designs. Align the actual
+// control to the card gutter, then use its leading edge to lay out the text.
+static UISwitch *rowSwitch(UIView *host,double y,double height,NSString *title,BOOL on){
+    UISwitch *control=[UISwitch new];
+    control.on=on;control.onTintColor=ORANGE;control.accessibilityLabel=title;
+    [host addSubview:control];[control sizeToFit];
+    control.center=(CGPoint){W(host)-RZInset-W(control)*.5,y+height*.5};
     return control;
 }
 static void menuChoices(UIButton *owner,NSArray *items,NSInteger selected,void (^select)(NSInteger)){

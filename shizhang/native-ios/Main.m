@@ -23,6 +23,9 @@ static LedgerScreen *tabRoot(NSUInteger index){
 }
 #import "DayFlight.h"
 #import "../tests/interaction.h"
+#if RZ_UI_CHECKS
+#import "../tests/SimulatorUI.h"
+#endif
 
 // A quick edit may supersede an in-flight warm-up. Never install results
 // into a newer ledger, or replace a cache already needed by the foreground.
@@ -148,6 +151,9 @@ static UIColor *barTint(void){return ORANGE;}
 }
 - (void)review{
     if(!Demo)return;
+#if RZ_UI_CHECKS
+    if([Review hasSuffix:@"-ui"]){[self checkUI:@0];return;}
+#endif
     if([Review containsString:@"-report"])[(LedgerReport *)tabRoot(RZReportTab) reviewGraph];
     if([Review containsString:@"-wallet"])[(LedgerWallet *)tabRoot(RZWalletTab) reviewDeck];
     if([Review hasSuffix:@"-reel"])[(LedgerHome *)billPages[1] reviewReel];
@@ -194,8 +200,12 @@ static LedgerTabs *makeTabs(void){
     billPages=@[[LedgerHome new],[LedgerCalendar new]];
     BOOL calendar=Demo&&([Review containsString:@"-calendar"]||[Review hasSuffix:@"-reel"]);
     NSArray *pages=@[billPages[calendar],[LedgerReport new],[UIViewController new],[LedgerWallet new],[LedgerSettings new]];
-    NSArray *labels=@[@"账单",@"统计",@"记一笔",@"钱包",@"设置"];
-    NSArray *symbols=@[@"list.bullet.rectangle",@"chart.bar",@"plus.circle.fill",@"wallet.bifold",@"gearshape"];
+    // Every item uses UIKit's symbol metrics and the same title baseline.
+    // The middle item still opens the editor without changing selection.
+    NSArray *labels=@[@"账单",@"统计",@"记账",@"钱包",@"设置"];
+    NSArray *images=@[[UIImage systemImageNamed:@"list.bullet.rectangle"],[UIImage systemImageNamed:@"chart.bar"],
+                      addTabIcon(),[UIImage systemImageNamed:@"wallet.bifold"]?:[UIImage systemImageNamed:@"creditcard"],
+                      [UIImage systemImageNamed:@"gearshape"]];
     NSArray *keys=@[@"records",@"report",@"compose",@"wallet",@"settings"];
     NSMutableArray *controllers=[NSMutableArray new];
     for(int i=0;i<RZTabCount;i++){
@@ -209,11 +219,10 @@ static LedgerTabs *makeTabs(void){
     if(NSClassFromString(@"UITab")){
         NSMutableArray *tabs=[NSMutableArray new];
         for(int i=0;i<RZTabCount;i++){
-            UIImage *image=i==RZAddTab?addTabIcon():symbol(symbols[i],21);
-            UITab *tab=[[UITab alloc] initWithTitle:i==RZAddTab?@"":labels[i] image:image identifier:keys[i] viewControllerProvider:^UIViewController *(UITab *item){
+            UITab *tab=[[UITab alloc] initWithTitle:labels[i] image:images[i] identifier:keys[i] viewControllerProvider:^UIViewController *(UITab *item){
                 return controllers[i];
             }];
-            tab.accessibilityLabel=labels[i];
+            tab.accessibilityLabel=i==RZAddTab?@"记一笔":labels[i];
             [tabs addObject:tab];
         }
         root=[[LedgerTabs alloc]initWithTabs:tabs];
@@ -221,9 +230,8 @@ static LedgerTabs *makeTabs(void){
         root=[LedgerTabs new];
         for(int i=0;i<RZTabCount;i++){
             UIViewController *vc=controllers[i];
-            UIImage *image=i==RZAddTab?addTabIcon():symbol(symbols[i],21);
-            vc.tabBarItem=[[UITabBarItem alloc]initWithTitle:i==RZAddTab?nil:labels[i] image:image tag:i];
-            vc.tabBarItem.accessibilityLabel=labels[i];
+            vc.tabBarItem=[[UITabBarItem alloc]initWithTitle:labels[i] image:images[i] tag:i];
+            vc.tabBarItem.accessibilityLabel=i==RZAddTab?@"记一笔":labels[i];
         }
         root.viewControllers=tabControllers;
     }
